@@ -1,0 +1,20 @@
+.rules-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.rules-tabs button.active { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.rules-bar { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:12px; }
+.rules-bar form { flex:1; min-width:220px; }
+.rules-bar input { flex:1; min-width:220px; width:100%; }
+.rules-bar > input { width:auto; }
+.rules-open { background:var(--accent); color:#fff; font-weight:600; padding:7px 14px; border-radius:6px; text-decoration:none; }
+.rules-frame { width:100%; height:calc(100vh - 190px); min-height:480px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+.rules-entry { padding:0; margin-bottom:6px; }
+.rules-entry-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; width:100%; text-align:left; background:transparent; border:0; padding:10px 14px; }
+.rules-entry-body { padding:0 14px 6px; border-top:1px solid var(--line); padding-top:10px; }
+.rules-entry-body p { white-space:pre-wrap; line-height:1.5; overflow-wrap:anywhere; }
+.content-page .card { margin-bottom:12px; }
+.content-note { border-left:3px solid var(--accent2); }
+.content-import { display:grid; gap:16px; }
+.content-import label { display:grid; gap:6px; }
+.content-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.content-row input { flex:1; min-width:220px; }
+.content-pack { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.content-error { color:#ff8080; }

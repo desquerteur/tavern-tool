@@ -1,0 +1,35 @@
+.play { display:flex; flex-direction:column; gap:12px; }
+.play h1, .play h2, .play h3, .play p { margin:4px 0; }
+.play .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.play .between { justify-content:space-between; }
+.play .grow { flex:1; min-width:140px; }
+.play input.num { width:72px; }
+.play .error { color:#ff7b7b; }
+.dice-buttons { display:grid; grid-template-columns:repeat(auto-fit,minmax(80px,1fr)); gap:8px; margin-bottom:12px; }
+.dice-buttons button { font-size:22px; font-weight:700; padding:20px 0; }
+.play .card > .row + .row, .play .card > .row + form { margin-top:8px; }
+.play .result { text-align:center; }
+.result .total { font-family:Georgia,serif; font-size:64px; font-weight:700; }
+.result span, .result strong { display:block; }
+.result .muted span { display:inline; }
+.result.nat20 { border-color:var(--accent2); color:var(--accent2); }
+.result.nat1 { border-color:var(--accent); color:#ff6b6b; }
+.history-row { display:flex; gap:12px; padding:5px 0; border-top:1px solid var(--line); }
+.history-row b { min-width:36px; }
+.history-row.nat20 b { color:var(--accent2); }
+.history-row.nat1 b { color:#ff6b6b; }
+.combatant { border-left:4px solid var(--accent); }
+.combatant.player { border-left-color:var(--accent2); }
+.combatant.active { background:var(--panel2); box-shadow:0 0 0 2px var(--accent2); }
+.combatant.down strong { text-decoration:line-through; opacity:.6; }
+.combatant .init { font-family:Georgia,serif; font-size:24px; font-weight:700; min-width:36px; }
+.play .chips { margin-top:8px; }
+.play .chip { border-radius:999px; padding:2px 10px; font-size:13px; }
+.columns { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); }
+.member { padding:6px 0; border-top:1px solid var(--line); margin-bottom:4px; }
+.member .character { margin:4px 0 0 16px; }
+.dm { color:var(--accent2); font-size:12px; }
+.notes { display:flex; flex-direction:column; gap:6px; }
+.notes textarea { width:100%; resize:vertical; }
+.campaign-link { text-decoration:none; color:var(--text); }
+.campaign-link:hover { border-color:var(--accent2); }

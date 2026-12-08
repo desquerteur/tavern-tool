@@ -1,0 +1,33 @@
+.chr-page { max-width:1100px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
+.chr-page h1, .chr-page h3 { margin:0 0 6px; }
+.chr-page button:disabled { opacity:.45; cursor:default; }
+.chr-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.chr-center { text-align:center; padding:40px; }
+.chr-error { color:#ff7b7b; }
+.chr-gold { color:var(--accent2); }
+.chr-card { text-decoration:none; color:var(--text); }
+.chr-card:hover { border-color:var(--accent2); }
+.chr-steps, .chr-chips, .chr-add { display:flex; flex-wrap:wrap; gap:6px; }
+.chr-choice { text-align:left; display:flex; flex-direction:column; gap:4px; }
+button.selected, .chr-choice.selected { border-color:var(--accent2); box-shadow:0 0 0 1px var(--accent2) inset; }
+.chr-inline { display:inline-block; margin:0 16px 8px 0; }
+.chr-abilities { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); }
+.chr-box { background:var(--panel); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:10px; padding:10px 6px; display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center; }
+.chr-box span { font-size:.72rem; text-transform:uppercase; color:var(--muted); }
+.chr-box strong { font-size:1.7rem; }
+.chr-box input, .chr-box select { width:70px; text-align:center; }
+.chr-hp { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.chr-hp > div { display:flex; flex-direction:column; margin-right:12px; }
+.chr-hp strong { font-size:1.8rem; }
+.chr-hp input { width:80px; }
+.chr-columns { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); align-items:start; }
+.chr-stack { display:flex; flex-direction:column; gap:12px; }
+.chr-row { display:flex; justify-content:space-between; width:100%; background:none; border:0; border-bottom:1px solid var(--line); border-radius:0; text-align:left; }
+.chr-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:3px 0; }
+.chr-item button { padding:0 8px; }
+.chr-add { margin-top:8px; flex-wrap:nowrap; }
+.chr-add input { flex:1; min-width:0; }
+.chr-stack textarea { width:100%; }
+.chr-toast { position:fixed; right:16px; bottom:16px; z-index:50; min-width:260px; background:var(--panel2); border:1px solid var(--accent2); border-radius:10px; padding:12px 36px 12px 14px; box-shadow:0 8px 24px #0008; }
+.chr-toast .latest { font-size:1.15rem; }
+.chr-close { position:absolute; top:6px; right:6px; padding:0 8px; }
