@@ -84,7 +84,7 @@ export default function Content() {
   }
 
   return (
-    <div className="content-page">
+    <div className="page content-page">
       <h1>Inhalte importieren</h1>
       <p className="card content-note">
         🔒 Importierte Inhalte bleiben <strong>privat in deinem Konto</strong>. Importiere nur eigene oder lizenzierte Inhalte
@@ -93,7 +93,7 @@ export default function Content() {
 
       {user === undefined && <p className="muted">Lädt …</p>}
       {user === null && (
-        <div className="card">
+        <div className="card content-login">
           <p>Zum Importieren musst du angemeldet sein.</p>
           <button className="primary" onClick={login}>Mit Google anmelden</button>
         </div>

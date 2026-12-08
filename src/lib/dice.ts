@@ -19,6 +19,39 @@ export interface RollResult {
 
 export const rollDie = (sides: number) => Math.floor(Math.random() * sides) + 1;
 
+// Roll history, shared by the floating dice tray and the dice page.
+export type HistoryEntry = RollResult & { id: string };
+const HISTORY_KEY = "tavern.diceHistory";
+const listeners = new Set<() => void>();
+let history: HistoryEntry[] | undefined;
+
+export function getHistory(): HistoryEntry[] {
+  if (!history) {
+    try {
+      const v = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+      history = Array.isArray(v) ? v : [];
+    } catch {
+      history = [];
+    }
+  }
+  return history!;
+}
+
+export function setHistory(next: HistoryEntry[]) {
+  history = next.slice(0, 30);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch {
+    // Storage full or blocked: the history then lives only until reload.
+  }
+  listeners.forEach((l) => l());
+}
+
+export function subscribeHistory(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 /** Rolls an expression; throws an Error with a German message if it is invalid. */
 export function roll(input: string, mode: RollMode = "normal"): RollResult {
   let expr = input.toLowerCase().trim();

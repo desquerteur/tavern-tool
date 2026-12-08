@@ -1,0 +1,174 @@
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
+import { getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
+import "./DiceFab.css";
+
+const SIDES = [4, 6, 8, 10, 12, 20, 100];
+
+const critClass = (r: RollResult) => (r.nat20 ? " nat20" : r.nat1 ? " nat1" : "");
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+function Rolls({ r }: { r: RollResult }) {
+  return (
+    <span className="dice-detail">
+      {r.expression}{r.mode !== "normal" && ` ${r.mode}`}: [
+      {r.rolls.map((d, i) => (
+        <span key={i}>{i > 0 && ", "}{d.kept ? d.value : <s>{d.value}</s>}</span>
+      ))}
+      ]{r.modifier !== 0 && ` ${signed(r.modifier)}`}
+    </span>
+  );
+}
+
+/** Dice pool, modifier, advantage, result and history. Used by the floating button and the dice page. */
+export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
+  const history = useSyncExternalStore(subscribeHistory, getHistory);
+  const [pool, setPool] = useState<Record<number, number>>({});
+  const [mod, setMod] = useState(0);
+  const [mode, setMode] = useState<RollMode>("normal");
+  const [expr, setExpr] = useState("");
+  const [error, setError] = useState("");
+
+  const dice = SIDES.filter((s) => pool[s]).map((s) => `${pool[s]}d${s}`);
+  // An empty pool rolls a single d20.
+  const built = (dice.length ? dice.join("+") : "1d20") + (mod ? signed(mod) : "");
+
+  const doRoll = (expression: string) => {
+    try {
+      const r = roll(expression, mode);
+      setError("");
+      setHistory([{ ...r, id: crypto.randomUUID() }, ...getHistory()]);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const add = (sides: number, n: number) =>
+    setPool((p) => ({ ...p, [sides]: Math.max(0, Math.min(100, (p[sides] ?? 0) + n)) }));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    doRoll(expr);
+  };
+
+  const last: HistoryEntry | undefined = history[0];
+
+  return (
+    <div className="dice-tray">
+      <div className="dice-result-slot" aria-live="polite">
+        {last ? (
+          <div key={last.id} className={"dice-result" + critClass(last)}>
+            <div className="dice-total">{last.total}</div>
+            <Rolls r={last} />
+            {last.nat20 && <strong>Natural 20!</strong>}
+            {!last.nat20 && last.nat1 && <strong>Natural 1!</strong>}
+          </div>
+        ) : (
+          <div className="dice-result dice-hint">Würfel antippen, dann ROLL.</div>
+        )}
+      </div>
+
+      <div className="dice-grid">
+        {SIDES.map((s) => (
+          <div key={s} className={"die" + (pool[s] ? " selected" : "")}>
+            <button className="die-add" onClick={() => add(s, 1)} aria-label={`d${s} hinzufügen`}>
+              d{s}
+              {!!pool[s] && <span className="die-count">{pool[s]}</span>}
+            </button>
+            {!!pool[s] && (
+              <button className="die-remove" onClick={() => add(s, -1)} aria-label={`d${s} entfernen`}>−</button>
+            )}
+          </div>
+        ))}
+        <button className="die-clear" disabled={!dice.length && !mod && mode === "normal"}
+          onClick={() => { setPool({}); setMod(0); setMode("normal"); setError(""); }}>
+          Leeren
+        </button>
+      </div>
+
+      <div className="dice-options">
+        <div className="dice-mod" role="group" aria-label="Modifikator">
+          <button onClick={() => setMod(mod - 1)} aria-label="Modifikator verringern">−</button>
+          <span><small>MOD</small>{signed(mod)}</span>
+          <button onClick={() => setMod(mod + 1)} aria-label="Modifikator erhöhen">+</button>
+        </div>
+        {(["adv", "dis"] as const).map((m) => (
+          <button key={m} className={"dice-mode " + m} aria-pressed={mode === m}
+            title={m === "adv" ? "Advantage (Vorteil)" : "Disadvantage (Nachteil)"}
+            onClick={() => setMode(mode === m ? "normal" : m)}>
+            {m.toUpperCase()}
+          </button>
+        ))}
+      </div>
+
+      <button className="primary dice-roll" onClick={() => doRoll(built)}>
+        Roll <span>{built}{mode !== "normal" && ` ${mode}`}</span>
+      </button>
+
+      <details className="dice-expr">
+        <summary>Ausdruck eingeben</summary>
+        <form onSubmit={submit}>
+          <input value={expr} onChange={(e) => setExpr(e.target.value)} placeholder="z. B. 4d6kh3, 2d6+3"
+            aria-label="Würfelausdruck" />
+          <button>Würfeln</button>
+        </form>
+      </details>
+      {error && <p className="dice-error">{error}</p>}
+
+      {history.length > 0 && (
+        <div className="dice-history">
+          <div className="dice-history-head">
+            <h3>Verlauf</h3>
+            <button className="ghost" onClick={() => setHistory([])}>Löschen</button>
+          </div>
+          {history.slice(0, historyLimit).map((r) => (
+            <div key={r.id} className={"dice-history-row" + critClass(r)}>
+              <b>{r.total}</b>
+              <Rolls r={r} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Floating roll button that opens the tray as a bottom sheet. Mount once inside the router. */
+export default function DiceFab() {
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    const overflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.documentElement.style.overflow = overflow;
+    };
+  }, [open]);
+
+  // The dice page already shows the tray.
+  if (pathname === "/dice") return null;
+
+  return (
+    <>
+      <button className="dice-fab" onClick={() => setOpen(true)} aria-label="Würfel öffnen" aria-haspopup="dialog">🎲</button>
+      {open && (
+        <div className="dice-backdrop" onClick={() => setOpen(false)}>
+          <div className="dice-sheet" role="dialog" aria-modal="true" aria-label="Würfel" onClick={(e) => e.stopPropagation()}>
+            <div className="dice-sheet-head">
+              <h2>Würfel</h2>
+              <button className="ghost" onClick={() => setOpen(false)} aria-label="Schließen">✕</button>
+            </div>
+            <DiceTray />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

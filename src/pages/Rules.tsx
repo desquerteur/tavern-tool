@@ -35,8 +35,8 @@ export default function Rules() {
   }
 
   return (
-    <div className="rules-page">
-      <div className="rules-tabs">
+    <div className="page rules-page">
+      <div className="tabs rules-tabs">
         {TABS.map((t) => (
           <button key={t.id} className={!mine && t.id === tab.id ? "active" : ""} onClick={() => setParams({ tab: t.id })}>
             {t.label}
@@ -100,7 +100,7 @@ function MyContent() {
 
   return (
     <div>
-      <div className="rules-bar">
+      <div className="rules-bar rules-filter">
         <input type="search" placeholder="Name filtern …" value={search} onChange={(e) => { setSearch(e.target.value); reset(); }} />
         <select value={type} onChange={(e) => { setType(e.target.value); reset(); }}>
           <option value="">Alle Typen</option>
@@ -109,6 +109,7 @@ function MyContent() {
         <span className="muted">{filtered.length} Einträge</span>
         <Link to="/content">Pakete verwalten</Link>
       </div>
+      <div className="rules-list">
       {filtered.slice(0, limit).map((e, i) => (
         <div className="card rules-entry" key={`${e.type}-${e.name}-${e.source}-${i}`}>
           <button className="rules-entry-head" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>
@@ -131,6 +132,7 @@ function MyContent() {
           )}
         </div>
       ))}
+      </div>
       {filtered.length > limit && <button onClick={() => setLimit(limit + 100)}>Mehr anzeigen</button>}
     </div>
   );

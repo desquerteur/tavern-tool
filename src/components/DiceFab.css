@@ -1,0 +1,74 @@
+/* Floating dice button, bottom sheet and dice tray. See style.md */
+button.dice-fab {
+  position: fixed; z-index: 60; right: 16px; width: 58px; height: 58px; padding: 0; border-radius: 50%;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px + var(--fab-lift, 0px));
+  background: var(--accent); border: 2px solid rgba(255,255,255,.18); font-size: 28px; line-height: 1;
+  box-shadow: 0 6px 18px rgba(0,0,0,.5);
+}
+button.dice-fab:hover { background: var(--accent-hover); }
+/* Pages with their own bottom bar push the button up. */
+body:has(.turn-bar) { --fab-lift: 68px; }
+
+.dice-backdrop { position: fixed; inset: 0; z-index: 110; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+.dice-sheet {
+  width: 100%; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); border-top: 3px solid var(--accent); border-radius: 16px 16px 0 0;
+  padding: 4px 12px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -8px 32px rgba(0,0,0,.5);
+}
+.dice-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.dice-sheet-head h2 { margin: 0; }
+.dice-sheet-head button { width: var(--tap); padding: 0; border: 0; font-size: 18px; }
+
+.dice-tray { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dice-result { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 108px; padding: 8px 12px;
+  background: var(--parchment); color: var(--ink); border: 2px solid var(--parchment-line); border-radius: var(--radius-lg); text-align: center; overflow-wrap: anywhere; }
+.dice-total { font: 800 56px/1.05 var(--font-head); }
+.dice-result .dice-detail { font-size: 13px; opacity: .75; }
+.dice-result.dice-hint { background: transparent; color: var(--muted); border: 2px dashed var(--line); }
+.dice-result.nat20 { background: var(--gold); border-color: #f3d27c; color: #1d1503; }
+.dice-result.nat1 { background: var(--accent); border-color: #ff8a8a; color: #fff; }
+
+.dice-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.die { position: relative; display: flex; }
+.die button.die-add { flex: 1; min-height: 58px; padding: 0; font: 700 18px var(--font-head); }
+.die.selected button.die-add { border: 2px solid var(--accent); background: #3a2527; }
+.die-count { position: absolute; top: -6px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  background: var(--accent); color: #fff; font: 700 12px/22px var(--font-body); }
+.die button.die-remove { position: absolute; left: 0; top: 0; bottom: 0; width: 30px; min-height: 0; padding: 0; border: 0; border-right: 1px solid var(--accent);
+  border-radius: var(--radius) 0 0 var(--radius); background: transparent; font-size: 20px; }
+.die.selected button.die-add { padding-left: 30px; }
+button.die-clear { min-height: 58px; padding: 0; background: transparent; color: var(--muted); }
+
+.dice-options { display: flex; gap: 8px; }
+.dice-mod { flex: 1; display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--radius); background: #141417; }
+.dice-mod button { width: var(--tap); padding: 0; border: 0; font-size: 22px; }
+.dice-mod span { display: flex; flex-direction: column; align-items: center; font: 700 18px/1.1 var(--font-head); }
+.dice-mod small { font: 700 10px var(--font-body); letter-spacing: 1px; color: var(--muted); }
+button.dice-mode { min-width: 62px; padding: 0 10px; font-weight: 700; letter-spacing: .6px; }
+button.dice-mode.adv[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: #fff; }
+button.dice-mode.dis[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+button.dice-roll { min-height: 54px; font-size: 18px; gap: 10px; min-width: 0; }
+.dice-roll span { overflow: hidden; text-overflow: ellipsis; text-transform: none; font-weight: 400; font-size: 14px; opacity: .85; }
+
+.dice-expr summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer; color: var(--muted); font-size: 14px; }
+.dice-expr summary::after { content: "▾"; margin-left: 8px; }
+.dice-expr[open] summary::after { content: "▴"; }
+.dice-expr form { display: flex; gap: 8px; }
+.dice-expr input { flex: 1; min-width: 0; }
+.dice-error { color: #ff8a8a; margin: 0; }
+
+.dice-history-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.dice-history-head h3 { margin: 0; }
+.dice-history-head button { border: 0; color: var(--muted); }
+.dice-history-row { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.dice-history-row b { flex: 0 0 40px; text-align: right; font: 700 20px var(--font-head); }
+.dice-history-row .dice-detail { color: var(--muted); font-size: 14px; min-width: 0; }
+.dice-history-row.nat20 b { color: var(--gold); }
+.dice-history-row.nat1 b { color: #ff6b6b; }
+
+@media (min-width: 900px) {
+  button.dice-fab { right: 28px; bottom: calc(28px + var(--fab-lift, 0px)); }
+  .dice-backdrop { justify-content: flex-end; padding: 0 28px; background: rgba(0,0,0,.4); }
+  .dice-sheet { width: 400px; max-height: calc(100dvh - 80px); border-radius: 16px 16px 0 0; }
+}

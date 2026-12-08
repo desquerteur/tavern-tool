@@ -11,6 +11,7 @@ import Campaigns from "./pages/Campaigns";
 import Maps from "./pages/Maps";
 import Rules from "./pages/Rules";
 import Content from "./pages/Content";
+import DiceFab from "./components/DiceFab";
 import "./App.css";
 
 // Bottom tab bar (phone). Desktop top nav shows these plus MORE.
@@ -80,6 +81,7 @@ function Shell() {
           <Route path="/builder" element={<Builder />} />
           <Route path="/builder/:id" element={<Builder />} />
           <Route path="/sheet/:id" element={<Sheet />} />
+          <Route path="/sheet/:uid/:id" element={<Sheet />} />
           <Route path="/campaigns" element={<Campaigns />} />
           <Route path="/campaigns/:id" element={<Campaigns />} />
           <Route path="/dice" element={<Dice />} />
@@ -94,6 +96,8 @@ function Shell() {
           Weltkarten: <a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar's Fantasy Map Generator</a> (MIT).
         </footer>
       </main>
+
+      <DiceFab />
 
       <nav className="tabbar">
         {NAV.map(n => (

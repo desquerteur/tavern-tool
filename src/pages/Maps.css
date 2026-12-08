@@ -1,9 +1,43 @@
+/* World map and dungeon generator. See style.md */
+.maps h1 { margin-bottom: 4px; }
 .maps-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
-.maps-row input[type="number"] { width: 72px; }
-.maps-world { display: block; width: 100%; height: calc(100vh - 220px); min-height: 520px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.maps-canvas { overflow: auto; max-height: calc(100vh - 220px); min-height: 360px; background: #15120f; border: 1px solid var(--line); border-radius: 10px; }
-.maps-canvas canvas { display: block; margin: 0 auto; height: auto; }
-.maps-credit { font-size: 0.85rem; margin: 6px 0 14px; }
+.maps-row > .primary, .maps-row > .btn, .maps-row > button { flex: 1 1 auto; }
+.maps-row > select, .maps-row > input { flex: 1 1 140px; width: auto; min-width: 0; }
+
+.maps-options { margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.maps-options summary { display: flex; align-items: center; justify-content: space-between; min-height: var(--tap); padding: 0 12px; cursor: pointer; font-weight: 700; list-style: none; }
+.maps-options summary::-webkit-details-marker { display: none; }
+.maps-options summary::after { content: "▾"; color: var(--muted); }
+.maps-options[open] summary::after { content: "▴"; }
+.maps-options-body { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.maps-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.maps-fields label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.maps-toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.maps-toggles label { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 15px; color: var(--text); }
+
+.maps-world { display: block; width: 100%; height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - 220px); min-height: 360px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+
+.maps-canvas { overflow: auto; max-height: calc(100dvh - 240px); min-height: 220px; display: flex;
+  background: #15120f; border: 1px solid var(--line); border-radius: var(--radius); }
+/* margin:auto centres the map and still lets a zoomed map scroll to every edge. */
+.maps-canvas canvas { display: block; flex: none; margin: auto; height: auto; }
+.maps-canvas.fit canvas { max-width: 100%; max-height: calc(100dvh - 242px); }
+.maps-zoom { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; }
+.maps-zoom button { min-width: 52px; font-size: 18px; }
+.maps-zoom button[aria-pressed="true"] { border-color: var(--accent); }
+.maps-zoom .muted { margin-left: auto; font-size: 13px; }
+
+.maps-credit { font-size: 13px; margin: 6px 0 14px; }
+.maps-saved h3 { margin-bottom: 12px; }
 .maps-list { list-style: none; margin: 0; padding: 0; }
-.maps-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.maps-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .maps-list .maps-row { margin: 0; }
+
+@media (min-width: 900px) {
+  .maps-row > .primary, .maps-row > .btn, .maps-row > button { flex: 0 0 auto; }
+  .maps-row > select, .maps-row > input { flex: 0 0 240px; }
+  .maps-world { height: calc(100dvh - var(--topbar-h) - 250px); }
+  .maps-canvas { max-height: calc(100dvh - var(--topbar-h) - 220px); }
+  .maps-canvas.fit canvas { max-height: calc(100dvh - var(--topbar-h) - 222px); }
+}

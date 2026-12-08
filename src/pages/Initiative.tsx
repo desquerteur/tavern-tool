@@ -80,7 +80,11 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   const patch = (id: string, fn: (c: Combatant) => Combatant) =>
     update((s) => ({ ...s, combatants: s.combatants.map((c) => (c.id === id ? fn(c) : c)) }));
 
-  const step = (dir: 1 | -1) =>
+  const root = useRef<HTMLDivElement>(null);
+
+  const step = (dir: 1 | -1) => {
+    // Keep the combatant whose turn it is on screen.
+    requestAnimationFrame(() => root.current?.querySelector(".combatant.active")?.scrollIntoView({ block: "nearest" }));
     update((s) => {
       const n = s.combatants.length;
       if (!n) return s;
@@ -94,33 +98,41 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
       }
       return { ...s, turn, round };
     });
+  };
 
-  if (error && !ready) return <p className="error">{error}</p>;
+  if (error && !ready) return <div className="tracker"><p className="error">{error}</p></div>;
   if (!ready) return <p className="muted">Lade Initiative…</p>;
 
   return (
-    <div className="play tracker">
-      <div className="card row between">
-        <strong>Runde {state.round}</strong>
-        <div className="row">
-          <button onClick={() => step(-1)}>◀ Zurück</button>
-          <button className="primary" onClick={() => step(1)}>Nächster Zug ▶</button>
-          <button onClick={() => confirm("Alle Teilnehmer entfernen?") && update(() => EMPTY)}>Leeren</button>
-        </div>
-      </div>
+    <div className="tracker" ref={root}>
       {error && <p className="error">{error}</p>}
-      <AddForm onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
-      {state.combatants.length === 0 && <p className="muted">Noch keine Teilnehmer.</p>}
+      <AddForm startOpen={state.combatants.length === 0}
+        onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
+      {state.combatants.length === 0 && <p className="card empty">Noch keine Teilnehmer.</p>}
       {state.combatants.map((c, i) => (
         <Row key={c.id} c={c} active={i === state.turn}
           onPatch={(fn) => patch(c.id, fn)}
           onRemove={() => update((s) => withList(s, s.combatants.filter((x) => x.id !== c.id)))} />
       ))}
+      {state.combatants.length > 0 && (
+        <>
+          <button className="ghost tracker-clear"
+            onClick={() => confirm("Alle Teilnehmer entfernen?") && update(() => EMPTY)}>
+            Kampf beenden
+          </button>
+          <div className="turn-bar">
+            <button onClick={() => step(-1)}>◀ Zurück</button>
+            <div className="round"><small>Runde</small>{state.round}</div>
+            <button className="primary" onClick={() => step(1)}>Nächster ▶</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function AddForm({ onAdd }: { onAdd: (c: Combatant) => void }) {
+function AddForm({ startOpen, onAdd }: { startOpen: boolean; onAdd: (c: Combatant) => void }) {
+  const [open, setOpen] = useState(startOpen);
   const [name, setName] = useState("");
   const [init, setInit] = useState("");
   const [bonus, setBonus] = useState("0");
@@ -147,21 +159,33 @@ function AddForm({ onAdd }: { onAdd: (c: Combatant) => void }) {
   };
 
   return (
-    <form className="card row" onSubmit={submit}>
-      <input className="grow" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} required />
-      <input className="num" type="number" placeholder="Init" value={init} onChange={(e) => setInit(e.target.value)} />
-      <label className="muted" title="Wird gewürfelt, wenn Init leer ist">
-        oder d20 {fmtMod(Number(bonus || 0))}{" "}
-        <input className="num" type="number" value={bonus} onChange={(e) => setBonus(e.target.value)} />
-      </label>
-      <input className="num" type="number" placeholder="HP" value={hp} onChange={(e) => setHp(e.target.value)} />
-      <input className="num" type="number" placeholder="AC" value={ac} onChange={(e) => setAc(e.target.value)} />
-      <select value={isPlayer ? "p" : "m"} onChange={(e) => setIsPlayer(e.target.value === "p")}>
-        <option value="m">Monster</option>
-        <option value="p">Spieler</option>
-      </select>
-      <button className="primary">Hinzufügen</button>
-    </form>
+    <details className="card add-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>＋ Teilnehmer hinzufügen</summary>
+      <form className="add-form" onSubmit={submit}>
+        <label className="wide">Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required />
+        </label>
+        <label className="half">Initiative
+          <input type="number" placeholder="würfeln" value={init} onChange={(e) => setInit(e.target.value)} />
+        </label>
+        <label className="half" title="Wird gewürfelt, wenn Initiative leer ist">oder d20 {fmtMod(Number(bonus || 0))}
+          <input type="number" value={bonus} onChange={(e) => setBonus(e.target.value)} />
+        </label>
+        <label>HP
+          <input type="number" value={hp} onChange={(e) => setHp(e.target.value)} />
+        </label>
+        <label>AC
+          <input type="number" value={ac} onChange={(e) => setAc(e.target.value)} />
+        </label>
+        <label>Typ
+          <select value={isPlayer ? "p" : "m"} onChange={(e) => setIsPlayer(e.target.value === "p")}>
+            <option value="m">Monster</option>
+            <option value="p">Spieler</option>
+          </select>
+        </label>
+        <button className="primary">Hinzufügen</button>
+      </form>
+    </details>
   );
 }
 
@@ -173,31 +197,44 @@ function Row({ c, active, onPatch, onRemove }: {
 }) {
   const [amount, setAmount] = useState("");
 
+  // An empty amount field means 1, so the buttons work as quick -1 / +1.
   const changeHp = (sign: 1 | -1) => {
-    const n = Math.abs(Number(amount));
+    const n = Math.abs(Number(amount || 1));
     if (!n) return;
     onPatch((x) => ({ ...x, hp: Math.max(0, Math.min(x.maxHp ?? Infinity, (x.hp ?? 0) + sign * n)) }));
     setAmount("");
   };
 
+  const ratio = c.maxHp ? Math.max(0, Math.min(1, (c.hp ?? 0) / c.maxHp)) : 0;
+
   return (
     <div className={`card combatant${active ? " active" : ""}${c.isPlayer ? " player" : ""}${c.hp === 0 ? " down" : ""}`}>
-      <div className="row">
-        <span className="init">{c.initiative}</span>
-        <strong className="grow">{c.name} <small className="muted">{c.isPlayer ? "Spieler" : "Monster"}</small></strong>
-        {c.ac !== undefined && <span className="muted">AC {c.ac}</span>}
-        {c.hp !== undefined && (
-          <>
-            <span>HP {c.hp}/{c.maxHp}</span>
-            <input className="num" type="number" min="0" placeholder="±" aria-label="HP-Änderung"
-              value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <button onClick={() => changeHp(-1)}>Schaden</button>
-            <button onClick={() => changeHp(1)}>Heilen</button>
-          </>
-        )}
-        <button onClick={onRemove} aria-label={`${c.name} entfernen`}>✕</button>
+      <div className="combatant-head">
+        <span className="init-box" title="Initiative">{c.initiative}</span>
+        <div className="combatant-name">
+          <strong>{c.name}</strong>
+          <small>{c.isPlayer ? "Spieler" : "Monster"}{c.hp === 0 && " · 0 HP"}</small>
+        </div>
+        {c.ac !== undefined && <span className="ac-shield" title="Armor Class"><small>AC</small>{c.ac}</span>}
+        <button className="remove" onClick={onRemove} aria-label={`${c.name} entfernen`}>✕</button>
       </div>
-      <div className="row chips">
+      {c.hp !== undefined && (
+        <div className="hp-block">
+          <div className="hp-info">
+            <span>HP {c.hp} / {c.maxHp}</span>
+            <div className="hp-bar">
+              <i className={ratio <= 0.25 ? "critical" : ratio <= 0.5 ? "hurt" : ""} style={{ width: `${ratio * 100}%` }} />
+            </div>
+          </div>
+          <div className="hp-controls">
+            <button className="dmg" onClick={() => changeHp(-1)} aria-label="Schaden">−</button>
+            <input type="number" min="0" placeholder="1" inputMode="numeric" aria-label="HP-Änderung"
+              value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <button className="heal" onClick={() => changeHp(1)} aria-label="Heilen">+</button>
+          </div>
+        </div>
+      )}
+      <div className="conditions">
         {c.conditions.map((cond) => (
           <button key={cond} className="chip" title="Entfernen"
             onClick={() => onPatch((x) => ({ ...x, conditions: x.conditions.filter((y) => y !== cond) }))}>
@@ -218,7 +255,7 @@ function Row({ c, active, onPatch, onRemove }: {
 
 export default function Initiative() {
   return (
-    <div className="page">
+    <div className="page initiative-page">
       <h1>Initiative</h1>
       <InitiativeTracker />
     </div>

@@ -54,7 +54,10 @@ Single source of truth for the look. Any design change updates this file first. 
 - **Character sheet:** phone = header card, 6 ability boxes in 2 rows of 3 (parchment, modifier big, score small), then HP / AC / Speed / Initiative row, then tabs Aktionen / Zauber / Inventar / Merkmale / Hintergrund / Notizen. Desktop = 3 columns (abilities+saves+skills | combat+actions | spells/features/notes).
 - **Builder:** step bar on top (scrollable on phone), Back / Next fixed at the bottom on phone.
 - **My Campaigns:** banner cards (gradient banner, name, DM, player count, “Ansehen / Einladen”). Campaign page: header banner, DM, player cards (portrait, name, level, class, species), invite link, notes, shared initiative.
-- **Dice:** floating round red roll button (FAB) bottom-right opening a dice tray sheet; full page with die buttons and history.
+- **Dice:** floating round red roll button (FAB, 58 px, `components/DiceFab`) bottom-right opening a dice tray bottom sheet (desktop: 400 px panel on the right). Tray: parchment result card (nat 20 gold, nat 1 red), 4-column die grid d4–d100 with red count badge and “−” strip, modifier stepper, ADV (green) / DIS (red) toggles, full-width ROLL, collapsed free expression, history. The dice page shows the same tray (desktop: history in a second column) and hides the FAB. A page with its own bottom bar lifts the FAB by setting `--fab-lift`.
+- **Initiative:** one card per combatant – parchment initiative box, name, AC shield, HP bar (green, gold ≤ 50 %, red ≤ 25 %) with − / amount / + (empty = 1), condition chips; current turn has a red left border. Sticky turn bar (Zurück / Runde N / Nächster) above the tab bar. Add form is a collapsible card.
+- **Maps:** `.tabs`, one primary action plus a collapsible “Optionen” card; the battlemap fits its frame by default (− / Anpassen / +).
+- **Rules:** scrollable `.tabs`, full-width search, frame fills the viewport; imported entries as expandable cards.
 
 ## Class colors (portrait circles)
 Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter `#7a5a3c`, Monk `#4f8fb8`, Paladin `#c9a43a`, Ranger `#3f7a52`, Rogue `#555a64`, Sorcerer `#c2414c`, Warlock `#7a4fb0`, Wizard `#3a62b5`.
