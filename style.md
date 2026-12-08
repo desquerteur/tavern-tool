@@ -41,12 +41,13 @@ Single source of truth for the look. Any design change updates this file first. 
 - **Phone:** sticky top bar 56 px (`--bg-deep`, 3 px red bottom border) with hamburger, brand, avatar/“Anmelden”. Hamburger opens a left drawer with all sections. Fixed **bottom tab bar** 64 px: Charaktere / Kampagnen / Würfel / Karten / Regeln (icon + label, active = red top line). Content has bottom padding for the tab bar + safe area.
 - **Desktop (≥900 px):** dark top nav with uppercase section links, active = gold underline; no tab bar.
 - Fixed bottom elements on phone (builder Back/Next, dice FAB) sit **above** the tab bar: `bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px)`.
+- Dice FAB: 58 px at rest, shrinks to 44 px at 55 % opacity while the page scrolls; pages with the FAB get extra bottom padding (`--tabbar-h + 96px`) so the last item is never covered.
 
 ## Components (global classes in `src/index.css`)
 - `button` / `.btn` default (dark), `.primary` (red, uppercase, bold), `.ghost`, `.danger`.
 - `.card` dark card; `.panel-light` parchment panel.
 - `.grid` responsive card grid (min 260 px); `.stack`, `.row` layout helpers.
-- `.tabs` horizontal scrollable tabs, active = red underline.
+- `.tabs` horizontal swipe tabs (no wrapping, snap), active = red underline. On phone the right edge fades out (40 px mask) until the strip is scrolled to its end (`.at-end`); a tapped tab scrolls into view.
 - `.chip` pill (conditions, tags); `.empty` empty state; `.page`, `.page-head` (title + actions).
 
 ## Screen patterns
