@@ -1,9 +1,43 @@
-.topnav { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:24px; padding:0 20px; height:56px; background:#000; border-bottom:3px solid var(--accent); }
-.topnav .brand { font-family:Georgia,serif; font-weight:700; font-size:20px; color:#fff; text-decoration:none; }
-.topnav nav { display:flex; gap:4px; flex:1; overflow-x:auto; }
-.topnav nav a { color:#cfd3da; text-decoration:none; padding:18px 12px; font-size:14px; text-transform:uppercase; letter-spacing:.8px; font-weight:600; white-space:nowrap; }
-.topnav nav a.active, .topnav nav a:hover { color:#fff; box-shadow:inset 0 -3px 0 var(--accent2); }
-.userbox { display:flex; align-items:center; gap:8px; }
-.userbox img { width:30px; height:30px; border-radius:50%; }
-main { max-width:1280px; margin:0 auto; padding:20px; min-height:calc(100vh - 140px); }
-.legal { font-size:12px; color:var(--muted); padding:16px 20px; border-top:1px solid var(--line); text-align:center; }
+/* App shell: mobile-first. Phone = top bar + hamburger drawer + bottom tab bar; >=900px = dark top nav. See style.md */
+.topbar { position: sticky; top: 0; z-index: 50; height: calc(var(--topbar-h) + env(safe-area-inset-top)); display: flex; align-items: center; gap: 8px;
+  padding: env(safe-area-inset-top) 8px 0; background: var(--bg-deep); border-bottom: 3px solid var(--accent); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font: 800 19px var(--font-head); color: #fff; text-decoration: none; letter-spacing: .3px; white-space: nowrap; }
+.brand-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; background: var(--accent); font-size: 16px; }
+.topbar .brand { flex: 1; }
+.icon-btn { width: var(--tap); padding: 0; background: transparent; border: 0; font-size: 22px; color: #fff; }
+.desk-nav { display: none; }
+.userbox { display: flex; align-items: center; }
+.avatar-btn { width: 38px; min-height: 38px; height: 38px; padding: 0; border-radius: 50%; overflow: hidden; background: var(--surface-2); font-weight: 700; }
+.avatar-btn img { width: 100%; height: 100%; object-fit: cover; }
+.login-btn { min-height: 38px; padding: 0 14px; font-size: 13px; }
+
+.content { width: 100%; max-width: 1280px; margin: 0 auto; padding: 16px 12px calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom)); }
+.legal { margin-top: 40px; font-size: 12px; color: var(--muted); text-align: center; line-height: 1.5; }
+
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: grid; grid-template-columns: repeat(5, 1fr);
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bg-deep); border-top: 1px solid var(--line); }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--muted); text-decoration: none; font-size: 11px; font-weight: 500; min-width: 0; }
+.tabbar a .ico { font-size: 22px; line-height: 1; filter: grayscale(1); opacity: .8; }
+.tabbar a.active { color: #fff; box-shadow: inset 0 3px 0 var(--accent); }
+.tabbar a.active .ico { filter: none; opacity: 1; }
+
+.drawer-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.6); }
+.drawer { position: absolute; top: 0; bottom: 0; left: 0; width: min(84vw, 320px); background: var(--bg-deep); display: flex; flex-direction: column; padding: 8px 0; border-right: 1px solid var(--line); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 12px 16px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.drawer a { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 20px; color: var(--text); text-decoration: none; font-weight: 500; }
+.drawer a.active { background: var(--surface); box-shadow: inset 4px 0 0 var(--accent); }
+.drawer a .ico { width: 24px; text-align: center; font-size: 20px; }
+.drawer-foot { margin-top: auto; padding: 16px; }
+.drawer-foot button { width: 100%; }
+
+@media (min-width: 900px) {
+  .hamburger, .tabbar { display: none; }
+  .topbar { padding: 0 24px; gap: 28px; }
+  .topbar .brand { flex: 0 0 auto; }
+  .desk-nav { display: flex; flex: 1; height: 100%; }
+  .desk-nav a { display: flex; align-items: center; padding: 0 14px; color: #cfcbd2; text-decoration: none; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+  .desk-nav a:hover { color: #fff; background: rgba(255,255,255,.04); }
+  .desk-nav a.active { color: #fff; box-shadow: inset 0 -3px 0 var(--gold); }
+  .content { padding: 28px 24px 40px; }
+}

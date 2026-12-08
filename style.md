@@ -1,87 +1,60 @@
-# Tavern Tool design system
+# Tavern Tool – Style Guide
 
-Dark, clean character-sheet look with its own identity. **Every design change goes through this file:** update it in the same commit as the CSS.
+Single source of truth for the look. Any design change updates this file first. Own name, own icons, own art – never D&D Beyond logos, art or copied assets. The look is *in the spirit of* a dark, clean character-sheet app: charcoal UI, red accent, parchment panels.
 
-No images or icon fonts are used. The brand mark is the `⚔` character; `public/favicon.svg` is the only graphic.
+## Principles
+- **Mobile first.** Design at 390 px wide, then enhance at `min-width: 900px` (desktop). No horizontal scrolling at any width.
+- Touch targets ≥ 44 px (`--tap`). Inputs use 16 px text (prevents iOS zoom).
+- German UI, English SRD rule terms (Hit Points, Armor Class, Spell Slots …).
+- Every screen is verified with `node scripts/shots.mjs <url> shots` at 390×844 and 1440×900 before deploy (`overflowX` must be 0).
 
 ## Colors (CSS variables in `src/index.css`)
-
-| Variable | Value | Use |
-| --- | --- | --- |
-| `--bg` | `#0f1115` | Page background |
-| `--panel` | `#1a1d24` | Cards, sheet boxes, frames |
-| `--panel2` | `#232733` | Buttons, toasts, active rows |
-| `--line` | `#2f3443` | Borders and dividers |
-| `--text` | `#e8e6e3` | Body text |
-| `--muted` | `#9aa0ab` | Secondary text, box labels |
-| `--accent` | `#c53131` | Red: primary buttons, nav underline, box top border, enemies |
-| `--accent2` | `#e2b04a` | Gold: links, hover, selection, players, spell slot pips, natural 20 |
-| `--ok` | `#3fa36b` | Success (reserved) |
-
-Fixed values outside the variables:
-
-| Value | Use |
-| --- | --- |
-| `#000` | Top nav background |
-| `#fff` / `#cfd3da` | Nav text active / idle |
-| `#0b0d11` | Inputs, selects, textareas |
-| `#ff7b7b`, `#ff6b6b`, `#ff8080` | Error text and natural 1 |
-| `#15120f` | Map canvas background |
-| `#0008` | Toast shadow |
-
-Use variables for anything new.
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#1b1b1f` | page background (charcoal) |
+| `--bg-deep` | `#121214` | top bar, tab bar, drawer |
+| `--surface` | `#26262c` | dark cards |
+| `--surface-2` | `#303038` | raised elements, default buttons |
+| `--line` | `#3a3a44` | borders on dark |
+| `--text` | `#f2efe9` | main text |
+| `--muted` | `#a6a3ab` | secondary text, labels |
+| `--accent` | `#c53131` | brand red: primary buttons, active tab underline, top bar border |
+| `--accent-hover` | `#d94040` | primary hover |
+| `--gold` | `#d6a742` | links, desktop active nav, highlights (nat 20, level badges) |
+| `--ok` | `#3f9b62` | healing, success |
+| `--parchment` | `#f6f1e7` | light panels: ability boxes, sheet stat boxes |
+| `--parchment-line` | `#d9cdb6` | borders on parchment |
+| `--ink` | `#2a2522` | text on parchment |
 
 ## Typography
+- Headings / brand / big numbers: **Roboto Slab** 700–800 (`--font-head`), Google Fonts (OFL).
+- Body / UI: **Roboto** 400/500/700 (`--font-body`).
+- Sizes: body 16 px; labels 13 px; small caps labels 11–12 px uppercase with `letter-spacing: .6–1px`; h1 `clamp(22px,5vw,32px)`, h2 `clamp(18px,4vw,24px)`.
 
-- Body: `"Segoe UI", Roboto, system-ui, sans-serif`, browser default size (16px).
-- Headings, brand, big totals: `Georgia, "Times New Roman", serif`, letter-spacing `.3px`.
-- Nav links: 14px, uppercase, weight 600, letter-spacing `.8px`.
-- Box labels: `.72rem` uppercase muted; box values `1.7rem` (Hit Points `1.8rem`, dice total 64px).
-- Small buttons: `.75rem`. Legal footer: 12px.
+## Spacing & shape
+- Base unit 4 px; common gaps 8 / 12 / 16 / 24 px.
+- Radius `--radius` 8 px (controls), `--radius-lg` 12 px (cards).
+- Shadow `--shadow: 0 2px 8px rgba(0,0,0,.35)`.
+- Content max width 1280 px; padding 12 px phone, 24 px desktop.
 
-## Spacing, radius, layout
+## App shell (`src/App.tsx`, `src/App.css`)
+- **Phone:** sticky top bar 56 px (`--bg-deep`, 3 px red bottom border) with hamburger, brand, avatar/“Anmelden”. Hamburger opens a left drawer with all sections. Fixed **bottom tab bar** 64 px: Charaktere / Kampagnen / Würfel / Karten / Regeln (icon + label, active = red top line). Content has bottom padding for the tab bar + safe area.
+- **Desktop (≥900 px):** dark top nav with uppercase section links, active = gold underline; no tab bar.
+- Fixed bottom elements on phone (builder Back/Next, dice FAB) sit **above** the tab bar: `bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px)`.
 
-- Gaps: 12px between cards and sections, 6–8px between controls, 24px in the top nav.
-- Card padding 14px; page padding 20px (`main`), 16px (`.chr-page`).
-- Radius: 6px controls, 10px cards/boxes/frames, 999px chips, 50% avatar and slot pips.
-- Widths: `main` max 1280px, character pages max 1100px.
-- Grids are fluid without media queries: `auto-fill`/`auto-fit` with min widths of 220px (`.grid`), 110px (ability boxes), 260px (sheet columns), 280px (`.columns`).
+## Components (global classes in `src/index.css`)
+- `button` / `.btn` default (dark), `.primary` (red, uppercase, bold), `.ghost`, `.danger`.
+- `.card` dark card; `.panel-light` parchment panel.
+- `.grid` responsive card grid (min 260 px); `.stack`, `.row` layout helpers.
+- `.tabs` horizontal scrollable tabs, active = red underline.
+- `.chip` pill (conditions, tags); `.empty` empty state; `.page`, `.page-head` (title + actions).
 
-## Components
+## Screen patterns
+- **My Characters:** grid of portrait cards – portrait/initial circle in class color, name (slab), “Level N · Species · Class”, actions View / Edit / Delete.
+- **Character sheet:** phone = header card, 6 ability boxes in 2 rows of 3 (parchment, modifier big, score small), then HP / AC / Speed / Initiative row, then tabs Aktionen / Zauber / Inventar / Merkmale / Hintergrund / Notizen. Desktop = 3 columns (abilities+saves+skills | combat+actions | spells/features/notes).
+- **Builder:** step bar on top (scrollable on phone), Back / Next fixed at the bottom on phone.
+- **My Campaigns:** banner cards (gradient banner, name, DM, player count, “Ansehen / Einladen”). Campaign page: header banner, DM, player cards (portrait, name, level, class, species), invite link, notes, shared initiative.
+- **Dice:** floating round red roll button (FAB) bottom-right opening a dice tray sheet; full page with die buttons and history.
 
-### Top nav (`.topnav`, `App.css`)
-Sticky, 56px high, black, 3px red bottom border. Serif brand left, uppercase links (scroll horizontally on narrow screens), user box right with a 30px round avatar. Active or hovered link: 3px gold inset underline.
-
-### Cards (`.card`)
-`--panel` background, 1px `--line` border, radius 10px, padding 14px. Selectable cards (`.chr-choice`) are buttons with left-aligned content; `.selected` adds a gold border plus 1px gold inset ring. Link cards turn the border gold on hover.
-
-### Buttons
-- Default: `--panel2`, 1px `--line`, radius 6px, padding 6px 12px, gold border on hover.
-- `.primary`: red fill, white, weight 600. One main action per area.
-- `.selected`: gold border and inset ring (chips, toggles).
-- Disabled (character pages): opacity .45.
-- `.chr-small`: compact inline action. `.chr-row`: full-width list row with bottom divider only.
-
-### Step bar (`.chr-steps`, Builder)
-Wrapping row of numbered buttons ("1. Klasse" …), 6px gap. The current step is `.primary`. "← Zurück" and "Weiter →" sit at the bottom.
-
-### Sheet boxes (`.chr-box`)
-Centered stat tile: `--panel`, 1px border, **3px red top border**, radius 10px. Uppercase muted label, large value, small sub line. Used for abilities, Armor Class, Initiative, Speed, Proficiency, Passive Perception, Spell Attack. Clickable boxes roll a d20.
-
-### Hit Points (`.chr-hp`)
-Wrapping row inside a card: large current/max value, amount input, damage (primary) and heal buttons, Temp HP.
-
-### Spell slots (`.chr-slots`, `.chr-pip`)
-One row per slot level. 22px round pips with a 2px gold border: filled = available, hollow (`.used`) = spent.
-
-### Skills and features
-Skill markers: `○` none, `●` proficient, `◆` Expertise. Features are `<details>` rows (`.chr-feature`) with level, name and a muted one-line summary; subclass features carry a gold "Subclass" tag.
-
-### Roll toast (`.chr-toast`)
-Fixed bottom right, `--panel2`, gold border, last five rolls, newest enlarged.
-
-### Initiative and dice (`Play.css`)
-Combatant cards have a 4px left border (red enemy, gold player); the active one gets a 2px gold ring. Dice buttons are large (22px bold).
-
-## Language
-UI text is German; rule terms stay English as in the SRD (Armor Class, Saving Throws, Spell Slots, Long Rest).
+## Class colors (portrait circles)
+Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter `#7a5a3c`, Monk `#4f8fb8`, Paladin `#c9a43a`, Ranger `#3f7a52`, Rogue `#555a64`, Sorcerer `#c2414c`, Warlock `#7a4fb0`, Wizard `#3a62b5`.
