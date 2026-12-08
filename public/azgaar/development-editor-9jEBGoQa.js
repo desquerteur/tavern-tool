@@ -1,0 +1,45 @@
+import{B as e,a as t,f as n,i as r}from"./node-utils-DZOQ1SIg.js";import{t as i}from"./controllers-DGTxGFrH.js";import{$ as a}from"./options-model-Ddyd2UFR.js";import{o,s}from"./units-Dzz0qx4y.js";import{jt as c,n as l,t as u}from"./layers-Bb0MXkkc.js";import{i as d,n as f,t as p}from"./development-overlay-CvoZz2hP.js";import{t as m}from"./csv-B3baV9oF.js";import{n as h,r as g}from"./development-view-BFfCsb60.js";import{a as _,i as v,r as y,t as b}from"./dialog-CpcABgC1.js";import{t as x}from"./highlighting-C4S1jx9p.js";import{o as S,s as C}from"./app-CdBUpbdM.js";import{s as w}from"./tooltips-D6NWWMXO.js";import{b as T}from"./notices-BpFJHwDz.js";import{D as E,O as D,n as O,p as k,r as A}from"./index-DQlhR4J-.js";var j=`developmentEditor`,M=[`Era`,`From`,`To`,`Cells`,`Area`,`Population`,`Burgs`],N=`Development`,P=`#d3d3d3`,F={my:`right top`,at:`right-10 top+10`,of:`svg`},I={eras:[],cells:0,mean:0,min:0,max:0},L=I,R=!1,z=!1,B=!0,V=[{key:`name`,label:A(`Era`),width:`13em`,permanent:!0,sortBy:e=>e.from,defaultSort:`asc`},{key:`levels`,label:A(`Levels`),width:`5em`,sortBy:e=>e.from},{key:`cells`,label:A(`Cells`),width:`5em`,sortBy:e=>L.eras[e.i]?.cells??0},{key:`area`,label:A(`Area`),width:`7em`,mobileHidden:!0,sortBy:e=>L.eras[e.i]?.area??0},{key:`population`,label:A(`Population`),width:`6.2em`,mobileHidden:!0,sortBy:e=>J(L.eras[e.i])},{key:`burgs`,label:A(`Burgs`),width:`4em`,sortBy:e=>L.eras[e.i]?.burgs??0},{key:`actions`,width:`1.4em`,permanent:!0}],H=v({dialogId:j,getData:()=>C(j,U().filter(e=>L.eras[e.i]?.cells),V),onUpdate:e=>Y(e)});function U(){let{eras:e}=a;return e.map(({level:t,name:n},r)=>({i:r,name:n,label:g(n),from:t,to:(e[r+1]?.level??101)-1,color:f(r)}))}function W(){options.app.mode||(z=!1,b.closeAll(`#${j}, .stable`),u.hide(`biomes`,`states`,`cultures`,`religions`,`provinces`),G(),L=q(),H.reset(),b.open(j,{title:A(`Development Editor`),onClose:ne,position:F}),B&&p())}function G(){b.destroy(j);let e=`<div id="${j}" class="dialog stable editorDialog">
+      ${_({dialogId:j,columns:V})}
+      <div id="developmentBody" class="table"></div>
+      <div id="developmentFooter" class="totalLine">
+        <div data-tip="${A(`Average development of the people, rural and urban`)}" style="margin-left: 12px">
+          ${A(`Average`)}:&nbsp;<span id="developmentFooterMean">0</span>
+        </div>
+        <div data-tip="${A(`Number of peopled cells`)}" style="margin-left: 12px">
+          ${A(`Cells`)}:&nbsp;<span id="developmentFooterCells">0</span>
+        </div>
+      </div>
+      <div id="developmentBottom">
+        <button id="developmentRefresh" data-tip="${A(`Refresh`)}" class="icon-cw"></button>
+        <button
+          id="developmentOverlayToggle"
+          data-tip="${A(`Show or hide the development overlay on the map`)}"
+          class="${B?`icon-eye`:`icon-eye-off`}"
+        ></button>
+        <button id="developmentLegend" data-tip="${A(`Toggle Legend box`)}" class="icon-list-bullet"></button>
+        <button
+          id="developmentPercentage"
+          data-tip="${A(`Toggle percentage / absolute values views`)}"
+          class="icon-percent"
+        ></button>
+        <button id="developmentPaint" data-tip="${A(`Paint development by era`)}" class="icon-brush"></button>
+        <button
+          id="developmentRegenerate"
+          data-tip="${A(`Regenerate development from the cultures and land, discarding manual changes`)}"
+          class="icon-retweet"
+        ></button>
+        <button id="developmentEras" data-tip="${A(`Rename the eras`)}" class="icon-pencil"></button>
+        <button id="developmentExport" data-tip="${A(`Save data as a CSV file`)}" class="icon-download"></button>
+      </div>
+    </div>`;r(`dialogs`).insertAdjacentHTML(`beforeend`,e),y({dialogId:j,columns:V,onUpdate:()=>b.update(j,{width:`fit-content`,position:F})}),r(`developmentRefresh`).addEventListener(`click`,K),r(`developmentOverlayToggle`).addEventListener(`click`,re),r(`developmentPercentage`).addEventListener(`click`,ie),r(`developmentLegend`).addEventListener(`click`,Z),r(`developmentPaint`).addEventListener(`click`,Q),r(`developmentRegenerate`).addEventListener(`click`,ee),r(`developmentEras`).addEventListener(`click`,()=>void i.ErasEditor.open()),r(`developmentExport`).addEventListener(`click`,te),S(j,H.reset),x(j,({cellId:e})=>{let t=pack.cells.development;return t?.[e]?a.getEraIndex(t[e]):void 0})}function K(){L=q(),H.refresh(),B&&p()}function q(e=pack){let{cells:t,burgs:n}=e,r=a.eras.map(()=>({cells:0,area:0,rural:0,urban:0,burgs:0})),i=t.development;if(!i)return{eras:r,cells:0,mean:0,min:0,max:0};let{scale:o,urbanization:s}=options.map.units.population,c=0,l=0,u=0,d=100,f=0;for(let e of t.i){if(!i[e])continue;let p=i[e],m=r[a.getEraIndex(p)];c++,m.cells++,m.area+=t.area[e],d=Math.min(d,p),f=Math.max(f,p);let h=t.pop[e]*o;m.rural+=h,l+=h,u+=h*p;let g=t.burg[e]?n[t.burg[e]]:void 0;if(!g||g.removed)continue;let _=(g.population??0)*o*s.rate;m.urban+=_,m.burgs++,l+=_,u+=_*p}return{eras:r,cells:c,mean:l?u/l:0,min:c?d:0,max:f}}function J(e){return e?E(e.rural+e.urban):0}function Y(e){let t=` ${s()}`,n=L.eras.reduce((e,t)=>({cells:e.cells+t.cells,area:e.area+t.area,population:e.population+J(t),burgs:e.burgs+t.burgs}),{cells:0,area:0,population:0,burgs:0}),i=(e,t)=>`${t?E(e/t*100,1):0}%`,a=``;for(let r of e.rows){let{cells:e,area:s,rural:c,urban:l,burgs:u}=L.eras[r.i],d=J(L.eras[r.i]),f=R?{cells:i(e,n.cells),area:i(s,n.area),population:i(d,n.population),burgs:i(u,n.burgs)}:{cells:String(e),area:D(o(s))+t,population:D(d),burgs:String(u)},p=O(`${A(`Total population`)}: ${D(d)}`,`${A(`Rural population`)}: ${D(c)}`,`${A(`Urban population`)}: ${D(l)}`);a+=`
+      <div class="states development" data-id="${r.i}">
+        <div data-col="name">
+          <fill-box fill="${r.color}" disabled></fill-box>
+          <span class="developmentEra">${k(r.label)}</span>
+        </div>
+        <div data-col="levels" class="hide" data-tip="${A(`Development levels of the era`)}">${r.from===r.to?r.from:`${r.from}-${r.to}`}</div>
+        <div data-col="cells" class="hide"><span data-tip="${A(`Number of cells`)}" class="icon-check-empty"></span><span data-tip="${A(`Number of cells`)}">${f.cells}</span></div>
+        <div data-col="area" class="hide"><span data-tip="${A(`Area`)}" class="icon-map-o" style="padding-right: 2px"></span><span data-tip="${A(`Area`)}">${f.area}</span></div>
+        <div data-col="population" class="hide"><span data-tip="${p}" class="icon-male"></span><span data-tip="${p}">${f.population}</span></div>
+        <div data-col="burgs" class="hide"><span data-tip="${A(`Number of burgs`)}" class="icon-dot-circled"></span><span data-tip="${A(`Number of burgs`)}">${f.burgs}</span></div>
+      </div>`}let c=r(`developmentBody`);c.innerHTML=a||`<div style="padding: 0.5em 12px">${A(`No development on the map`)}</div>`;let l=E(L.mean);r(`developmentFooterMean`).textContent=`${l}, ${h(l)}`,r(`developmentFooterCells`).textContent=String(L.cells),c.querySelectorAll(`div.development`).forEach(e=>{e.addEventListener(`mouseenter`,()=>X(+e.dataset.id,!0)),e.addEventListener(`mouseleave`,()=>X(+e.dataset.id,!1))}),b.update(j,{width:`fit-content`,position:F})}function X(t,r){let i=e(`#developmentOverlay > #era${t+1}`);r?i.raise().transition(n().duration(2e3).ease(c)).attr(`stroke-width`,2).attr(`stroke`,`#cd4c11`):i.transition().attr(`stroke-width`,0).attr(`stroke`,null)}function Z(){l.toggle(N,()=>U().filter(e=>L.eras[e.i]?.cells).map(({i:e,color:t,label:n})=>[e,t,n]),A(`No development on the map`))}function Q(){let e=pack.cells.development;e&&!options.app.mode&&(z=!0,i.PaintEditor.open({title:A(`Paint Development`),parentDialogId:j,onClose:W,keepOrder:!0,items:[{id:0,name:A(`No development`),color:P},...U().map(e=>({id:e.from,name:`${e.from} ${e.label}`,color:e.color}))],getValue:t=>e[t]?a.eras[a.getEraIndex(e[t])].level:0,filterCell:e=>a.isPeopled(e),onApply:$}))}function $(e){for(let[t,n]of T(e))a.setCells(t,n);e.size&&(t(j)&&K(),w(A(`Regenerate the economy to see the effect on production`),!1,`info`))}function ee(){b.confirm({title:A(`Regenerate development`),message:A(`Regenerate development from the cultures and land? Manual changes will be lost`),confirm:A(`Regenerate`),onConfirm:()=>{a.generate(),K()}})}function te(){let e=options.map.units.area.unit===`square`?`${options.map.units.distance.unit}2`:options.map.units.area.unit,t=U().filter(e=>L.eras[e.i]?.cells).map(e=>{let{cells:t,area:n,burgs:r}=L.eras[e.i];return[e.name,e.from,e.to,t,o(n),J(L.eras[e.i]),r]});m.download(`Development`,M.map(t=>t===`Area`?`Area ${e}`:t),t)}function ne(){L=I,b.destroy(j),z||d()}function re(){B=!B,B?p():d(),r(`developmentOverlayToggle`).className=B?`icon-eye`:`icon-eye-off`}function ie(){R=!R,H.refresh()}var ae={open:W,refreshNames:()=>H.refresh()};export{ae as DevelopmentEditor};

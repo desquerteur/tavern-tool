@@ -1,0 +1,11 @@
+import{R as e}from"./options-model-Ddyd2UFR.js";import{c as t,dt as n,t as r}from"./layers-Bb0MXkkc.js";import{t as i}from"./dialog-CpcABgC1.js";import{C as a,H as o,v as s}from"./app-CdBUpbdM.js";import{s as c}from"./tooltips-D6NWWMXO.js";import{r as l}from"./index-DQlhR4J-.js";import{i as u}from"./node-utils-DZOQ1SIg.js";var d=`provincesRegeneration`;function f(){options.app.mode||(i.destroy(d),u(`dialogs`).insertAdjacentHTML(`beforeend`,`<div id="${d}" class="dialog"></div>`),p(),i.open(d,{title:l(`Regenerate Provinces`),width:`32em`,maxHeight:600,position:{my:`center`,at:`center`,of:`svg`},buttons:[{label:l(`Regenerate`),onClick:m},{label:l(`Close`),onClick:()=>{i.close(d)}}]}))}function p(){let e=pack.states.filter(e=>e.i&&!e.removed).sort((e,t)=>e.name.localeCompare(t.name)),t=e=>pack.provinces.filter(t=>t.i&&!t.removed&&t.state===e).length;for(let{i:t,coa:r}of e)r&&n.trigger(`stateCOA${t}`,r);let r=e.map(({i:e,name:n,fullName:r,color:i})=>`<div data-tip="${r||n}">
+      ${o(`${d}State${e}`,` <fill-box fill="${i}" disabled></fill-box>
+        <svg class="coaIcon" viewBox="0 0 200 200"><use href="#stateCOA${e}"></use></svg>${n} (${t(e)})`,`value="${e}" checked`)}
+    </div>`),i=u(d);i.innerHTML=`
+    <p style="margin-top: 0">${l(`Select states to regenerate provinces for. Locked provinces will remain as they are`)}</p>
+    <div style="margin-bottom: 0.4em">
+      ${o(`${d}All`,`<b>${l(`All states`)}</b>`)}
+    </div>
+    <div class="stateList" style="width: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 0.3em">
+      ${r.join(``)||l(`No states to regenerate provinces for`)}
+    </div>`;let a=u(`${d}All`),s=Array.from(i.querySelectorAll(`.stateList input`)),c=()=>{let e=s.filter(e=>e.checked).length;a.checked=e===s.length,a.indeterminate=e>0&&e<s.length};c(),a.addEventListener(`change`,()=>{for(let e of s)e.checked=a.checked});for(let e of s)e.addEventListener(`change`,c)}function m(){let n=u(d).querySelectorAll(`.stateList input:checked`),o=Array.from(n,e=>Number(e.value));if(!o.length)return void c(l(`Please select at least one state`),!1,`error`);e.regenerate(!0,o),t(),r.draw(`borders`,`provinces`,`labels`,`emblems`),s(),a(),i.close(d)}var h={open:f};export{h as ProvincesRegeneration};

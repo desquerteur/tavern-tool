@@ -1,0 +1,57 @@
+/* Self-hosted Azgaar world map: toolbar + iframe (see style.md › World map) */
+.azg { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0;
+  height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - env(safe-area-inset-bottom) - 24px); min-height: 420px; }
+.azg-bar { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.azg-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.azg-row > input, .azg-row > select { flex: 1 1 auto; min-width: 0; width: auto; }
+.azg-name { font-weight: 500; }
+.azg-save { flex: 0 0 auto; white-space: nowrap; }
+.azg-more { flex: 0 0 var(--tap); width: var(--tap); padding: 0; font-size: 22px; line-height: 1; }
+.azg-extra { display: none; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.azg.is-open .azg-extra { display: flex; }
+.azg-extra > button { flex: 1 1 auto; }
+.azg-field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 100%; min-width: 0; font-size: 13px; color: var(--muted); }
+.azg-field select { width: 100%; }
+.azg-check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 14px; flex: 1 1 auto; }
+.azg-check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--accent); }
+.azg-presets { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); }
+.azg-presets .azg-row { flex-wrap: wrap; }
+.azg-presets .azg-row > button { flex: 1 1 auto; }
+.azg-hint { margin: 0; font-size: 13px; }
+.azg-status { margin: 0; font-size: 13px; padding: 6px 10px; border-radius: var(--radius); background: var(--surface-2);
+  overflow-wrap: anywhere; }
+.azg-status.ok { border-left: 3px solid var(--ok); }
+.azg-status.error { border-left: 3px solid var(--accent); }
+.azg-status.info { border-left: 3px solid var(--gold); }
+.azg-stage { position: relative; flex: 1 1 auto; min-height: 280px; }
+.azg-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 1px solid var(--line);
+  border-radius: var(--radius); background: #466eab; }
+.azg-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(18, 18, 20, .72); color: var(--text); border-radius: var(--radius); font-weight: 500; }
+.azg-spinner { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent);
+  animation: azg-spin .8s linear infinite; }
+@keyframes azg-spin { to { transform: rotate(360deg); } }
+
+/* Fullscreen: native API or, where it is missing (iOS), a fixed overlay */
+.azg:fullscreen, .azg.is-max { position: fixed; inset: 0; z-index: 1000; height: 100dvh; min-height: 0; padding: 8px;
+  padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom)); background: var(--bg); }
+.azg:fullscreen .azg-frame, .azg.is-max .azg-frame { border-radius: 0; }
+
+@media (min-width: 900px) {
+  .azg { height: calc(100dvh - var(--topbar-h) - 48px); min-height: 520px; }
+}
+
+/* Wide containers (desktop page, not a narrow campaign column): toolbar always expanded */
+.azg { container-type: inline-size; }
+.azg-long { display: none; }
+@container (min-width: 720px) {
+  .azg-more { display: none; }
+  .azg-extra { display: flex; }
+  .azg-field { flex-direction: row; align-items: center; flex: 0 1 auto; gap: 8px; white-space: nowrap; }
+  .azg-field select { width: auto; max-width: 260px; }
+  .azg-extra > button, .azg-check { flex: 0 0 auto; }
+  .azg-presets .azg-row { flex-wrap: nowrap; }
+  .azg-presets .azg-row > button { flex: 0 0 auto; }
+  .azg-long { display: inline; }
+}

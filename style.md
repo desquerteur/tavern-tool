@@ -61,3 +61,10 @@ Single source of truth for the look. Any design change updates this file first. 
 
 ## Class colors (portrait circles)
 Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter `#7a5a3c`, Monk `#4f8fb8`, Paladin `#c9a43a`, Ranger `#3f7a52`, Rogue `#555a64`, Sorcerer `#c2414c`, Warlock `#7a4fb0`, Wizard `#3a62b5`.
+
+## World map (Azgaar, `src/components/AzgaarMap.css`)
+- Toolbar above the self-hosted generator iframe: name field (flexible) + red primary save button ("Speichern" / "In Kampagne speichern" – the long label only in wide containers) + "⋯".
+- Container query at 720 px (not the viewport, so a narrow campaign column stays compact): wide = all actions in one wrapped row (Speichern in ▾, Für Spieler sichtbar (DM only), Als neue Karte, Neue Karte, Vorlagen, Vollbild), "⋯" hidden; narrow = only name + save + "⋯", the rest expands below.
+- Status line: `--surface-2` with a 3 px left stripe (`--ok` saved/loaded, `--accent` error, `--gold` info). Presets panel = `--surface` card.
+- Iframe fills the rest: `.azg` height `calc(100dvh - var(--topbar-h) - var(--tabbar-h) - safe-area - 24px)` on phone, `calc(100dvh - var(--topbar-h) - 48px)` on desktop; frame background `#466eab` (Azgaar ocean) while loading, dark overlay with red spinner during load/save.
+- Vollbild: Fullscreen API on the wrapper, fallback fixed overlay (`.is-max`, iOS).

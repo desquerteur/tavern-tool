@@ -1,0 +1,9 @@
+import{t as e}from"./dialog-CpcABgC1.js";import{H as t}from"./app-CdBUpbdM.js";import{s as n}from"./tooltips-D6NWWMXO.js";import{p as r,r as i}from"./index-DQlhR4J-.js";import{i as a}from"./node-utils-DZOQ1SIg.js";var o=`limitationPicker`,s=20;function c(e,t){return e?.length?e.map(e=>t.find(t=>t.i===e)?.name??``).join(`, `):`all`}function l({title:c,heading:l,items:u,allowed:d,onApply:f,exact:p=!1,badge:m}){let h=u.filter(e=>e.i&&!e.removed).sort((e,t)=>(e.fullName||e.name).localeCompare(t.fullName||t.name)),g=h.map(e=>`<div style="break-inside: avoid; display: flex; align-items: center; gap: .2em">
+      ${m?m(e):`<span style="color:${r(e.color??``)}">⬤</span>`}
+      ${t(`limitation${e.i}`,r(e.fullName||e.name),`data-i="${e.i}" ${d?.includes(e.i)||!p&&!d?.length?`checked`:``}`)}
+    </div>`),_=Math.min(4,Math.ceil(h.length/s));e.destroy(o),a(`dialogs`).insertAdjacentHTML(`beforeend`,`<div id="${o}" class="dialog"><b>${r(l)}:</b>
+      <div style="margin-top: .3em">
+        ${t(`limitationAll`,i(`All`))}
+      </div>
+      <div class="limitationList" style="margin-top: .3em; columns: ${_}; column-gap: 1.5em">${g.join(``)}</div>
+    </div>`);let v=a(`limitationAll`),y=()=>Array.from(a(o).querySelectorAll(`.limitationList input`)),b=()=>{let e=y().filter(e=>e.checked).length;v.checked=e===y().length,v.indeterminate=e>0&&e<y().length};b(),v.addEventListener(`change`,()=>{for(let e of y())e.checked=v.checked});for(let e of y())e.addEventListener(`change`,b);e.open(o,{width:`fit-content`,maxHeight:Math.max(window.innerHeight-40,300),title:c,position:{my:`center`,at:`center`,of:`svg`},buttons:[{label:i(`Apply`),onClick:()=>{let t=y().filter(e=>e.checked),r=t.map(e=>Number(e.dataset.i));if(p)f(r);else if(t.length)f(t.length===y().length?[]:r);else return n(i(`Select at least one element`),!1,`error`);e.close(o)}},{label:i(`Cancel`),onClick:()=>e.close(o)}]})}export{l as n,c as t};
