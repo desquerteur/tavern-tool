@@ -12,6 +12,7 @@ import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "..
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
 import { afterRollShown, emitRoll, type RollKind } from "../lib/rollEvents";
+import { rollLabel } from "../lib/labels";
 import { setRollContext } from "../lib/rollLog";
 import { fmtMod, mod, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, BACKGROUNDS, SKILLS, SPECIES, getClass, profBonus } from "../data/srd";
@@ -280,18 +281,17 @@ export default function Sheet() {
     result: r, label, kind, characterId: isDemo ? undefined : id, characterName: c.name,
     campaignId: isDemo ? null : c.campaignId ?? null,
   });
-  const d20 = (label: string, bonus: number) => {
+  const d20 = (label: string, bonus: number, kind: RollKind) => {
     const total = bonus - 2 * exhaustion;
     const r = rollDice(`1d20${total >= 0 ? "+" : ""}${total}`);
-    announce(r, label, /Save$/.test(label) ? "save" : /Check$/.test(label) ? "ability" : label === "Initiative" ? "initiative"
-      : /Spell Attack/.test(label) ? "spell" : /Angriff/.test(label) ? "attack" : "skill");
+    announce(r, label, kind);
     rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
       detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${exhaustion ? ` −${2 * exhaustion} Exhaustion` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
-  const rollExpr = (label: string, expr: string, kind?: "heal") => {
+  const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage") => {
     const r = rollDice(expr);
-    announce(r, label, kind ? "hp" : label.includes(" – ") ? "damage" : "spell");
+    announce(r, label, rollKind);
     const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
     const total = Math.max(kind ? 0 : 1, r.total);
     rollToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
@@ -318,17 +318,17 @@ export default function Sheet() {
   const deathSave = () => {
     const r = rollDie(20);
     announce({ expression: "1d20", mode: "normal", total: r, modifier: 0, nat20: r === 20, nat1: r === 1,
-      rolls: [{ sides: 20, value: r, kept: true }] }, "Death Saving Throw", "deathsave");
+      rolls: [{ sides: 20, value: r, kept: true }] }, rollLabel.deathSave(), "deathsave");
     let { success, fail } = deathSaves;
     if (r === 20) {
       patch({ currentHp: 1, deathSaves: { success: 0, fail: 0 } });
-      rollToast({ label: "Death Saving Throw", total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
+      rollToast({ label: rollLabel.deathSave(), total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
       return;
     }
     if (r === 1) fail += 2; else if (r >= 10) success += 1; else fail += 1;
     success = Math.min(3, success); fail = Math.min(3, fail);
     patch({ deathSaves: { success, fail } });
-    rollToast({ label: "Death Saving Throw", total: r, nat1: r === 1,
+    rollToast({ label: rollLabel.deathSave(), total: r, nat1: r === 1,
       detail: success >= 3 ? "Stabilisiert." : fail >= 3 ? "Gestorben." : r >= 10 ? "Erfolg" : r === 1 ? "Natural 1 – zwei Fehlschläge" : "Fehlschlag" });
   };
 
@@ -337,13 +337,13 @@ export default function Sheet() {
     const plain = () => { // DM / demo / fallback: plain roll, still shown and logged
       const v = rollDie(hitDie);
       announce({ expression: `1d${hitDie}`, mode: "normal", total: v, modifier: 0, nat20: false, nat1: false,
-        rolls: [{ sides: hitDie, value: v, kept: true }] }, `Level Up ${level} – Hit Points (d${hitDie})`, "levelup");
+        rolls: [{ sides: hitDie, value: v, kept: true }] }, rollLabel.levelUpHp(level, hitDie), "levelup");
       return v;
     };
     if (isDemo || !ownerUid || !id || !user || user.uid !== ownerUid) return plain();
     const scope = parseScopeId(ownerUid, c.rollScope) ?? scopeOf(ownerUid, c.campaignId, id);
     try {
-      const r = await lockRoll(scope, `${id}_hp${level}`, { label: `Level Up ${level} – Hit Points (d${hitDie})`, sides: hitDie, count: 1, characterId: id, characterName: c.name });
+      const r = await lockRoll(scope, `${id}_hp${level}`, { label: rollLabel.levelUpHp(level, hitDie), sides: hitDie, count: 1, characterId: id, characterName: c.name });
       return Math.min(r.total, hitDie);
     } catch {
       return plain();
@@ -441,7 +441,7 @@ export default function Sheet() {
   };
   const spendHitDie = () => {
     if (hitDiceUsed >= c.level) return;
-    const n = rollExpr(`Hit Die (d${hitDie})`, `1d${hitDie}${fmtMod(mod(c.abilities.con)).replace("+0", "")}`, "heal");
+    const n = rollExpr(rollLabel.hitDie(hitDie), `1d${hitDie}${fmtMod(mod(c.abilities.con)).replace("+0", "")}`, "heal");
     healBy(n, { hitDiceUsed: hitDiceUsed + 1 });
   };
   const longRest = () => {
@@ -620,7 +620,7 @@ export default function Sheet() {
   const abilityBoxes = (
     <section className="sh-abilities" aria-label="Attribute">
       {ABILITIES.map((a) => (
-        <button key={a} className="sh-ability" onClick={() => d20(`${ABILITY_NAMES[a]} Check`, mod(c.abilities[a]))}>
+        <button key={a} className="sh-ability" onClick={() => d20(rollLabel.check(a), mod(c.abilities[a]), "ability")}>
           <span className="sh-ability-name">{desk ? ABILITY_NAMES[a] : ABBR[a]}</span>
           <strong className="sh-ability-mod">{fmtMod(mod(c.abilities[a]))}</strong>
           <span className="sh-ability-score">{c.abilities[a]}</span>
@@ -637,7 +637,7 @@ export default function Sheet() {
           const on = saves.includes(a);
           const bonus = mod(c.abilities[a]) + (on ? prof : 0);
           return (
-            <button key={a} className="sh-row" onClick={() => d20(`${ABILITY_NAMES[a]} Save`, bonus)}>
+            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save")}>
               <span className={`sh-dot ${on ? "on" : ""}`} aria-label={on ? "geübt" : "nicht geübt"} />
               <span className="sh-row-name">{ABBR[a]}</span>
               <strong className="sh-row-val">{fmtMod(bonus)}</strong>
@@ -664,7 +664,7 @@ export default function Sheet() {
           const exp = expertise.includes(s);
           const on = exp || skillProfs.includes(s);
           return (
-            <button key={s} className="sh-row" onClick={() => d20(s, skillMod(s))}>
+            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill")}>
               <span className={`sh-dot ${exp ? "exp" : on ? "on" : ""}`} aria-label={exp ? "Expertise" : on ? "geübt" : "nicht geübt"} />
               <span className="sh-row-abbr">{ABBR[SKILLS[s]]}</span>
               <span className="sh-row-name">{s}</span>
@@ -725,7 +725,7 @@ export default function Sheet() {
           </button>
         )}
       </div>
-      <button className="sh-stat" onClick={() => d20("Initiative", initiative)}>
+      <button className="sh-stat" onClick={() => d20(rollLabel.initiative(), initiative, "initiative")}>
         <strong className="sh-stat-val">{fmtMod(initiative)}</strong>
         <span className="sh-label">Initiative</span>
       </button>
@@ -777,16 +777,16 @@ export default function Sheet() {
               <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range}` : "Nahkampf · 5 ft"}
                 {a.weapon.finesse ? " · Finesse" : ""}{a.vers ? ` · Versatile ${a.vers}` : ""}</small>
             </div>
-            <button className="sh-roll" onClick={() => d20(`${a.label} – Angriff`, a.hit)}>{fmtMod(a.hit)}</button>
-            <button className="sh-roll dmg" onClick={() => rollExpr(`${a.label} – ${a.weapon.type}`, a.dmg)}>
+            <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack")}>{fmtMod(a.hit)}</button>
+            <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg)}>
               {a.dmg}<small>{a.weapon.type}</small>
             </button>
           </div>
         ))}
         <div className="sh-attack">
           <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft</small></div>
-          <button className="sh-roll" onClick={() => d20("Unarmed Strike – Angriff", unarmed.hit)}>{fmtMod(unarmed.hit)}</button>
-          <button className="sh-roll dmg" onClick={() => showToast({ label: "Unarmed Strike – Bludgeoning", total: unarmed.dmg, detail: `1 ${fmtMod(mod(c.abilities.str))}` })}>
+          <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack")}>{fmtMod(unarmed.hit)}</button>
+          <button className="sh-roll dmg" onClick={() => showToast({ label: rollLabel.damage("Unarmed Strike", "Bludgeoning"), total: unarmed.dmg, detail: `1 ${fmtMod(mod(c.abilities.str))}` })}>
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
         </div>
@@ -797,9 +797,9 @@ export default function Sheet() {
             <div key={s} className="sh-attack">
               <div className="sh-attack-name"><strong>{s}</strong><small>Cantrip · {si.range}</small></div>
               {si.attack
-                ? <button className="sh-roll" onClick={() => d20(`${s} – Spell Attack`, spellAtk)}>{fmtMod(spellAtk)}</button>
+                ? <button className="sh-roll" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell")}>{fmtMod(spellAtk)}</button>
                 : <span className="sh-dc">DC {spellDc}<small>{si.save?.slice(0, 3).toUpperCase()}</small></span>}
-              {dmg ? <button className="sh-roll dmg" onClick={() => rollExpr(s, dmg)}>{dmg}<small>{si.damage?.split(" ").slice(1).join(" ")}</small></button> : <span />}
+              {dmg ? <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}<small>{si.damage?.split(" ").slice(1).join(" ")}</small></button> : <span />}
             </div>
           );
         })}
@@ -853,9 +853,9 @@ export default function Sheet() {
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
-        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(`${s} – Spell Attack`, spellAtk)}>{fmtMod(spellAtk)}</button>
+        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell")}>{fmtMod(spellAtk)}</button>
           : si?.save ? <span className="sh-dc sm">DC {spellDc}<small>{si.save.slice(0, 3).toUpperCase()}</small></span> : <span />}
-        {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(s, dmg)}>{dmg}</button> : <span />}
+        {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}</button> : <span />}
       </div>
     );
   };
@@ -864,7 +864,7 @@ export default function Sheet() {
     <div className="sh-panel">
       {cls?.caster && (
         <div className="sh-spellstats">
-          <button className="sh-stat" onClick={() => d20("Spell Attack", spellAtk)}>
+          <button className="sh-stat" onClick={() => d20(rollLabel.spellAttack(), spellAtk, "spell")}>
             <strong className="sh-stat-val">{fmtMod(spellAtk)}</strong><span className="sh-label">Spell Attack</span>
           </button>
           <div className="sh-stat"><strong className="sh-stat-val">{spellDc}</strong><span className="sh-label">Save DC</span></div>
