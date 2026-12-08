@@ -172,7 +172,8 @@ export default function DiceFab() {
   // The dice page already shows the tray.
   // Hidden where the page has its own dice UI or a fixed bottom action bar (builder Back/Next).
   // /maps: the embedded world map has its own controls in that corner.
-  if (pathname === "/dice" || pathname.startsWith("/builder") || pathname.startsWith("/maps")) return null;
+  if (pathname === "/dice" || pathname.startsWith("/builder") || pathname.startsWith("/maps")
+    || pathname.startsWith("/login") || pathname.startsWith("/join")) return null;
 
   return (
     <>
