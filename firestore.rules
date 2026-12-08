@@ -106,7 +106,8 @@ service cloud.firestore {
         // member: attach characters, edit shared notes, own display name
         || (request.auth.uid in resource.data.members
             && changed().hasOnly(['characterRefs', 'notes', 'memberNames'])
-            && onlyOwnName())
+            && onlyOwnName()
+            && onlyOwnRefs())
         // join: only adding yourself, with the current invite token while the DM has the link switched on
         || (changed().hasOnly(['members', 'memberNames', 'joinToken'])
             && inviteOpen(request.resource.data.get('joinToken', ''))
@@ -124,6 +125,31 @@ service cloud.firestore {
             && onlyOwnName())
       );
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      // Party list (characterRefs): a non-DM member may only add, remove or change refs carrying their own
+      // uid; every other player's ref must stay exactly as it was. Rules have no loops, so the check is
+      // unrolled over the first MAX_REFS (30) positions; longer lists can only be edited by the DM.
+      function refOk(a, b, i) {
+        return i >= a.size() || a[i].get('uid', '') == request.auth.uid || a[i] in b;
+      }
+      function refsKept(a, b) {
+        return refOk(a, b, 0) && refOk(a, b, 1) && refOk(a, b, 2) && refOk(a, b, 3) && refOk(a, b, 4)
+          && refOk(a, b, 5) && refOk(a, b, 6) && refOk(a, b, 7) && refOk(a, b, 8) && refOk(a, b, 9)
+          && refOk(a, b, 10) && refOk(a, b, 11) && refOk(a, b, 12) && refOk(a, b, 13) && refOk(a, b, 14)
+          && refOk(a, b, 15) && refOk(a, b, 16) && refOk(a, b, 17) && refOk(a, b, 18) && refOk(a, b, 19)
+          && refOk(a, b, 20) && refOk(a, b, 21) && refOk(a, b, 22) && refOk(a, b, 23) && refOk(a, b, 24)
+          && refOk(a, b, 25) && refOk(a, b, 26) && refOk(a, b, 27) && refOk(a, b, 28) && refOk(a, b, 29);
+      }
+      function onlyOwnRefs() {
+        let before = resource.data.get('characterRefs', []);
+        let after = request.resource.data.get('characterRefs', []);
+        return !changed().hasAny(['characterRefs'])
+          || (after is list && before.size() <= 30 && after.size() <= 30
+              // nobody else's ref removed or altered …
+              && refsKept(before, after)
+              // … and no ref added in someone else's name
+              && refsKept(after, before));
+      }
 
       function inviteOpen(token) {
         let inv = resource.data.get('invite', {});

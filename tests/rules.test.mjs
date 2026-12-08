@@ -361,3 +361,29 @@ describe("campaign roll log", () => {
   });
   ok("DM lists all rolls", async () => { await seedLog(); await getDocs(collection(db("dm"), L)); });
 });
+
+describe("party list (characterRefs): players only touch their own refs", () => {
+  const R1 = { uid: "p1", characterId: "ch1", name: "A", level: 3 };
+  const R1b = { uid: "p1", characterId: "ch1b", name: "A2", level: 3 };
+  const R2 = { uid: "p2", characterId: "ch2", name: "B", level: 3 };
+  const P = "campaigns/party";
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), P), {
+      ownerId: "dm", members: ["dm", "p1", "p2"], memberNames: { dm: "DM", p1: "P1", p2: "P2" }, name: "Party",
+      characterRefs: [R1, R2],
+    }));
+  });
+  ok("player adds a second own character", () => update("p1", P, { characterRefs: [R1, R2, R1b] }));
+  ok("player removes own character, others stay", () => update("p1", P, { characterRefs: [R2] }));
+  ok("player refreshes own ref (level), order changes", () => update("p1", P, { characterRefs: [R2, { ...R1, level: 4 }] }));
+  ok("player updates notes without touching refs", () => update("p1", P, { notes: "x" }));
+  no("player removes another player's character", () => update("p1", P, { characterRefs: [R1] }));
+  no("player alters another player's ref", () => update("p1", P, { characterRefs: [R1, { ...R2, level: 20 }] }));
+  no("player adds a ref in someone else's name", () => update("p1", P, { characterRefs: [R1, R2, { uid: "p2", characterId: "x", name: "X" }] }));
+  no("player adds a ref without uid", () => update("p1", P, { characterRefs: [R1, R2, { characterId: "x", name: "X" }] }));
+  no("player wipes the whole list", () => update("p1", P, { characterRefs: [] }));
+  no("player replaces refs with a non-list", () => update("p1", P, { characterRefs: "nope" }));
+  ok("DM removes any character", () => update("dm", P, { characterRefs: [R1] }));
+  ok("DM levels up the whole party", () => update("dm", P, { characterRefs: [{ ...R1, level: 4 }, { ...R2, level: 4 }] }));
+  no("outsider changes refs", () => update("p3", P, { characterRefs: [R1] }));
+});
