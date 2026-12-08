@@ -25,3 +25,5 @@ dist-ssr
 .firebase/
 shots/
 shots-*/
+
+ops/backup-*/
