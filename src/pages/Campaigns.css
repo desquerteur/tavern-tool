@@ -113,6 +113,11 @@
 .camp-detach { min-width: var(--tap); padding: 0; border: 0; color: var(--muted); }
 .camp-remove { min-height: 36px; padding: 0 10px; font-size: 13px; }
 .camp-attach { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.camp-attach-list { display: flex; flex-direction: column; gap: 8px; }
+button.camp-attach-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 12px;
+  text-align: left; background: var(--surface-2, #26262c); border: 1px dashed var(--line); border-radius: var(--radius); text-transform: none; }
+button.camp-attach-item:hover { border-color: var(--accent); }
+.camp-attach-add { margin-left: auto; color: var(--gold); font-weight: 700; font-size: 14px; white-space: nowrap; }
 
 /* Level */
 .camp-level-card { display: flex; flex-direction: column; gap: 10px; }

@@ -431,6 +431,12 @@ function Overview({ ctx, goto }: { ctx: Ctx; goto: (t: Tab) => void }) {
         <section className="card">
           <div className="camp-sec-head"><h2>Gruppe</h2><button className="ghost" onClick={() => goto("gruppe")}>Alle ›</button></div>
           <PartyCards ctx={ctx} compact />
+          {!d.demo && !(d.campaign.characterRefs ?? []).some((r) => r.uid === d.uid) && (
+            <div className="camp-mt">
+              <h3>Dein Charakter</h3>
+              <AttachCharacter ctx={ctx} />
+            </div>
+          )}
         </section>
         <section className="card">
           <div className="camp-sec-head"><h2>Aktive Karte</h2><button className="ghost" onClick={() => goto("karten")}>Karten ›</button></div>
@@ -529,7 +535,9 @@ function InviteCard({ ctx }: { ctx: Ctx }) {
 function PartyCards({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
   const { d, a, isDm, run } = ctx;
   const { campaign, uid } = d;
-  const players = campaign.members.filter((m) => m !== campaign.ownerId);
+  // Players, plus the DM when they attached characters of their own (e.g. testing or an NPC party member).
+  const players = campaign.members.filter((m) => m !== campaign.ownerId
+    || (campaign.characterRefs ?? []).some((r) => r.uid === m));
   if (players.length === 0) return <p className="muted">Noch keine Spieler – lade deine Gruppe ein.</p>;
   return (
     <div className={compact ? "camp-party compact" : "camp-party"}>
@@ -607,14 +615,25 @@ function AttachCharacter({ ctx }: { ctx: Ctx }) {
   return (
     <div className="camp-attach">
       {characters && free.length > 0 && (
-        <select value="" aria-label="Eigenen Charakter hinzufügen" onChange={(e) => {
-          const c = free.find((x) => x.id === e.target.value);
-          if (c) run(a.attach(refFromCharacter(d.uid, c)));
-        }}>
-          <option value="">+ Eigenen Charakter hinzufügen</option>
-          {free.map((c) => <option key={c.id} value={c.id}>{c.name} (Level {c.level} {c.className})</option>)}
-        </select>
+        <div className="camp-attach-list">
+          {free.map((c) => (
+            <button key={c.id} className="camp-attach-item" onClick={() => {
+              if (c.campaignId && c.campaignId !== d.campaign.id
+                && !confirm(`${c.name} ist schon in einer anderen Kampagne. Trotzdem hierher verschieben?`)) return;
+              run(a.attach(refFromCharacter(d.uid, c)).then(() => ctx.toast(`${c.name} ist jetzt in der Gruppe`)));
+              setCharacters((list) => list?.filter((x) => x.id !== c.id));
+            }}>
+              <Portrait name={c.name} className={c.className} />
+              <span className="camp-player-text">
+                <b>{c.name}</b>
+                <span className="camp-char-line">Level {c.level} {c.species} {c.className}</span>
+              </span>
+              <span className="camp-attach-add">+ Hinzufügen</span>
+            </button>
+          ))}
+        </div>
       )}
+      {characters && characters.length === 0 && <p className="muted">Du hast noch keinen Charakter.</p>}
       <Link className="btn" to={builderLink(d.campaign)}>Neuen Charakter erstellen (Level {d.campaign.level ?? 1})</Link>
     </div>
   );
