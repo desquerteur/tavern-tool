@@ -6,9 +6,12 @@ import { useUser } from "../lib/useUser";
 import { characterRef, saveCharacter } from "../lib/characters";
 import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
 import {
-  ABILITIES, ABILITY_NAMES, BACKGROUNDS, CLASSES, SKILLS, SPECIES, SPELLS, STANDARD_ARRAY,
+  ABILITIES, ABILITY_NAMES, BACKGROUNDS, CLASSES, SKILLS, SPECIES, STANDARD_ARRAY,
   getClass, profBonus,
 } from "../data/srd";
+import { SCHOLAR_SKILLS, SUBCLASS_LEVEL, expertiseCount, spellSlots, subclassOf } from "../data/progression";
+import { SPELLS } from "../data/spells";
+import { armorClass, maxHitPoints } from "../lib/rules";
 import "./Character.css";
 
 const STEPS = ["Klasse", "Spezies", "Attribute", "Hintergrund", "Ausrüstung", "Name & Fertig"];
@@ -36,6 +39,8 @@ export default function Builder() {
   const [classSkills, setClassSkills] = useState<string[]>([]);
   const [humanSkill, setHumanSkill] = useState("");
   const [spells, setSpells] = useState<string[]>([]);
+  const [subclass, setSubclass] = useState("");
+  const [expertise, setExpertise] = useState<string[]>([]);
   const [pack, setPack] = useState<"keep" | "class" | "gold">("class");
 
   useEffect(() => {
@@ -60,6 +65,8 @@ export default function Builder() {
         setClassSkills(own.filter((s) => s !== extra));
         setHumanSkill(extra);
         setSpells(c.spells);
+        setSubclass(c.subclass ?? "");
+        setExpertise(c.expertise ?? []);
         setPack("keep");
       }
       setLoading(false);
@@ -74,27 +81,28 @@ export default function Builder() {
   if (plus2) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
   if (plus1) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
 
-  const conMod = mod(abilities.con);
-  const maxHp = cls
-    ? Math.max(1, cls.hitDie + conMod)
-      + (level - 1) * Math.max(1, cls.hitDie / 2 + 1 + conMod)
-      + (speciesName === "Dwarf" ? level : 0)
-    : 0;
+  const chosenSubclass = level >= SUBCLASS_LEVEL ? subclass || undefined : undefined;
+  const maxHp = maxHitPoints(className, level, abilities.con, speciesName, chosenSubclass);
 
-  function armorClass() {
-    const dex = mod(abilities.dex);
-    if (!cls) return 10 + dex;
-    if (pack === "keep" && existing && existing.className === className) return existing.ac;
-    if (pack === "gold") return 10 + dex + (cls.unarmored ? mod(abilities[cls.unarmored]) : 0);
-    const a = cls.armor;
-    return a.base + Math.min(dex, a.dexMax ?? 99) + (a.extra ? mod(abilities[a.extra]) : 0) + (a.shield ? 2 : 0);
-  }
+  const equipment = pack === "keep" && existing && existing.className === className
+    ? existing.equipment
+    : pack === "gold" || !cls ? ["Startgold (statt Ausrüstungspaket)"] : cls.equipment;
+  const ac = armorClass(equipment, abilities, className, level, chosenSubclass);
+
+  const proficient = [...new Set([
+    ...(background?.skills ?? []), ...classSkills, ...(speciesName === "Human" && humanSkill ? [humanSkill] : []),
+  ])];
+  const expertiseMax = expertiseCount(className, level);
+  const expertiseOptions = className === "Wizard" ? proficient.filter((s) => SCHOLAR_SKILLS.includes(s)) : proficient;
+  const chosenExpertise = expertise.filter((s) => expertiseOptions.includes(s)).slice(0, expertiseMax);
 
   function chooseClass(next: string) {
     if (next === className) return;
     setClassName(next);
     setClassSkills([]);
     setSpells([]);
+    setSubclass("");
+    setExpertise([]);
     setPack("class");
   }
 
@@ -124,21 +132,16 @@ export default function Builder() {
     if (!user || !cls || !species || !background) return;
     setSaving(true);
     setError("");
-    const equipment = pack === "keep" && existing && existing.className === className
-      ? existing.equipment
-      : pack === "gold" ? ["Startgold (statt Ausrüstungspaket)"] : cls.equipment;
     const features = [
       ...cls.features,
       ...species.traits.map((t) => `${t} (${species.name})`),
       `${background.feat} (Feat)`,
     ];
-    const skills = new Set([...background.skills, ...classSkills]);
-    if (species.name === "Human" && humanSkill) skills.add(humanSkill);
     const character: Character = {
       ownerId: user.uid,
       name: name.trim(),
       className: cls.name,
-      subclass: existing?.subclass,
+      subclass: chosenSubclass,
       species: species.name,
       background: background.name,
       level,
@@ -146,15 +149,17 @@ export default function Builder() {
       maxHp,
       currentHp: existing ? Math.max(0, Math.min(maxHp, existing.currentHp + maxHp - existing.maxHp)) : maxHp,
       tempHp: existing?.tempHp ?? 0,
-      ac: armorClass(),
+      ac,
       speed: species.speed,
-      skillProficiencies: [...skills],
+      skillProficiencies: proficient,
       savingThrows: cls.saves,
       spells,
       equipment,
       features,
       notes: existing?.notes ?? "",
       campaignId: existing?.campaignId,
+      expertise: chosenExpertise,
+      slotsUsed: existing && existing.className === className ? existing.slotsUsed : undefined,
     };
     try {
       navigate(`/sheet/${await saveCharacter(user.uid, character, id)}`);
@@ -179,7 +184,9 @@ export default function Builder() {
   const missing = [
     !cls && "Klasse", !species && "Spezies", !background && "Hintergrund", !name.trim() && "Name",
   ].filter(Boolean);
-  const spellList = SPELLS[className];
+  // Offer cantrips and every spell level the character has slots for (lists cover levels 0-3).
+  const highest = Math.max(0, ...spellSlots(className, level).map((r) => r.spellLevel));
+  const spellList = SPELLS[className]?.slice(0, highest + 1);
 
   return (
     <div className="chr-page">
@@ -223,11 +230,31 @@ export default function Builder() {
                 );
               })}
             </div>
+            {level >= SUBCLASS_LEVEL ? (<>
+              <h3>Subclass</h3>
+              <div className="chr-chips">
+                <button className={subclass === subclassOf(cls.name) ? "selected" : ""}
+                  onClick={() => setSubclass((s) => (s ? "" : subclassOf(cls.name)!))}>{subclassOf(cls.name)}</button>
+              </div>
+            </>) : <p className="muted">Subclass ab Level {SUBCLASS_LEVEL}: {subclassOf(cls.name)}</p>}
+            {expertiseMax > 0 && (<>
+              <h3>Expertise ({chosenExpertise.length}/{expertiseMax})</h3>
+              {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
+              <div className="chr-chips">
+                {expertiseOptions.map((s) => {
+                  const on = chosenExpertise.includes(s);
+                  return (
+                    <button key={s} className={on ? "selected" : ""} disabled={!on && chosenExpertise.length >= expertiseMax}
+                      onClick={() => setExpertise(toggle(chosenExpertise, s))}>{s}</button>
+                  );
+                })}
+              </div>
+            </>)}
             {spellList && (<>
               <h3>Spells</h3>
-              {([["Cantrips", spellList.cantrips], ["Level 1", spellList.level1]] as const).map(([label, names]) => names.length > 0 && (
-                <div key={label}>
-                  <p className="muted">{label}</p>
+              {spellList.map((names, spellLevel) => names.length > 0 && (
+                <div key={spellLevel}>
+                  <p className="muted">{spellLevel === 0 ? "Cantrips" : `Level ${spellLevel}`}</p>
                   <div className="chr-chips">
                     {names.map((s) => (
                       <button key={s} className={spells.includes(s) ? "selected" : ""} onClick={() => setSpells((l) => toggle(l, s))}>{s}</button>
@@ -340,7 +367,7 @@ export default function Builder() {
         <div className="card">
           <label className="chr-inline">Name <input value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} /></label>
           <p>{[speciesName, className, backgroundName].filter(Boolean).join(" · ") || "Noch nichts gewählt"} · Level {level}</p>
-          <p>Hit Points {maxHp} · Armor Class {armorClass()} · Proficiency Bonus {fmtMod(profBonus(level))}</p>
+          <p>Hit Points {maxHp} · Armor Class {ac} · Proficiency Bonus {fmtMod(profBonus(level))}</p>
           <p className="muted">{ABILITIES.map((a) => `${a.toUpperCase()} ${abilities[a]}`).join("  ")}</p>
           {missing.length > 0 && <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>}
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Charakter speichern"}</button>

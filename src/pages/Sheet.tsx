@@ -6,6 +6,10 @@ import { useUser } from "../lib/useUser";
 import { characterRef, patchCharacter, removeCharacter } from "../lib/characters";
 import { fmtMod, mod, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, SKILLS, getClass, profBonus } from "../data/srd";
+import {
+  SUBCLASS_LEVEL, expertiseCount, featuresFor, isClassFeatureName, spellSlots, subclassOf, SCHOLAR_SKILLS,
+} from "../data/progression";
+import { advance, armorClass } from "../lib/rules";
 import "./Character.css";
 
 const spellUrl = (name: string) =>
@@ -55,7 +59,17 @@ export default function Sheet() {
   const cls = getClass(c.className);
   const alert = c.features.some((f) => f.startsWith("Alert"));
   const initiative = mod(c.abilities.dex) + (alert ? prof : 0);
-  const skillMod = (s: string) => mod(c.abilities[SKILLS[s]]) + (c.skillProficiencies.includes(s) ? prof : 0);
+  const expertise = c.expertise ?? [];
+  const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
+  const skillMod = (s: string) => mod(c.abilities[SKILLS[s]])
+    + (expertise.includes(s) ? 2 * prof : c.skillProficiencies.includes(s) ? prof : jack);
+  const expertiseMax = expertiseCount(c.className, c.level);
+  const expertiseOptions = c.skillProficiencies.filter((s) =>
+    !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
+  const slots = spellSlots(c.className, c.level);
+  const equipmentAc = armorClass(c.equipment, c.abilities, c.className, c.level, c.subclass);
+  const classFeatures = featuresFor(c.className, c.level, c.subclass);
+  const otherFeatures = c.features.filter((f) => !isClassFeatureName(c.className, f));
 
   const patch = (p: Partial<Character>) =>
     patchCharacter(uid, id, p).catch((e: Error) => setError(e.message));
@@ -72,6 +86,22 @@ export default function Sheet() {
   };
   const heal = () => patch({ currentHp: Math.min(c.maxHp, c.currentHp + amount) });
 
+  const levelUp = () => {
+    if (window.confirm(`Auf Level ${c.level + 1} aufsteigen? Hit Points steigen um den Durchschnittswert.`)) {
+      patch(advance(c, c.level + 1));
+    }
+  };
+
+  // Changing equipment also recalculates the Armor Class.
+  const setEquipment = (equipment: string[]) =>
+    patch({ equipment, ac: armorClass(equipment, c.abilities, c.className, c.level, c.subclass) });
+
+  // Clicking a free pip spends one slot, clicking a used pip gives one back.
+  const setSlot = (key: string, index: number) => {
+    const used = c.slotsUsed?.[key] ?? 0;
+    patch({ slotsUsed: { ...c.slotsUsed, [key]: used + (index < used ? -1 : 1) } });
+  };
+
   async function remove() {
     if (!window.confirm(`„${c!.name}“ wirklich löschen?`)) return;
     await removeCharacter(uid, id!);
@@ -83,13 +113,23 @@ export default function Sheet() {
       <div className="card chr-head">
         <div>
           <h1>{c.name}</h1>
-          <div className="muted">{c.species} · {c.className} {c.level} · {c.background}</div>
+          <div className="muted">{c.species} · {c.className} {c.level}{c.subclass ? ` (${c.subclass})` : ""} · {c.background}</div>
         </div>
         <div className="chr-chips">
+          {c.level < 20 && cls && <button className="primary" onClick={levelUp}>Level Up</button>}
           <Link to={`/builder/${id}`}><button>Bearbeiten</button></Link>
           <button onClick={remove}>Löschen</button>
         </div>
       </div>
+
+      {c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && (
+        <div className="card chr-head">
+          <span>Ab Level {SUBCLASS_LEVEL} hast du eine Subclass.</span>
+          <button className="primary" onClick={() => patch(advance(c, c.level, subclassOf(c.className)))}>
+            {subclassOf(c.className)} wählen
+          </button>
+        </div>
+      )}
 
       <div className="chr-abilities">
         {ABILITIES.map((a) => (
@@ -102,7 +142,14 @@ export default function Sheet() {
       </div>
 
       <div className="chr-abilities">
-        <div className="chr-box"><span>Armor Class</span><strong>{c.ac}</strong></div>
+        <div className="chr-box">
+          <span>Armor Class</span><strong>{c.ac}</strong>
+          {equipmentAc !== c.ac && (
+            <button className="chr-small" title="Armor Class aus der Ausrüstung übernehmen" onClick={() => patch({ ac: equipmentAc })}>
+              Ausrüstung: {equipmentAc}
+            </button>
+          )}
+        </div>
         <button className="chr-box" onClick={() => roll("Initiative", initiative)}><span>Initiative</span><strong>{fmtMod(initiative)}</strong></button>
         <div className="chr-box"><span>Speed</span><strong>{c.speed}</strong><small>ft</small></div>
         <div className="chr-box"><span>Proficiency</span><strong>{fmtMod(prof)}</strong></div>
@@ -130,6 +177,36 @@ export default function Sheet() {
         </label>
       </div>
 
+      {slots.length > 0 && (
+        <div className="card">
+          <div className="chr-head">
+            <h3>Spell Slots</h3>
+            <div className="chr-chips">
+              {c.className === "Warlock" && (
+                <button onClick={() => patch({ slotsUsed: {} })}>Short Rest</button>
+              )}
+              <button onClick={() => patch({ slotsUsed: {} })}>Long Rest (Slots)</button>
+            </div>
+          </div>
+          <div className="chr-slots">
+            {slots.map((row) => (
+              <div key={row.key} className="chr-slot-row">
+                <span>{row.label}</span>
+                {Array.from({ length: row.total }, (_, i) => {
+                  const used = i < (c.slotsUsed?.[row.key] ?? 0);
+                  return (
+                    <button key={i} className={`chr-pip ${used ? "used" : ""}`} aria-pressed={used}
+                      aria-label={`${row.label}, Slot ${i + 1}${used ? " verbraucht" : " frei"}`}
+                      onClick={() => setSlot(row.key, i)} />
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <small className="muted">Ausgefüllt = frei, leer = verbraucht.</small>
+        </div>
+      )}
+
       <div className="chr-columns">
         <div className="card">
           <h3>Saving Throws</h3>
@@ -148,10 +225,25 @@ export default function Sheet() {
           <h3>Skills</h3>
           {Object.keys(SKILLS).map((s) => (
             <button key={s} className="chr-row" onClick={() => roll(s, skillMod(s))}>
-              <span>{c.skillProficiencies.includes(s) ? "●" : "○"} {s} <small className="muted">{SKILLS[s].toUpperCase()}</small></span>
+              <span>{expertise.includes(s) ? "◆" : c.skillProficiencies.includes(s) ? "●" : "○"} {s} <small className="muted">{SKILLS[s].toUpperCase()}</small></span>
               <strong>{fmtMod(skillMod(s))}</strong>
             </button>
           ))}
+          {expertiseMax > 0 && (
+            <div className="chr-expertise">
+              <small className="muted">◆ Expertise {expertise.length}/{expertiseMax}</small>
+              {expertise.length < expertiseMax && expertiseOptions.length > 0 && (
+                <select value="" aria-label="Expertise wählen" onChange={(e) => patch({ expertise: [...expertise, e.target.value] })}>
+                  <option value="">+ Expertise wählen</option>
+                  {expertiseOptions.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              )}
+              {expertise.map((s) => (
+                <button key={s} className="chr-small" aria-label={`Expertise ${s} entfernen`}
+                  onClick={() => patch({ expertise: expertise.filter((x) => x !== s) })}>{s} ×</button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="chr-stack">
@@ -177,7 +269,16 @@ export default function Sheet() {
 
           <div className="card">
             <h3>Features & Traits</h3>
-            <ul>{c.features.map((f) => <li key={f}>{f}</li>)}</ul>
+            {classFeatures.map((f) => (
+              <details key={`${f.level}-${f.name}`} className="chr-feature">
+                <summary>
+                  <small className="muted">Lv {f.level}</small> {f.name}
+                  {f.subclass && <small className="chr-gold"> Subclass</small>}
+                </summary>
+                <p className="muted">{f.summary}</p>
+              </details>
+            ))}
+            <ul>{otherFeatures.map((f) => <li key={f}>{f}</li>)}</ul>
           </div>
 
           <div className="card">
@@ -185,13 +286,13 @@ export default function Sheet() {
             {c.equipment.map((item, i) => (
               <div key={`${item}-${i}`} className="chr-item">
                 <span>{item}</span>
-                <button aria-label={`${item} entfernen`} onClick={() => patch({ equipment: c.equipment.filter((_, x) => x !== i) })}>×</button>
+                <button aria-label={`${item} entfernen`} onClick={() => setEquipment(c.equipment.filter((_, x) => x !== i))}>×</button>
               </div>
             ))}
             <form className="chr-add" onSubmit={(e) => {
               e.preventDefault();
               const item = newItem.trim();
-              if (item) patch({ equipment: [...c.equipment, item] });
+              if (item) setEquipment([...c.equipment, item]);
               setNewItem("");
             }}>
               <input value={newItem} placeholder="Gegenstand hinzufügen" onChange={(e) => setNewItem(e.target.value)} />

@@ -28,6 +28,8 @@ export interface Character {
   equipment: string[];
   features: string[];
   notes: string;
+  expertise?: string[];   // skills with double proficiency
+  slotsUsed?: Record<string, number>; // used spell slots per slot level "1".."9" or "pact"
   campaignId?: string;
   updatedAt?: number;
 }
