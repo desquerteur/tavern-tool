@@ -11,7 +11,7 @@ import type { HistoryEntry } from "../lib/types";
 import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
-import { emitRoll, type RollKind } from "../lib/rollEvents";
+import { afterRollShown, emitRoll, type RollKind } from "../lib/rollEvents";
 import { setRollContext } from "../lib/rollLog";
 import { fmtMod, mod, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, BACKGROUNDS, SKILLS, SPECIES, getClass, profBonus } from "../data/srd";
@@ -272,6 +272,8 @@ export default function Sheet() {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(undefined), 6000);
   };
+  /** Roll results: shown once the dice overlay's dice have landed. */
+  const rollToast = (t: Omit<Toast, "key">) => afterRollShown(() => showToast(t));
 
   /** d20 test with a bonus; Exhaustion lowers every d20 test by 2 per level (SRD 5.2). */
   const announce = (r: RollResult, label: string, kind: RollKind) => emitRoll({
@@ -283,7 +285,7 @@ export default function Sheet() {
     const r = rollDice(`1d20${total >= 0 ? "+" : ""}${total}`);
     announce(r, label, /Save$/.test(label) ? "save" : /Check$/.test(label) ? "ability" : label === "Initiative" ? "initiative"
       : /Spell Attack/.test(label) ? "spell" : /Angriff/.test(label) ? "attack" : "skill");
-    showToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
+    rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
       detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${exhaustion ? ` −${2 * exhaustion} Exhaustion` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
@@ -292,7 +294,7 @@ export default function Sheet() {
     announce(r, label, kind ? "hp" : label.includes(" – ") ? "damage" : "spell");
     const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
     const total = Math.max(kind ? 0 : 1, r.total);
-    showToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
+    rollToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
     return total;
   };
 
@@ -320,13 +322,13 @@ export default function Sheet() {
     let { success, fail } = deathSaves;
     if (r === 20) {
       patch({ currentHp: 1, deathSaves: { success: 0, fail: 0 } });
-      showToast({ label: "Death Saving Throw", total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
+      rollToast({ label: "Death Saving Throw", total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
       return;
     }
     if (r === 1) fail += 2; else if (r >= 10) success += 1; else fail += 1;
     success = Math.min(3, success); fail = Math.min(3, fail);
     patch({ deathSaves: { success, fail } });
-    showToast({ label: "Death Saving Throw", total: r, nat1: r === 1,
+    rollToast({ label: "Death Saving Throw", total: r, nat1: r === 1,
       detail: success >= 3 ? "Stabilisiert." : fail >= 3 ? "Gestorben." : r >= 10 ? "Erfolg" : r === 1 ? "Natural 1 – zwei Fehlschläge" : "Fehlschlag" });
   };
 
@@ -360,7 +362,7 @@ export default function Sheet() {
     if (method === "roll") {
       const r = await levelUpDie(next);
       delta = r - avg;
-      showToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))} · 🔒 gespeichert` });
+      rollToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))} · 🔒 gespeichert` });
     } else if (method === "max") delta = hitDie - avg;
     if (delta && base.maxHp !== undefined) {
       base.maxHp = Math.max(1, base.maxHp + delta);

@@ -33,6 +33,24 @@ export function onRoll(l: Listener) {
   return () => void listeners.delete(l);
 }
 
+// "Result shown" signal: the dice overlay calls rollShown() when its dice have landed (or it was
+// skipped/closed), so page-level result toasts don't spoil the number while the dice still roll.
+let animating = false;
+const shownWaiters: Array<() => void> = [];
+export function rollStarted() { animating = true; }
+export function rollShown() {
+  animating = false;
+  shownWaiters.splice(0).forEach((f) => f());
+}
+/** Runs fn once the current roll's dice are shown (immediately if nothing animates; at most after 8 s). */
+export function afterRollShown(fn: () => void) {
+  if (!animating) { fn(); return; }
+  let done = false;
+  const run = () => { if (!done) { done = true; fn(); } };
+  shownWaiters.push(run);
+  window.setTimeout(run, 8000);
+}
+
 export function emitRoll(e: RollEvent) {
   for (const l of listeners) {
     try {

@@ -2,7 +2,7 @@
 // it: 3D dice that land on the already computed values (lazy-loaded dice-box-threejs), or a short 2D
 // animation (setting "Kurz", reduced motion, no WebGL), then the result big. Display only.
 import { useEffect, useRef, useState } from "react";
-import { onRoll, type RollEvent } from "../lib/rollEvents";
+import { onRoll, rollShown, rollStarted, type RollEvent } from "../lib/rollEvents";
 import type { DieRoll } from "../lib/dice";
 import { DiceAnimSetting, getDiceSettings } from "./Dice3DSettings";
 import "./Dice3D.css";
@@ -37,11 +37,13 @@ export default function Dice3DOverlay() {
     token.current++;
     window.clearTimeout(timer.current);
     import("./Dice3DEngine").then((m) => m.clearBox()).catch(() => {});
+    rollShown();
     setPhase("idle");
   };
 
   const showResult = (t: number, anim: "on" | "short") => {
     if (t !== token.current) return;
+    rollShown();
     setPhase("result");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { if (t === token.current) close(); }, RESULT_MS[anim]);
@@ -51,6 +53,7 @@ export default function Dice3DOverlay() {
     const s = getDiceSettings();
     if (e.silent || s.anim === "off") return;
     const t = ++token.current;
+    rollStarted();
     window.clearTimeout(timer.current);
     setEv(e);
     const shown = e.result.rolls.filter((d) => d.sides >= 2).slice(0, MAX_3D);
