@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
-import { emitRoll } from "../lib/rollEvents";
+import { afterRollShown, emitRoll } from "../lib/rollEvents";
 import { getRollContext, subscribeRollContext } from "../lib/rollLog";
 import "./DiceFab.css";
 
@@ -43,9 +43,10 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
     try {
       const r = roll(expression, mode);
       setError("");
-      setHistory([{ ...r, id: crypto.randomUUID() }, ...getHistory()]);
       emitRoll({ result: r, label: hidden && ctx?.isDm ? "Verdeckter Wurf" : `Wurf ${r.expression}${r.mode !== "normal" ? ` ${r.mode}` : ""}`,
         kind: "tray", hidden: hidden && !!ctx?.isDm });
+      // The tray's result box updates once the 3D dice have landed (no spoiler while they roll).
+      afterRollShown(() => setHistory([{ ...r, id: crypto.randomUUID() }, ...getHistory()]));
     } catch (err) {
       setError((err as Error).message);
     }
