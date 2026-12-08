@@ -1,0 +1,9 @@
+.maps-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+.maps-row input[type="number"] { width: 72px; }
+.maps-world { display: block; width: 100%; height: calc(100vh - 220px); min-height: 520px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.maps-canvas { overflow: auto; max-height: calc(100vh - 220px); min-height: 360px; background: #15120f; border: 1px solid var(--line); border-radius: 10px; }
+.maps-canvas canvas { display: block; margin: 0 auto; height: auto; }
+.maps-credit { font-size: 0.85rem; margin: 6px 0 14px; }
+.maps-list { list-style: none; margin: 0; padding: 0; }
+.maps-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.maps-list .maps-row { margin: 0; }
