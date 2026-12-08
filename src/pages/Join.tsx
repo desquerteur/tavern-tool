@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { User } from "firebase/auth";
-import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import * as api from "../lib/campaigns";
 import {
@@ -84,7 +83,7 @@ function InviteFlow({ token, user, preselect }: { token: string; user: User | nu
           <span className="camp-kicker">Einladung</span>
           <h1>Du wurdest zu einer Kampagne eingeladen</h1>
           <p>Melde dich an, um die Einladung zu sehen und mit deinem Charakter beizutreten.</p>
-          <div className="row"><button className="primary" onClick={login}>Anmelden</button></div>
+          <div className="row"><button className="primary" onClick={() => navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`)}>Anmelden</button></div>
         </Banner>
       </div>
     );
