@@ -32,7 +32,42 @@ export interface Character {
   slotsUsed?: Record<string, number>; // used spell slots per slot level "1".."9" or "pact"
   campaignId?: string;
   updatedAt?: number;
+  // How the ability scores came about (kept so an edit cannot re-roll or switch method).
+  abilityMethod?: "array" | "pointbuy" | "roll" | "manual";
+  abilityBase?: Abilities;                              // before background bonuses
+  abilityBonus?: { plus2: Ability | ""; plus1: Ability | "" };
+  abilitySlots?: Record<Ability, number | null>;        // ability -> index into array / rolled totals
+  abilityRolls?: { dice: number[]; drop: number }[];    // copy of the locked 4d6 sets
+  rollScope?: string;                                   // rolls.ts scopeId()
+  appearance?: string;
+  backstory?: string;
+  preparedSpells?: string[];
+  /** Mechanical change waiting for the DM (campaign without "freies Bearbeiten"). */
+  pendingEdit?: PendingEdit | null;
 }
+
+export interface PendingEdit {
+  changes: Partial<Character>;
+  at: number;
+  by: string;
+  byName?: string;
+}
+
+export interface HistoryEntry {
+  id?: string;
+  by: string;
+  byName?: string;
+  at?: { toDate(): Date } | null;
+  changes: string[];
+  pending?: boolean;
+  summary?: string;
+}
+
+/** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
+export const LOCKED_KEYS = ["className", "species", "background", "savingThrows", "skillProficiencies",
+  "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
+export const LEVEL_UP_KEYS = ["level", "subclass", "abilities", "spells", "expertise", "features", "maxHp"] as const;
+export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS];
 
 export interface Campaign {
   id?: string;

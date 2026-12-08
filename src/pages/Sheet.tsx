@@ -3,7 +3,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { onSnapshot } from "firebase/firestore";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
-import { characterRef, patchCharacter, removeCharacter } from "../lib/characters";
+import {
+  applyPendingEdit, characterRef, labelKeys, logChange, patchCharacter, rejectPendingEdit, removeCharacter, watchHistory,
+} from "../lib/characters";
+import { fmtTime, lockRoll, parseScopeId, resetRolls, scopeOf, watchPlayerRolls, type RollRecord } from "../lib/rolls";
+import type { HistoryEntry } from "../lib/types";
 import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie } from "../lib/dice";
@@ -77,7 +81,8 @@ export default function Sheet() {
   const demoChar: Sheet = id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER;
   const ownerUid = paramUid ?? user?.uid;
   const isDm = !!paramUid && !!user && paramUid !== user.uid;
-  const canEdit = !isDm;
+  // The campaign DM may edit everything on a player's sheet (firestore.rules), so the DM view is editable too.
+  const canEdit = true;
 
   const [c, setC] = useState<Sheet | undefined>(isDemo ? demoChar : undefined);
   const [error, setError] = useState("");
@@ -97,6 +102,11 @@ export default function Sheet() {
   const [search, setSearch] = useState("");
   const [playerName, setPlayerName] = useState<string>();
   const [settings, setSettings] = useState<CampaignSettings>();
+  const [campOwner, setCampOwner] = useState<string>();
+  const [campMembers, setCampMembers] = useState<string[]>([]);
+  const [lvlDraft, setLvlDraft] = useState<Partial<Sheet> | null>(null); // level-up waiting for its spell picks
+  const [dmRolls, setDmRolls] = useState<RollRecord[]>([]);
+  const [changeLog, setChangeLog] = useState<HistoryEntry[]>([]);
   const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
   const toastTimer = useRef<number>(undefined);
   const touch = useRef<{ x: number; y: number }>(undefined);
@@ -121,9 +131,21 @@ export default function Sheet() {
     if (!campaignId || isDemo) { setSettings(undefined); return; }
     return watchCampaign(campaignId, (camp) => {
       setSettings(camp ? settingsOf(camp) : undefined);
+      setCampOwner(camp?.ownerId);
+      setCampMembers(camp?.members ?? []);
       if (paramUid) setPlayerName(camp?.memberNames?.[paramUid]);
     }, () => setSettings(undefined));
   }, [campaignId, paramUid, isDemo]);
+
+  // DM view: the player's locked campaign rolls; owner and DM: the change history.
+  useEffect(() => {
+    if (!isDm || !campaignId || !paramUid) { setDmRolls([]); return; }
+    return watchPlayerRolls(campaignId, paramUid, setDmRolls);
+  }, [isDm, campaignId, paramUid]);
+  useEffect(() => {
+    if (isDemo || !ownerUid || !id) return;
+    return watchHistory(ownerUid, id, setChangeLog, () => setChangeLog([]));
+  }, [isDemo, ownerUid, id, campaignId]);
 
   // Homebrew spells from the owner's own content packs, only if the campaign allows it.
   const allowHomebrew = !!settings?.allowHomebrew;
@@ -200,11 +222,17 @@ export default function Sheet() {
   const rest = (settings?.rest ?? {}) as Partial<CampaignSettings["rest"]> & { variant?: string; playersMayRest?: boolean };
   const [shortLabel, longLabel] = rest.variant && VARIANTS[rest.variant] ? VARIANTS[rest.variant]
     : [fmtHours(rest.shortHours ?? 1), fmtHours(rest.longHours ?? 8)];
-  const mayRest = canEdit && (rest.playersMayRest ?? true);
+  const mayRest = canEdit && (isDm || (rest.playersMayRest ?? true));
   const longRestHp = rest.longRestHp ?? "all";
   const longRestHitDice = rest.longRestHitDice ?? "all";
   const showXp = settings?.progression === "xp";
   const xp = c.xp ?? 0;
+  // Player in a campaign without "freies Bearbeiten": class, spells, expertise … change only with a level-up
+  // or through the DM (firestore.rules editLocked()).
+  const freeEdit = (settings as { freeEdit?: boolean } | undefined)?.freeEdit === true;
+  const editLocked = !isDm && !isDemo && !!c.campaignId && !!campOwner && !!user && campOwner !== user.uid
+    && campMembers.includes(user.uid) && !freeEdit;
+  const pending = c.pendingEdit ?? null;
 
   // ---- Writes ----
   const patch = (p: Partial<Sheet>) => {
@@ -269,22 +297,85 @@ export default function Sheet() {
       detail: success >= 3 ? "Stabilisiert." : fail >= 3 ? "Gestorben." : r >= 10 ? "Erfolg" : r === 1 ? "Natural 1 – zwei Fehlschläge" : "Fehlschlag" });
   };
 
-  const levelUp = () => {
+  /** HP die for a level-up: rolled once and locked (Firestore), reused if it already exists. */
+  const levelUpDie = async (level: number) => {
+    if (isDemo || !ownerUid || !id || !user || user.uid !== ownerUid) return rollDie(hitDie); // DM / demo: plain roll
+    const scope = parseScopeId(ownerUid, c.rollScope) ?? scopeOf(ownerUid, c.campaignId, id);
+    try {
+      const r = await lockRoll(scope, `${id}_hp${level}`, { label: `Level Up ${level} – Hit Points (d${hitDie})`, sides: hitDie, count: 1, characterId: id });
+      return Math.min(r.total, hitDie);
+    } catch {
+      return rollDie(hitDie);
+    }
+  };
+
+  const levelUp = async () => {
     const method = settings?.hpMethod ?? "average";
     const avg = hitDie / 2 + 1;
-    if (!window.confirm(`Auf Level ${c.level + 1} aufsteigen? Hit Points: ${method === "roll" ? `d${hitDie} würfeln` : method === "max" ? "Maximalwert" : "Durchschnittswert"}.`)) return;
-    const base = advance(c, c.level + 1);
+    const next = c.level + 1;
+    if (!window.confirm(`Auf Level ${next} aufsteigen? Hit Points: ${method === "roll" ? `d${hitDie} würfeln (einmalig)` : method === "max" ? "Maximalwert" : "Durchschnittswert"}.`)) return;
+    // The subclass comes with the level-up write (rules allow it only together with level + 1).
+    const needSub = next >= SUBCLASS_LEVEL && !c.subclass ? subclassOf(c.className) : undefined;
+    const base: Partial<Sheet> = advance(c, next, needSub ?? c.subclass);
     let delta = 0;
     if (method === "roll") {
-      const r = rollDie(hitDie);
+      const r = await levelUpDie(next);
       delta = r - avg;
-      showToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))}` });
+      showToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))} · 🔒 gespeichert` });
     } else if (method === "max") delta = hitDie - avg;
     if (delta && base.maxHp !== undefined) {
       base.maxHp = Math.max(1, base.maxHp + delta);
       base.currentHp = Math.max(0, Math.min(base.maxHp, (base.currentHp ?? c.currentHp) + delta));
     }
+    if (cls?.caster && editLocked) {
+      // Spell picks for the new level go into the same write as level + 1.
+      setLvlDraft({ ...base, spells: [...spells], preparedSpells: c.preparedSpells });
+      setSearch("");
+      setSheet("manage");
+      return;
+    }
     patch(base);
+    if (ownerUid && id && !isDemo && user) {
+      logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(base), { summary: `Level Up auf ${next}` });
+    }
+  };
+  const finishLevelUp = () => {
+    if (!lvlDraft) return;
+    patch(lvlDraft);
+    if (ownerUid && id && !isDemo && user) {
+      logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(lvlDraft), { summary: `Level Up auf ${lvlDraft.level}` });
+    }
+    setLvlDraft(null);
+    setSheet("");
+  };
+  /** Closing the spell sheet during a level-up asks before dropping it. */
+  const closeManage = () => {
+    if (lvlDraft && !window.confirm("Level Up abbrechen? Ohne „Level Up abschließen“ wird nichts gespeichert.")) return;
+    setLvlDraft(null);
+    setSheet("");
+  };
+
+  // ---- DM tools on a player's sheet ----
+  const dmName = user?.displayName ?? undefined;
+  const approvePending = () => {
+    if (!pending || !ownerUid || !id || !user) return;
+    applyPendingEdit(ownerUid, id, pending, user.uid, dmName).catch((e: Error) => setError(e.message));
+  };
+  const rejectPending = () => {
+    if (!pending || !ownerUid || !id || !user) return;
+    rejectPendingEdit(ownerUid, id, pending, user.uid, dmName).catch((e: Error) => setError(e.message));
+  };
+  const resetPlayerRolls = (list: RollRecord[]) => {
+    if (!campaignId || !paramUid || !list.length) return;
+    if (!window.confirm(`${list.length === 1 ? "Diesen Wurf" : `${list.length} Würfe`} zurücksetzen? Der Spieler darf dann genau einmal neu würfeln; das alte Ergebnis bleibt im Verlauf.`)) return;
+    resetRolls(campaignId, paramUid, list).catch((e: Error) => setError(e.message));
+  };
+  const withdrawPending = () => patch({ pendingEdit: null });
+  const fmtVal = (v: unknown): string => {
+    if (v === null || v === undefined || v === "") return "–";
+    if (Array.isArray(v)) return v.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ") || "–";
+    if (typeof v === "object") return Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k} ${x ?? "–"}`).join(", ");
+    return String(v);
   };
 
   // ---- Rests ----
@@ -382,6 +473,19 @@ export default function Sheet() {
   const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
   const bookCount = spells.filter((s) => levelOf(s) > 0).length;
   const isCaster = !!cls?.caster || spells.length > 0;
+  // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
+  const pLevel = lvlDraft?.level ?? c.level;
+  const pSpells = lvlDraft?.spells ?? spells;
+  const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
+  const pMaxSpellLevel = lvlDraft ? spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
+  const pCantripMax = cantripLimit(c.className, pLevel);
+  const pPrepMax = preparedLimit(c.className, pLevel);
+  const pBookMax = 6 + 2 * (pLevel - 1);
+  const pCantripCount = pSpells.filter((s) => levelOf(s) === 0).length;
+  const pBookCount = pSpells.filter((s) => levelOf(s) > 0).length;
+  const pLeveledCount = isWizard ? pPrepared.length : pBookCount;
+  // Adding/removing spells outside a level-up is locked for players in a DM-controlled campaign.
+  const spellsLocked = editLocked && !lvlDraft;
 
   const free = (r: SlotRow) => r.total - (c.slotsUsed?.[r.key] ?? 0);
   const slotOptions = (name: string) => {
@@ -425,15 +529,19 @@ export default function Sheet() {
 
   // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
   const togglePick = (name: string, lvl: number) => {
-    if (spells.includes(name)) {
-      patch({ spells: spells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: prepared.filter((x) => x !== name) } : {}) });
-    } else {
-      patch({ spells: [...spells, name] });
-    }
     void lvl;
+    const has = pSpells.includes(name);
+    const next: Partial<Sheet> = has
+      ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
+      : { spells: [...pSpells, name] };
+    if (lvlDraft) { setLvlDraft({ ...lvlDraft, ...next }); return; }
+    if (spellsLocked) return;
+    patch(next);
   };
-  const togglePrepared = (name: string) =>
-    patch({ preparedSpells: prepared.includes(name) ? prepared.filter((x) => x !== name) : [...prepared, name] });
+  const togglePrepared = (name: string) => {
+    const next = { preparedSpells: pPrepared.includes(name) ? pPrepared.filter((x) => x !== name) : [...pPrepared, name] };
+    if (lvlDraft) setLvlDraft({ ...lvlDraft, ...next }); else patch(next);
+  };
 
   // ---- Sections ----
   const abilityBoxes = (
@@ -494,13 +602,16 @@ export default function Sheet() {
         {expertiseMax > 0 && (
           <div className="sh-expertise">
             <small className="muted">◆ Expertise {expertise.length}/{expertiseMax}</small>
-            {canEdit && expertise.length < expertiseMax && expertiseOptions.length > 0 && (
+            {editLocked && expertise.length < expertiseMax && (
+              <small className="muted">🔒 Expertise legt in dieser Kampagne der DM fest.</small>
+            )}
+            {canEdit && !editLocked && expertise.length < expertiseMax && expertiseOptions.length > 0 && (
               <select value="" aria-label="Expertise wählen" onChange={(e) => patch({ expertise: [...expertise, e.target.value] })}>
                 <option value="">+ Expertise wählen</option>
                 {expertiseOptions.map((s) => <option key={s}>{s}</option>)}
               </select>
             )}
-            {canEdit && expertise.map((s) => (
+            {canEdit && !editLocked && expertise.map((s) => (
               <button key={s} className="sh-mini" aria-label={`Expertise ${s} entfernen`}
                 onClick={() => patch({ expertise: expertise.filter((x) => x !== s) })}>{s} ×</button>
             ))}
@@ -793,6 +904,11 @@ export default function Sheet() {
         <dt>Class</dt><dd>{c.className} {c.level}{cls ? ` · Hit Die d${cls.hitDie}` : ""}</dd>
         <dt>Saving Throws</dt><dd>{saves.map((a) => ABILITY_NAMES[a]).join(", ") || "–"}</dd>
       </dl>
+      {c.appearance && <><h4 className="sh-sub">Aussehen</h4><p className="sh-prose">{c.appearance}</p></>}
+      {c.backstory && <><h4 className="sh-sub">Hintergrundgeschichte</h4><p className="sh-prose">{c.backstory}</p></>}
+      {!c.appearance && !c.backstory && !isDm && !isDemo && (
+        <p className="muted">Aussehen und Geschichte trägst du unter <Link to={`/builder/${id}`}>Bearbeiten</Link> ein.</p>
+      )}
     </div>
   );
 
@@ -871,9 +987,9 @@ export default function Sheet() {
   const xpPct = c.level >= 20 ? 100 : Math.max(0, Math.min(100, ((xp - xpPrev) / (xpNext - xpPrev)) * 100));
 
   // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
-  const pickLevels = Array.from({ length: maxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || cantripMax > 0);
+  const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLowerCase();
-  const hbSpells = homebrew.filter((e) => (e.level ?? 1) <= maxSpellLevel
+  const hbSpells = homebrew.filter((e) => (e.level ?? 1) <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
 
   return (
@@ -915,13 +1031,19 @@ export default function Sheet() {
                 <>
                   <div className="sh-menu-backdrop" onClick={() => setMenuOpen(false)} />
                   <div className="sh-menu" role="menu">
-                    {!isDemo && <Link role="menuitem" className="btn" to={`/builder/${id}`}>Bearbeiten</Link>}
+                    {!isDemo && !isDm && <Link role="menuitem" className="btn" to={`/builder/${id}`}>Bearbeiten</Link>}
+                    {!isDemo && !isDm && !c.campaignId && (
+                      <Link role="menuitem" className="btn" to={`/join?character=${encodeURIComponent(id)}`}>Zu Kampagne hinzufügen</Link>
+                    )}
                     <button role="menuitem" onClick={() => { setMenuOpen(false); setTab("extras"); }}>Zustand & Verlauf</button>
-                    {!isDemo && <button role="menuitem" className="danger" onClick={remove}>Löschen</button>}
+                    {!isDemo && !isDm && <button role="menuitem" className="danger" onClick={remove}>Löschen</button>}
                   </div>
                 </>
               )}
             </div>
+            {!isDemo && !isDm && (
+              <Link className="btn sh-edit" to={`/builder/${id}`} aria-label="Charakter bearbeiten">✎ Bearbeiten</Link>
+            )}
             {!mayRest && <small className="sh-rest-hint">Rasten löst der Spielleiter aus</small>}
           </div>
         )}
@@ -940,13 +1062,86 @@ export default function Sheet() {
         </div>
       )}
 
-      {canEdit && c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && (
+      {canEdit && c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && !pending && (
         <div className="sh-banner">
           <span>Ab Level {SUBCLASS_LEVEL} hast du eine Subclass.</span>
-          <button className="primary" onClick={() => patch(advance(c, c.level, subclassOf(c.className)))}>
-            {subclassOf(c.className)} wählen
+          <button className="primary" onClick={() => {
+            const p = advance(c, c.level, subclassOf(c.className));
+            // Locked campaign: the subclass outside a level-up goes to the DM as a request.
+            if (editLocked && user) patch({ pendingEdit: { changes: p, at: Date.now(), by: user.uid, byName: user.displayName ?? "" } });
+            else patch(p);
+          }}>
+            {subclassOf(c.className)} wählen{editLocked ? " (Antrag an DM)" : ""}
           </button>
         </div>
+      )}
+
+      {pending && !isDm && (
+        <div className="sh-banner pending">
+          <span>⏳ Wartet auf Freigabe durch den DM: {labelKeys(Object.keys(pending.changes ?? {}))}</span>
+          {canEdit && !isDemo && <button onClick={withdrawPending}>Antrag zurückziehen</button>}
+        </div>
+      )}
+
+      {isDm && (
+        <section className="card sh-dm">
+          <h3>DM</h3>
+          {pending ? (
+            <div className="sh-dm-block">
+              <h4 className="sh-sub">Änderungsantrag von {pending.byName || playerName || "Spieler"} · {new Date(pending.at).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" })}</h4>
+              <dl className="sh-dl sh-diff">
+                {Object.entries(pending.changes ?? {}).map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{labelKeys([k])}</dt>
+                    <dd><span className="sh-old">{fmtVal((c as unknown as Record<string, unknown>)[k])}</span> → <strong>{fmtVal(v)}</strong></dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="row">
+                <button className="primary" onClick={approvePending}>Freigeben</button>
+                <button className="danger" onClick={rejectPending}>Ablehnen</button>
+              </div>
+            </div>
+          ) : <p className="muted">Kein offener Änderungsantrag.</p>}
+
+          <div className="sh-dm-block">
+            <div className="sh-dm-head">
+              <h4 className="sh-sub">Würfe in dieser Kampagne</h4>
+              {dmRolls.some((r) => !r.reset) && (
+                <button className="sh-mini" onClick={() => resetPlayerRolls(dmRolls.filter((r) => !r.reset && /^ab\d$/.test(r.key)))}>Attributswürfe zurücksetzen</button>
+              )}
+            </div>
+            {dmRolls.length === 0 && <p className="muted">Noch keine gespeicherten Würfe.</p>}
+            {dmRolls.map((r) => (
+              <div key={r.key} className="sh-roll-row">
+                <span className="sh-roll-label">{r.label || r.key}</span>
+                <span className="sh-roll-dice">
+                  {r.dice.map((d, i) => <span key={i} className={`sh-roll-die ${i === r.drop ? "dropped" : ""}`}>{d}</span>)}
+                </span>
+                <strong>{r.reset ? "↺" : r.total}</strong>
+                <small className="muted">
+                  {fmtTime(r.at)}{r.resets ? ` · ${r.resets}× zurückgesetzt${r.resetAt ? ` (zuletzt ${fmtTime(r.resetAt)})` : ""}` : ""}
+                  {r.reset ? " · darf neu würfeln" : ""}
+                  {r.history?.length ? ` · früher: ${r.history.map((h) => h.total).join(", ")}` : ""}
+                </small>
+                {!r.reset && <button className="sh-mini" onClick={() => resetPlayerRolls([r])} aria-label={`${r.label} zurücksetzen`}>↺</button>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {(isDm || ownSheet) && changeLog.length > 0 && (
+        <details className="card sh-history">
+          <summary>Änderungsverlauf ({changeLog.length})</summary>
+          {changeLog.map((h) => (
+            <div key={h.id} className="sh-log">
+              <span className="muted">{h.at ? h.at.toDate().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "…"}</span>
+              <strong>{h.byName || (h.by === ownerUid ? "Spieler" : "DM")}</strong>
+              <span>{h.summary || labelKeys(h.changes ?? [])}{h.pending ? " ⏳" : ""}</span>
+            </div>
+          ))}
+        </details>
       )}
 
       <div className="sh-grid">
@@ -1003,14 +1198,27 @@ export default function Sheet() {
       )}
 
       {sheet === "manage" && canEdit && (
-        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
+        <div className="sh-sheet-backdrop" onClick={() => closeManage()}>
           <div className="sh-sheet tall" role="dialog" aria-label="Zauber verwalten" onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>Zauber verwalten</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
+            <div className="sh-sheet-head">
+              <h3>{lvlDraft ? `Level Up auf ${pLevel}: Zauber` : "Zauber verwalten"}</h3>
+              <button className="sh-x" aria-label="Schließen" onClick={() => closeManage()}>×</button>
+            </div>
+            {lvlDraft && (
+              <div className="sh-lvl-draft">
+                <span>Wähle die neuen Zauber für Level {pLevel}. Erst mit „Level Up abschließen“ wird alles gespeichert.</span>
+                <button className="primary" onClick={finishLevelUp}>Level Up abschließen</button>
+              </div>
+            )}
+            {spellsLocked && (
+              <p className="sh-lock-hint">🔒 In dieser Kampagne änderst du Zauber nur beim Level Up oder per Antrag an den DM (Bearbeiten).
+                {isWizard ? " Vorbereiten geht jederzeit." : ""}</p>
+            )}
             <div className="sh-limits">
-              {cantripMax > 0 && <span className={cantripCount > cantripMax ? "over" : ""}>Cantrips {cantripCount}/{cantripMax}</span>}
-              {isWizard && <span className={bookCount > bookMax ? "over" : ""}>Spellbook {bookCount}/{bookMax}</span>}
-              <span className={leveledCount > prepMax ? "over" : ""}>Vorbereitet {leveledCount}/{prepMax}</span>
-              <span>bis Grad {maxSpellLevel}</span>
+              {pCantripMax > 0 && <span className={pCantripCount > pCantripMax ? "over" : ""}>Cantrips {pCantripCount}/{pCantripMax}</span>}
+              {isWizard && <span className={pBookCount > pBookMax ? "over" : ""}>Spellbook {pBookCount}/{pBookMax}</span>}
+              <span className={pLeveledCount > pPrepMax ? "over" : ""}>Vorbereitet {pLeveledCount}/{pPrepMax}</span>
+              <span>bis Grad {pMaxSpellLevel}</span>
             </div>
             <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
             <div className="sh-picker">
@@ -1021,19 +1229,19 @@ export default function Sheet() {
                   <div key={l}>
                     <h4 className="sh-sub">{l === 0 ? "Cantrips" : `Grad ${l}`}</h4>
                     {list.map((s) => {
-                      const has = spells.includes(s.name);
-                      const full = l === 0 ? cantripCount >= cantripMax : isWizard ? bookCount >= bookMax : leveledCount >= prepMax;
+                      const has = pSpells.includes(s.name);
+                      const full = l === 0 ? pCantripCount >= pCantripMax : isWizard ? pBookCount >= pBookMax : pLeveledCount >= pPrepMax;
                       return (
                         <div key={s.name} className="sh-pick">
                           <label className="sh-pick-main">
-                            <input type="checkbox" checked={has} disabled={!has && full} onChange={() => togglePick(s.name, l)} />
+                            <input type="checkbox" checked={has} disabled={spellsLocked || (!has && full)} onChange={() => togglePick(s.name, l)} />
                             <span>{s.name}{s.concentration && <span className="sh-badge">C</span>}{s.ritual && <span className="sh-badge r">R</span>}
                               <small>{s.school} · {s.castingTime}</small></span>
                           </label>
                           {isWizard && l > 0 && has && (
-                            <button className={`sh-toggle sm ${prepared.includes(s.name) ? "on" : ""}`}
-                              disabled={!prepared.includes(s.name) && leveledCount >= prepMax} onClick={() => togglePrepared(s.name)}>
-                              {prepared.includes(s.name) ? "Vorbereitet" : "Vorbereiten"}
+                            <button className={`sh-toggle sm ${pPrepared.includes(s.name) ? "on" : ""}`}
+                              disabled={!pPrepared.includes(s.name) && pLeveledCount >= pPrepMax} onClick={() => togglePrepared(s.name)}>
+                              {pPrepared.includes(s.name) ? "Vorbereitet" : "Vorbereiten"}
                             </button>
                           )}
                           <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => setDetail(s.name)}>ⓘ</button>
@@ -1049,20 +1257,20 @@ export default function Sheet() {
                   {hbSpells.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => (
                     <div key={e.name} className="sh-pick">
                       <label className="sh-pick-main">
-                        <input type="checkbox" checked={spells.includes(e.name)} onChange={() => togglePick(e.name, e.level ?? 1)} />
+                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked} onChange={() => togglePick(e.name, e.level ?? 1)} />
                         <span>{e.name}<span className="sh-badge hb">HB</span><small>Grad {e.level ?? "?"} · {e.source}</small></span>
                       </label>
                     </div>
                   ))}
                 </div>
               )}
-              {spells.filter((s) => !info(s)).length > 0 && (
+              {pSpells.filter((s) => !info(s)).length > 0 && (
                 <div>
                   <h4 className="sh-sub">Nicht mehr erlaubt</h4>
-                  {spells.filter((s) => !info(s)).map((s) => (
+                  {pSpells.filter((s) => !info(s)).map((s) => (
                     <div key={s} className="sh-pick">
                       <span className="sh-pick-main">{s}</span>
-                      <button className="sh-mini" onClick={() => togglePick(s, 1)}>Entfernen</button>
+                      <button className="sh-mini" disabled={spellsLocked} onClick={() => togglePick(s, 1)}>Entfernen</button>
                     </div>
                   ))}
                 </div>

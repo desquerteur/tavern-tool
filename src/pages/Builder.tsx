@@ -3,11 +3,16 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
-import { characterRef, saveCharacter } from "../lib/characters";
+import { characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { attachCharacter, refFromCharacter } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { rollDie } from "../lib/dice";
-import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
+import {
+  ABILITY_KEYS, lockRoll, parseScopeId, scopeId, scopeOf, watchRolls, type RollRecord, type RollScope,
+} from "../lib/rolls";
+import {
+  LEVEL_UP_KEYS, LOCKED_KEYS, MECHANICAL_KEYS, fmtMod, mod, type Abilities, type Ability, type Character,
+} from "../lib/types";
 import {
   ABILITIES, ABILITY_NAMES, BACKGROUNDS, CLASSES, SKILLS, SPECIES, STANDARD_ARRAY,
   getClass, profBonus,
@@ -56,10 +61,10 @@ type Slots = Record<Ability, number | null>; // ability -> index into the value 
 interface RollSet { dice: number[]; drop: number }
 interface CampaignSettings {
   startLevel?: number;
-  startGold?: { mode: "fixed" | "class" | "roll"; gp?: number };
+  startGold?: { mode: "fixed" | "class" | "roll" | "rolled"; gp?: number };
   abilityMethods?: ("standard" | "pointbuy" | "roll")[];
-  allowRerolls?: boolean;
   hpMethod?: "average" | "roll" | "max";
+  freeEdit?: boolean;
   allowHomebrew?: boolean;
   allowedClasses?: string[];
   allowedSpecies?: string[];
@@ -72,7 +77,6 @@ interface SpellCard {
 
 const ARRAY_SLOTS: Slots = { str: 0, dex: 1, con: 2, int: 3, wis: 4, cha: 5 };
 const EMPTY_SLOTS: Slots = { str: null, dex: null, con: null, int: null, wis: null, cha: null };
-const EMPTY_ROLLS: RollSet[] = Array.from({ length: 6 }, () => ({ dice: [], drop: -1 }));
 const clampLevel = (n: number) => Math.max(1, Math.min(20, Math.round(n) || 1));
 const total = (r: RollSet) => r.dice.reduce((s, d, i) => (i === r.drop ? s : s + d), 0);
 const METHOD_KEY: Record<Method, "standard" | "pointbuy" | "roll"> = { array: "standard", pointbuy: "pointbuy", roll: "roll" };
@@ -120,8 +124,10 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 
 export default function Builder() {
   const { id } = useParams();
-  const [params] = useSearchParams();
-  const campaignParam = id ? null : params.get("campaign");
+  const [params, setParams] = useSearchParams();
+  // New character for a campaign, or an existing one being adjusted to join it (/builder/:id?campaign=…).
+  const campaignParam = params.get("campaign");
+  const draftParam = id ? null : params.get("draft");
   const user = useUser();
   const navigate = useNavigate();
   // Dev-only preview (signed out) for screenshots: /builder?preview&step=spells&cls=Wizard&level=3
@@ -152,8 +158,15 @@ export default function Builder() {
   const [method, setMethod] = useState<Method>("array");
   const [arraySlots, setArraySlots] = useState<Slots>(ARRAY_SLOTS);
   const [rollSlots, setRollSlots] = useState<Slots>(EMPTY_SLOTS);
-  const [rolls, setRolls] = useState<RollSet[]>(EMPTY_ROLLS);
+  // Locked rolls (Firestore, see lib/rolls.ts) plus the dice shown while a set tumbles.
+  const [rollRecs, setRollRecs] = useState<Record<string, RollRecord>>({});
+  const [localRolls, setLocalRolls] = useState<Record<string, RollRecord>>({}); // signed-out dev preview only
+  const [tumble, setTumble] = useState<Record<number, number[]>>({});
   const [rolling, setRolling] = useState<number[]>([]);
+  const [appearance, setAppearance] = useState("");
+  const [backstory, setBackstory] = useState("");
+  const [campaignOwner, setCampaignOwner] = useState<string>();
+  const [campaignMembers, setCampaignMembers] = useState<string[]>([]);
   const [pointBuy, setPointBuy] = useState<Abilities>(ALL_EIGHT);
   const [manualEntry, setManualEntry] = useState(false);
   const [manual, setManual] = useState<Abilities>(DEFAULT_SCORES);
@@ -162,8 +175,6 @@ export default function Builder() {
   // Campaign rules + homebrew
   const [settings, setSettings] = useState<CampaignSettings>({});
   const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
-  const [goldRoll, setGoldRoll] = useState(0);
-  const [hpRolls, setHpRolls] = useState<number[]>([]);
 
   // Spell picker
   const [spellTab, setSpellTab] = useState<"cantrip" | "spell">("cantrip");
@@ -174,7 +185,33 @@ export default function Builder() {
   const [expanded, setExpanded] = useState("");
 
   const stepRefs = useRef<Partial<Record<StepId, HTMLButtonElement | null>>>({});
-  const campaignId = campaignParam ?? existing?.campaignId ?? null;
+  const campaignId = existing?.campaignId ?? campaignParam ?? null;
+
+  // A new character gets its id up front (?draft=) so its solo rolls survive reloads and a second tab.
+  const [draftId, setDraftId] = useState<string | null>(draftParam);
+  useEffect(() => {
+    if (id || !user || draftId) return;
+    const fresh = newCharacterId(user.uid);
+    setDraftId(fresh);
+    const next = new URLSearchParams(params);
+    next.set("draft", fresh);
+    setParams(next, { replace: true });
+  }, [id, user, draftId, params, setParams]);
+
+  // Where this character's rolls live: stored scope when editing, else campaign (per player) or the draft.
+  const scope: RollScope | null = !user ? null
+    : id ? (existing ? parseScopeId(user.uid, existing.rollScope) : null)
+    : draftId ? scopeOf(user.uid, campaignId, draftId) : null;
+  const scopeKey = scope ? scopeId(scope) : "";
+  const hpKey = (n: number) => (id ? `${id}_hp${n}` : `hp${n}`);
+  useEffect(() => {
+    if (!scope) { setRollRecs({}); return; }
+    const keys = [...ABILITY_KEYS, "gold", ...Array.from({ length: 19 }, (_, i) => hpKey(i + 2))];
+    return watchRolls(scope, keys, setRollRecs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
+  const recs = scope ? rollRecs : localRolls;
+  const live = (k: string) => (recs[k] && !recs[k].reset ? recs[k] : undefined);
 
   useEffect(() => {
     if (!id || !user) return;
@@ -193,9 +230,22 @@ export default function Builder() {
         setClassName(c.className);
         setSpeciesName(c.species);
         setBackgroundName(c.background);
-        setMethod("roll");
-        setManualEntry(true);
-        setManual(c.abilities); // already includes bonuses
+        // Abilities: the stored method stays locked; legacy characters keep their final scores as manual values.
+        const m = c.abilityMethod;
+        if (m && c.abilityBase) {
+          setPlus2(c.abilityBonus?.plus2 ?? "");
+          setPlus1(c.abilityBonus?.plus1 ?? "");
+          if (m === "pointbuy") { setMethod("pointbuy"); setPointBuy(c.abilityBase); }
+          else if (m === "array") { setMethod("array"); setArraySlots((c.abilitySlots as Slots) ?? ARRAY_SLOTS); }
+          else if (m === "roll") { setMethod("roll"); setRollSlots((c.abilitySlots as Slots) ?? EMPTY_SLOTS); }
+          else { setMethod("roll"); setManualEntry(true); setManual(c.abilityBase); }
+        } else {
+          setMethod("roll");
+          setManualEntry(true);
+          setManual(c.abilities); // already includes bonuses
+        }
+        setAppearance(c.appearance ?? "");
+        setBackstory(c.backstory ?? "");
         setClassSkills(own.filter((s) => s !== extra));
         setHumanSkill(extra);
         setSpells(c.spells);
@@ -213,7 +263,8 @@ export default function Builder() {
     getDoc(doc(db, "campaigns", campaignId)).then((snap) => {
       const data = snap.data() ?? {};
       const s: CampaignSettings = { ...(data.settings ?? {}) };
-      if (s.allowRerolls === undefined && typeof data.allowRerolls === "boolean") s.allowRerolls = data.allowRerolls;
+      setCampaignOwner(data.ownerId);
+      setCampaignMembers(data.members ?? []);
       if (s.allowHomebrew === undefined && typeof data.allowHomebrew === "boolean") s.allowHomebrew = data.allowHomebrew;
       setSettings(s);
       if (!id && s.startLevel) setLevel(clampLevel(s.startLevel));
@@ -269,12 +320,34 @@ export default function Builder() {
   const visibleClasses = CLASSES.filter((c) => !settings.allowedClasses?.length || settings.allowedClasses.includes(c.name));
   const visibleSpecies = SPECIES.filter((s) => !settings.allowedSpecies?.length || settings.allowedSpecies.includes(s.name));
   const visibleBackgrounds = BACKGROUNDS.filter((b) => !settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(b.name));
-  const allowedMethods = (["array", "pointbuy", "roll"] as Method[])
-    .filter((m) => id || !settings.abilityMethods?.length || settings.abilityMethods.includes(METHOD_KEY[m]));
-  const allowRerolls = settings.allowRerolls !== false;
+  // Rolled ability sets: a tumbling animation, else the locked roll, else the copy stored on the character.
+  const storedRolls = existing?.abilityRolls;
+  const rolls: RollSet[] = ABILITY_KEYS.map((k, i) => {
+    if (tumble[i]) return { dice: tumble[i], drop: -1 };
+    const r = live(k);
+    if (r) return { dice: r.dice, drop: r.drop ?? -1 };
+    const s = storedRolls?.[i];
+    return s ? { dice: s.dice, drop: s.drop } : { dice: [], drop: -1 };
+  });
+  const isRolled = (i: number) => !tumble[i] && rolls[i].dice.length > 0;
+  const anyRolled = ABILITY_KEYS.some((_, i) => isRolled(i));
+
+  // Editing keeps the stored method; once anything was rolled for a new character, only "roll" is left.
+  const storedMethod = existing?.abilityMethod;
+  const legacyEdit = Boolean(id && existing && !storedMethod);
+  const allowedMethods: Method[] = id
+    ? [storedMethod === "array" ? "array" : storedMethod === "pointbuy" ? "pointbuy" : "roll"]
+    : anyRolled ? ["roll"]
+    : (["array", "pointbuy", "roll"] as Method[])
+      .filter((m) => !settings.abilityMethods?.length || settings.abilityMethods.includes(METHOD_KEY[m]));
+  useEffect(() => {
+    if (!id && anyRolled && method !== "roll") { setMethod("roll"); setManualEntry(false); }
+  }, [id, anyRolled, method]);
+  // Typing in table-rolled values: only for a new solo character before any digital roll.
+  const manualAllowed = !campaignId && ((!id && !anyRolled) || (id && (storedMethod === "manual" || legacyEdit)));
 
   // --- ability scores ---
-  const pool = method === "array" ? STANDARD_ARRAY : rolls.map((r) => (r.dice.length ? total(r) : 0));
+  const pool = method === "array" ? STANDARD_ARRAY : rolls.map((r, i) => (isRolled(i) ? total(r) : 0));
   const slots = method === "array" ? arraySlots : rollSlots;
   const setSlots = method === "array" ? setArraySlots : setRollSlots;
   const usesPool = method === "array" || (method === "roll" && !manualEntry);
@@ -295,21 +368,59 @@ export default function Builder() {
   const conMod = mod(abilities.con || 10);
   const avgHp = maxHitPoints(className, level, abilities.con || 10, speciesName, chosenSubclass);
   const avgPerLevel = cls ? Math.max(1, cls.hitDie / 2 + 1 + conMod) : 0;
+  // An edit that leaves class, level, subclass and CON alone keeps the stored max HP (sheet level-ups, DM changes).
   const keepRolledHp = Boolean(existing && existing.className === className && existing.level === level);
+  const keepHp = Boolean(keepRolledHp && existing && (existing.subclass ?? undefined) === chosenSubclass
+    && existing.abilities?.con === abilities.con);
+  // Locked HP rolls for levels 2..level (stored die value capped to this class's die).
+  const hpRolls = cls ? Array.from({ length: level - 1 }, (_, i) => live(hpKey(i + 2))?.total)
+    .map((v) => (v === undefined ? undefined : Math.min(v, cls.hitDie))) : [];
+  const hpRollsMissing = Boolean(hpMethod === "roll" && cls && level > 1 && !keepRolledHp && hpRolls.some((v) => v === undefined));
   const maxHp = !cls ? 0
+    : keepHp ? existing!.maxHp
     : hpMethod === "max" ? avgHp + (level - 1) * (Math.max(1, cls.hitDie + conMod) - avgPerLevel)
-    : hpMethod === "roll" ? (keepRolledHp && hpRolls.length === 0 ? existing!.maxHp
-      : avgHp + hpRolls.slice(0, level - 1).reduce((s, r) => s + Math.max(1, r + conMod) - avgPerLevel, 0))
+    : hpMethod === "roll" ? (keepRolledHp ? existing!.maxHp
+      : avgHp + hpRolls.reduce<number>((s, r) => s + (r === undefined ? 0 : Math.max(1, r + conMod) - avgPerLevel), 0))
     : avgHp;
-  const hpRollsMissing = hpMethod === "roll" && cls && level > 1 && !keepRolledHp && hpRolls.length < level - 1;
+  const [hpBusy, setHpBusy] = useState(false);
 
-  function rollHp() {
-    if (!cls) return;
-    setHpRolls(Array.from({ length: level - 1 }, () => rollDie(cls.hitDie)));
+  /** Rolls the missing HP dice once each and locks them. */
+  async function rollHp() {
+    if (!cls || hpBusy) return;
+    setHpBusy(true);
+    try {
+      for (let n = 2; n <= level; n++) {
+        if (live(hpKey(n))) continue;
+        await rollLocked(hpKey(n), { label: `Hit Points Level ${n} (d${cls.hitDie})`, sides: cls.hitDie, count: 1 });
+      }
+    } catch (e) { setError((e as Error).message); }
+    setHpBusy(false);
+  }
+
+  /** One locked roll (Firestore); in the signed-out dev preview a local stand-in. */
+  async function rollLocked(key: string, opts: { label: string; sides: number; count: number; dropLowest?: boolean }) {
+    if (scope) {
+      const r = await lockRoll(scope, key, { ...opts, characterId: id ?? draftId });
+      setRollRecs((m) => ({ ...m, [key]: r }));
+      return r;
+    }
+    const dice = Array.from({ length: opts.count }, () => rollDie(opts.sides));
+    const drop = opts.dropLowest ? dice.indexOf(Math.min(...dice)) : undefined;
+    const r = { uid: "", key, label: opts.label, sides: opts.sides, dice, drop,
+      total: dice.reduce((s, d, i) => (i === drop ? s : s + d), 0) } as RollRecord;
+    setLocalRolls((m) => ({ ...m, [key]: r }));
+    return r;
   }
 
   // --- starting gold per campaign startGold.mode (default: class amount) ---
-  const goldMode = settings.startGold?.mode ?? "class";
+  const goldMode = settings.startGold?.mode === "rolled" ? "roll" : settings.startGold?.mode ?? "class";
+  const goldRoll = (live("gold")?.total ?? 0) * 10;
+  const [goldBusy, setGoldBusy] = useState(false);
+  const rollGold = async () => {
+    setGoldBusy(true);
+    try { await rollLocked("gold", { label: "Startgold (5d4 × 10 GP)", sides: 4, count: 5 }); } catch (e) { setError((e as Error).message); }
+    setGoldBusy(false);
+  };
   const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0 : goldMode === "roll" ? goldRoll : CLASS_GOLD[className] ?? 0;
 
   const equipment = pack === "keep" && existing && existing.className === className
@@ -366,7 +477,6 @@ export default function Builder() {
     setSubclass("");
     setExpertise([]);
     setPack("class");
-    setHpRolls([]);
   }
 
   function chooseSpecies(next: string) {
@@ -395,7 +505,7 @@ export default function Builder() {
 
   /** Put pool value `index` on `ability`; the ability that held it gets this ability's old value (swap). */
   function place(index: number, ability: Ability) {
-    if (method === "roll" && !rolls[index]?.dice.length) return;
+    if (method === "roll" && !isRolled(index)) return;
     setSlots((s) => {
       const holder = ABILITIES.find((x) => s[x] === index);
       const next = { ...s, [ability]: index };
@@ -410,24 +520,25 @@ export default function Builder() {
     else if (slots[a] !== null) setPicked(slots[a]);
   }
 
-  /** 4d6 drop lowest with a short tumbling animation. */
-  function rollSets(indices: number[]) {
-    const todo = indices.filter((i) => !rolling.includes(i) && (allowRerolls || !rolls[i].dice.length));
+  /** 4d6 drop lowest, each set exactly once: a short tumble, then the locked result from Firestore. */
+  async function rollSets(indices: number[]) {
+    const todo = indices.filter((i) => !rolling.includes(i) && !isRolled(i));
     if (!todo.length) return;
     setRolling((r) => [...r, ...todo]);
-    const tumble = () => setRolls((list) => list.map((r, i) => (todo.includes(i)
-      ? { dice: Array.from({ length: 4 }, () => rollDie(6)), drop: -1 } : r)));
-    tumble();
-    const timer = window.setInterval(tumble, 70);
-    window.setTimeout(() => {
+    const shake = () => setTumble((t) => ({ ...t, ...Object.fromEntries(todo.map((i) => [i, Array.from({ length: 4 }, () => rollDie(6))])) }));
+    shake();
+    const timer = window.setInterval(shake, 70);
+    const minTime = new Promise((res) => window.setTimeout(res, 650));
+    try {
+      await Promise.all([minTime, ...todo.map((i) =>
+        rollLocked(ABILITY_KEYS[i], { label: `Attributswurf ${i + 1} (4d6, niedrigster fällt weg)`, sides: 6, count: 4, dropLowest: true }))]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
       window.clearInterval(timer);
-      setRolls((list) => list.map((r, i) => {
-        if (!todo.includes(i)) return r;
-        const dice = Array.from({ length: 4 }, () => rollDie(6));
-        return { dice, drop: dice.indexOf(Math.min(...dice)) };
-      }));
+      setTumble((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !todo.includes(Number(k)))));
       setRolling((r) => r.filter((i) => !todo.includes(i)));
-    }, 650);
+    }
   }
 
   const toggle = (list: string[], value: string) =>
@@ -442,6 +553,7 @@ export default function Builder() {
       ...species.traits.map((t) => `${t} (${species.name})`),
       ...(background.feat ? [`${background.feat} (Feat)`] : []),
     ];
+    const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
       name: name.trim(),
@@ -460,19 +572,79 @@ export default function Builder() {
       savingThrows: cls.saves,
       spells: isCaster ? spells : [],
       equipment,
-      features,
+      // Unchanged class/species/background/level: keep the stored list (sheet level-ups may have added to it).
+      features: existing && existing.className === cls.name && existing.species === species.name
+        && existing.background === background.name && existing.level === level ? existing.features : features,
       notes: existing?.notes ?? "",
-      campaignId: campaignId ?? undefined,
+      campaignId: id ? undefined : campaignId ?? undefined,
       expertise: chosenExpertise,
-      slotsUsed: existing && existing.className === className ? existing.slotsUsed : undefined,
+      abilityMethod: method === "roll" && manualEntry ? "manual" : method,
+      abilityBase: base,
+      abilityBonus: { plus2, plus1 },
+      abilitySlots: usesPool ? slots : undefined,
+      abilityRolls: rolledMethod ? rolls.map((r) => ({ dice: r.dice, drop: r.drop })) : undefined,
+      rollScope: scope ? scopeId(scope) : undefined,
+      appearance: appearance.trim() || undefined,
+      backstory: backstory.trim() || undefined,
     };
+    const byName = user.displayName ?? undefined;
     try {
-      const savedId = await saveCharacter(user.uid, character, id);
-      if (campaignParam && !existing) {
-        // Show the new character in the campaign's party (needs membership; ignore if refused).
-        await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
+      if (!id) {
+        const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
+        await logChange(user.uid, savedId, user.uid, byName, ["name"], { summary: "Charakter erstellt" });
+        if (campaignParam) {
+          // Show the new character in the campaign's party (needs membership; ignore if refused).
+          await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
+        }
+        navigate(`/sheet/${savedId}`);
+        return;
       }
-      navigate(`/sheet/${savedId}`);
+      if (!existing) return;
+      // Edit: write only what changed, so play state (HP, slots, conditions, prepared spells …) stays intact.
+      const same = (a: unknown, b: unknown) => {
+        const norm = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x !== "object") ? [...v].sort() : v);
+        return JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
+      };
+      const skip = new Set(["ownerId", "notes", "tempHp", "currentHp", "campaignId", "updatedAt"]);
+      const meta = new Set(["abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"]);
+      const abilitiesChanged = !same(character.abilities, existing.abilities);
+      const changes: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(character)) {
+        if (skip.has(k)) continue;
+        const old = (existing as unknown as Record<string, unknown>)[k];
+        // Legacy characters: don't add ability metadata unless the scores themselves change.
+        if (meta.has(k) && old === undefined && !abilitiesChanged) continue;
+        if (!same(v, old)) changes[k] = v;
+      }
+      if ("maxHp" in changes) changes.currentHp = character.currentHp;
+      if (existing.className !== cls.name) changes.slotsUsed = {};
+      const keys = Object.keys(changes);
+      if (!keys.length) { navigate(`/sheet/${id}`); return; }
+
+      // In a campaign (not as its DM, no "freies Bearbeiten") mechanical changes wait for the DM, except a
+      // plain level-up by exactly one level (firestore.rules).
+      const locked = Boolean(existing.campaignId && campaignOwner && campaignOwner !== user.uid
+        && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
+      const touchesLocked = keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
+      const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
+      const plainLevelUp = !touchesLocked && level === existing.level + 1;
+      const mech = locked && (touchesLocked || (touchesLevelUp && !plainLevelUp))
+        ? keys.filter((k) => MECHANICAL_KEYS.includes(k) || k === "currentHp" || k === "slotsUsed") : [];
+      const direct = Object.fromEntries(Object.entries(changes).filter(([k]) => !mech.includes(k)));
+      if (mech.length) {
+        direct.pendingEdit = {
+          changes: Object.fromEntries(mech.map((k) => [k, changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
+        };
+      }
+      await updateCharacterFields(user.uid, id, direct);
+      await logChange(user.uid, id, user.uid, byName, keys, {
+        pending: mech.length > 0,
+        summary: mech.length ? `Wartet auf Freigabe durch den DM: ${labelKeys(mech)}` : `Bearbeitet: ${labelKeys(keys)}`,
+      });
+      if (campaignParam && !existing.campaignId) {
+        await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...existing, ...character, id })).catch(() => {});
+      }
+      navigate(`/sheet/${id}${mech.length ? "?pending=1" : ""}`);
     } catch (e) {
       setError(`Speichern fehlgeschlagen: ${(e as Error).message}`);
       setSaving(false);
@@ -560,7 +732,7 @@ export default function Builder() {
           {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · Level {level}</div>}
         </div>
         <label className="bld-level">Level
-          <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setHpRolls([]); }}>
+          <select value={level} onChange={(e) => setLevel(Number(e.target.value))}>
             {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
@@ -669,21 +841,23 @@ export default function Builder() {
             <div className="bld-roll-head">
               <div>
                 <h3>4d6, niedrigster Würfel fällt weg</h3>
-                <p className="muted">{allowRerolls ? "Neu würfeln ist erlaubt." : "In dieser Kampagne wird jeder Wert nur einmal gewürfelt."}</p>
+                <p className="muted">Jeder Wurf zählt genau einmal – das Ergebnis wird sofort gespeichert und bleibt fest.</p>
               </div>
-              {!manualEntry && (
-                <button className="primary" disabled={rolling.length > 0 || (!allowRerolls && rolls.every((r) => r.dice.length))}
-                  onClick={() => { rollSets([0, 1, 2, 3, 4, 5]); if (allowRerolls) setRollSlots(EMPTY_SLOTS); }}>
-                  🎲 {rolls.some((r) => r.dice.length) && allowRerolls ? "Alle neu würfeln" : "Alle würfeln"}
+              {!manualEntry && !id && ABILITY_KEYS.some((_, i) => !isRolled(i)) && (
+                <button className="primary" disabled={rolling.length > 0}
+                  onClick={() => rollSets(ABILITY_KEYS.map((_, i) => i).filter((i) => !isRolled(i)))}>
+                  🎲 {anyRolled ? "Restliche würfeln" : "Alle würfeln"}
                 </button>
               )}
             </div>
+            {id && !manualEntry && <p className="bld-hint">Gespeicherte Würfe – du kannst die Summen nur anders verteilen.</p>}
             {!manualEntry && (<>
               <p className="bld-hint">Tippe eine Summe und dann ein Attribut – am PC auch per Drag &amp; Drop.</p>
               <div className="bld-roll-sets">
                 {rolls.map((r, i) => {
                   const assignedTo = ABILITIES.find((a) => rollSlots[a] === i);
                   const isRolling = rolling.includes(i);
+                  const rec = live(ABILITY_KEYS[i]);
                   return (
                     <div key={i} className={`bld-set ${isRolling ? "rolling" : ""} ${picked === i ? "picked" : ""} ${assignedTo ? "assigned" : ""}`}>
                       <div className="bld-dice">
@@ -698,22 +872,24 @@ export default function Builder() {
                         {r.dice.length && !isRolling ? total(r) : "–"}
                         {assignedTo && <small>{assignedTo.toUpperCase()}</small>}
                       </button>
-                      {(!r.dice.length || allowRerolls) ? (
-                        <button className="ghost bld-set-roll" disabled={isRolling} onClick={() => rollSets([i])}
-                          aria-label={r.dice.length ? "Neu würfeln" : "Würfeln"}>
-                          {r.dice.length ? "↻" : "🎲"}
-                        </button>
-                      ) : <span />}
+                      {!isRolled(i) && !id ? (
+                        <button className="ghost bld-set-roll" disabled={isRolling} onClick={() => rollSets([i])} aria-label="Würfeln">🎲</button>
+                      ) : <span className="bld-set-lock" title={rec?.at ? `Gewürfelt ${rec.at.toDate().toLocaleString("de-AT")}` : "Gewürfelt"}>🔒</span>}
                     </div>
                   );
                 })}
               </div>
             </>)}
-            {(id || !campaignId) && (
+            {manualAllowed && !id && (
               <label className="bld-manual-toggle">
                 <input type="checkbox" checked={manualEntry} onChange={(e) => { setManualEntry(e.target.checked); setPicked(null); }} />
                 Am Tisch gewürfelt – Werte selbst eintragen
               </label>
+            )}
+            {legacyEdit && (
+              <p className="muted">{campaignId
+                ? "Werte aus einer früheren Version – in der Kampagne nur durch den DM änderbar."
+                : "Werte aus einer früheren Version – hier direkt anpassbar."}</p>
             )}
           </div>
         )}
@@ -765,7 +941,7 @@ export default function Builder() {
                 <label key={a} className="bld-ab panel-light">
                   <span className="bld-ab-code">{a.toUpperCase()}</span>
                   <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
-                  <input type="number" inputMode="numeric" min={3} max={20} value={manual[a] || ""}
+                  <input type="number" inputMode="numeric" min={3} max={20} value={manual[a] || ""} disabled={Boolean(id && campaignId)}
                     onChange={(e) => setManual({ ...manual, [a]: Math.min(20, Math.max(0, Number(e.target.value))) })} />
                   <span className="bld-ab-mod">{manual[a] ? fmtMod(mod(abilities[a])) : " "}</span>
                 </label>
@@ -856,12 +1032,16 @@ export default function Builder() {
               <span className="muted">
                 {goldMode === "fixed" ? "Von der Spielleitung festgelegt." : goldMode === "roll" ? "Würfle 5d4 × 10 GP." : "Ohne Paket starten und selbst einkaufen."}
               </span>
-              {goldMode === "roll" && (
-                <button className="bld-mt" disabled={Boolean(goldRoll) && !allowRerolls}
-                  onClick={(e) => { e.stopPropagation(); setPack("gold"); setGoldRoll(10 * Array.from({ length: 5 }, () => rollDie(4)).reduce((s, d) => s + d, 0)); }}>
-                  🎲 {goldRoll ? "Neu würfeln" : "Gold würfeln"}
+              {goldMode === "roll" && (goldRoll ? (
+                <span className="bld-dice bld-mt">
+                  {live("gold")?.dice.map((d, i) => <span key={i} className="bld-die">{d}</span>)} <span className="muted">🔒 × 10</span>
+                </span>
+              ) : (
+                <button className="bld-mt" disabled={goldBusy}
+                  onClick={(e) => { e.stopPropagation(); setPack("gold"); rollGold(); }}>
+                  🎲 Gold würfeln (einmalig)
                 </button>
-              )}
+              ))}
             </div>
           </div>
         ) : (
@@ -968,8 +1148,12 @@ export default function Builder() {
             {hpMethod === "roll" && cls && level > 1 && !keepRolledHp && (
               <div className="bld-hp-roll">
                 <span className="muted">Hit Points werden gewürfelt (d{cls.hitDie} pro Level ab Level 2).</span>
-                {hpRolls.length > 0 && <span className="bld-dice">{hpRolls.map((r, i) => <span key={i} className="bld-die">{r}</span>)}</span>}
-                <button disabled={hpRolls.length > 0 && !allowRerolls} onClick={rollHp}>🎲 {hpRolls.length ? "Neu würfeln" : "Hit Points würfeln"}</button>
+                {hpRolls.some((r) => r !== undefined) && (
+                  <span className="bld-dice">{hpRolls.map((r, i) => <span key={i} className="bld-die">{r ?? "?"}</span>)}</span>
+                )}
+                {hpRollsMissing
+                  ? <button disabled={hpBusy} onClick={rollHp}>🎲 Hit Points würfeln (einmalig)</button>
+                  : <span className="muted">🔒 Gewürfelt</span>}
               </div>
             )}
             {hpMethod === "max" && <p className="muted">Kampagnenregel: maximale Hit Points pro Level.</p>}
@@ -982,6 +1166,18 @@ export default function Builder() {
             {missing.length > 0
               ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
               : <p className="bld-ready">Alles bereit – speichere deinen Charakter.</p>}
+          </div>
+          <div className="card bld-options bld-story">
+            <label htmlFor="bld-appearance">Aussehen <span className="muted">(optional)</span></label>
+            <textarea id="bld-appearance" rows={3} maxLength={2000} value={appearance}
+              placeholder="Größe, Haare, Augen, Kleidung, Auffälliges …" onChange={(e) => setAppearance(e.target.value)} />
+            <label htmlFor="bld-backstory">Hintergrundgeschichte <span className="muted">(optional)</span></label>
+            <textarea id="bld-backstory" rows={5} maxLength={8000} value={backstory}
+              placeholder="Woher kommt dein Held, was treibt ihn an?" onChange={(e) => setBackstory(e.target.value)} />
+            {id && existing?.campaignId && settings.freeEdit !== true && campaignOwner !== user?.uid && (
+              <p className="muted">In dieser Kampagne brauchen Änderungen an Klasse, Spezies, Hintergrund, Attributen und Zaubern
+                (außer beim Level Up) die Freigabe des DM. Name, Aussehen und Geschichte änderst du frei.</p>
+            )}
           </div>
         </div>
       )}

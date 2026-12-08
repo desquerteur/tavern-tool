@@ -13,7 +13,7 @@ for (const [name, vp] of [["phone", { width: 390, height: 844 }], ["desktop", { 
     await page.goto(base + p, { waitUntil: "networkidle" }).catch(() => {});
     await page.waitForTimeout(500);
     const ov = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    const file = `${out}/${name}${p.replace(/\//g, "_") || "_root"}.png`;
+    const file = `${out}/${name}${p.replace(/[\/?&=]/g, "_") || "_root"}.png`;
     await page.screenshot({ path: file, fullPage: true });
     console.log(`${name} ${p} overflowX=${ov}px -> ${file}`);
   }

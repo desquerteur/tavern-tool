@@ -274,11 +274,34 @@ button.sh-stat:hover { border-color: var(--accent); }
   .sh-attack-head, .sh-attack { grid-template-columns: minmax(0, 1fr) 54px 84px; }
 }
 
+/* Edit button, pending request, DM card, change history, locks */
+.sh-edit { grid-column: 1 / -1; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; text-decoration: none; }
+.sh-banner.pending { background: #33290f; border-color: #6e5a1f; color: #f3dc9a; }
+.sh-lvl-draft { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--gold); border-radius: var(--radius); background: rgba(214,167,66,.1); font-size: 14px; }
+.sh-lock-hint { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.sh-prose { white-space: pre-wrap; margin: 4px 0 8px; font-size: 14px; line-height: 1.5; }
+.sh-dm { border-left: 3px solid #34506e; margin-bottom: 12px; }
+.sh-dm h3 { margin: 0 0 8px; }
+.sh-dm-block { margin-top: 10px; }
+.sh-dm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sh-diff > div { display: contents; }
+.sh-old { color: var(--muted); text-decoration: line-through; }
+.sh-roll-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto var(--tap); gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sh-roll-row small { grid-column: 1 / -1; }
+.sh-roll-label { min-width: 0; overflow-wrap: anywhere; }
+.sh-roll-dice { display: flex; gap: 3px; }
+.sh-roll-die { min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; background: var(--parchment); color: var(--ink); font-weight: 700; font-size: 12px; }
+.sh-roll-die.dropped { opacity: .45; text-decoration: line-through; }
+.sh-history { margin-top: 12px; }
+.sh-history summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.sh-history .sh-log { grid-template-columns: 96px minmax(0, auto) minmax(0, 1fr); }
+
 /* Tablet: header buttons inline */
 @media (min-width: 640px) {
+  .sh-edit { grid-column: auto; padding: 0 12px; }
   .sh-head { grid-template-columns: auto 1fr auto; padding: 16px 20px; }
   .sh-portrait { width: 80px; height: 80px; font-size: 38px; }
-  .sh-actions { grid-column: auto; grid-template-columns: auto auto auto var(--tap); }
+  .sh-actions { grid-column: auto; grid-template-columns: auto auto auto var(--tap) auto; }
   .sh-actions > button { padding: 0 12px; }
   .sh-abilities { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .sh-stats { grid-template-columns: 2fr repeat(4, minmax(0, 1fr)); }

@@ -171,6 +171,10 @@ button.bld-ab:hover { border-color: var(--gold); }
 .bld-set.rolling .bld-die { animation: bld-tumble .2s linear infinite; }
 @keyframes bld-tumble { 0% { transform: rotate(0) translateY(0); } 50% { transform: rotate(14deg) translateY(-3px); } 100% { transform: rotate(0) translateY(0); } }
 .bld-set-roll { padding: 0; font-size: 20px; }
+.bld-set-lock { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); font-size: 16px; opacity: .7; }
+.bld-story { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.bld-story label { font-weight: 700; font-size: 14px; }
+.bld-story textarea { width: 100%; resize: vertical; }
 .bld-manual-toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text); }
 .bld-manual-toggle input { flex: none; }
 /* equipment */
