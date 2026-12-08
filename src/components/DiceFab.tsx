@@ -153,7 +153,8 @@ export default function DiceFab() {
   }, [open]);
 
   // The dice page already shows the tray.
-  if (pathname === "/dice") return null;
+  // Hidden where the page has its own dice UI or a fixed bottom action bar (builder Back/Next).
+  if (pathname === "/dice" || pathname.startsWith("/builder")) return null;
 
   return (
     <>

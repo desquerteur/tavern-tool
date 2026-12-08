@@ -1,39 +1,144 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { getDoc } from "firebase/firestore";
-import { login } from "../lib/firebase";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { doc, getDoc } from "firebase/firestore";
+import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import { characterRef, saveCharacter } from "../lib/characters";
+import { attachCharacter, refFromCharacter } from "../lib/campaigns";
+import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
+import { rollDie } from "../lib/dice";
 import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
 import {
   ABILITIES, ABILITY_NAMES, BACKGROUNDS, CLASSES, SKILLS, SPECIES, STANDARD_ARRAY,
   getClass, profBonus,
 } from "../data/srd";
 import { SCHOLAR_SKILLS, SUBCLASS_LEVEL, expertiseCount, spellSlots, subclassOf } from "../data/progression";
-import { SPELLS } from "../data/spells";
+import { ALL_SPELLS } from "../data/spellDetails";
+import { BACKGROUND_META, SPECIES_META, classMeta } from "../data/classMeta";
 import { armorClass, maxHitPoints } from "../lib/rules";
 import "./Character.css";
 
-const STEPS = ["Klasse", "Spezies", "Attribute", "Hintergrund", "Ausrüstung", "Name & Fertig"];
+type StepId = "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
+const STEP_LABELS: Record<StepId, string> = {
+  class: "Klasse", species: "Spezies", abilities: "Attribute", background: "Hintergrund",
+  equipment: "Ausrüstung", spells: "Zauber", finish: "Fertig",
+};
 const DEFAULT_SCORES: Abilities = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
+const ALL_EIGHT: Abilities = { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 };
+/** SRD 5.2 point-buy costs (27 points, scores 8–15). */
+const POINT_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+const POINT_BUDGET = 27;
+
+/** SRD 5.2 class tables: cantrips known [lvl1-3, lvl4-9, lvl10+]. */
+const CANTRIPS: Record<string, [number, number, number]> = {
+  Bard: [2, 3, 4], Cleric: [3, 4, 5], Druid: [2, 3, 4], Sorcerer: [4, 5, 6], Warlock: [2, 3, 4], Wizard: [3, 4, 5],
+};
+const FULL_PREP = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22];
+const HALF_PREP = [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15];
+/** SRD 5.2 class tables: prepared spells (level 1+) per character level. */
+const PREPARED: Record<string, number[]> = {
+  Bard: FULL_PREP, Cleric: FULL_PREP, Druid: FULL_PREP,
+  Sorcerer: [2, 4, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
+  Warlock: [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15],
+  Wizard: [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25],
+  Paladin: HALF_PREP, Ranger: HALF_PREP,
+};
+/** SRD 5.2 starting-gold alternative (instead of the equipment package). */
+const CLASS_GOLD: Record<string, number> = {
+  Barbarian: 75, Bard: 90, Cleric: 110, Druid: 50, Fighter: 155, Monk: 50,
+  Paladin: 150, Ranger: 150, Rogue: 100, Sorcerer: 50, Warlock: 100, Wizard: 55,
+};
+const SCHOOLS = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
+const TIMES = [["action", "Action"], ["bonus", "Bonus Action"], ["reaction", "Reaction"], ["long", "Länger"]] as const;
+
+type Method = "array" | "pointbuy" | "roll";
+type Slots = Record<Ability, number | null>; // ability -> index into the value pool
+interface RollSet { dice: number[]; drop: number }
+interface CampaignSettings {
+  startLevel?: number;
+  startGold?: { mode: "fixed" | "class" | "roll"; gp?: number };
+  abilityMethods?: ("standard" | "pointbuy" | "roll")[];
+  allowRerolls?: boolean;
+  hpMethod?: "average" | "roll" | "max";
+  allowHomebrew?: boolean;
+  allowedClasses?: string[];
+  allowedSpecies?: string[];
+  allowedBackgrounds?: string[];
+}
+interface SpellCard {
+  name: string; level: number; school: string; castingTime: string; ritual: boolean; concentration: boolean;
+  range: string; duration: string; components: string; description: string; higherLevels?: string; homebrew?: boolean;
+}
+
+const ARRAY_SLOTS: Slots = { str: 0, dex: 1, con: 2, int: 3, wis: 4, cha: 5 };
+const EMPTY_SLOTS: Slots = { str: null, dex: null, con: null, int: null, wis: null, cha: null };
+const EMPTY_ROLLS: RollSet[] = Array.from({ length: 6 }, () => ({ dice: [], drop: -1 }));
+const clampLevel = (n: number) => Math.max(1, Math.min(20, Math.round(n) || 1));
+const total = (r: RollSet) => r.dice.reduce((s, d, i) => (i === r.drop ? s : s + d), 0);
+const METHOD_KEY: Record<Method, "standard" | "pointbuy" | "roll"> = { array: "standard", pointbuy: "pointbuy", roll: "roll" };
+const shortLine = (text: string) => {
+  const first = text.split(/(?<=[.!?])\s/)[0] ?? "";
+  return first.length > 130 ? `${first.slice(0, 127)}…` : first;
+};
+const timeKind = (t: string) => {
+  const s = t.toLowerCase();
+  return s.includes("bonus") ? "bonus" : s.includes("reaction") ? "reaction" : s.includes("action") ? "action" : "long";
+};
+const cantripMax = (cls: string, level: number) => CANTRIPS[cls]?.[level >= 10 ? 2 : level >= 4 ? 1 : 0] ?? 0;
+const preparedMax = (cls: string, level: number) => PREPARED[cls]?.[clampLevel(level) - 1] ?? 0;
+
+/** Selectable card with class-colored stripe; tapping the head expands details. */
+function ChoiceCard(props: {
+  color: string; icon: string; title: string; meta: string; blurb: string;
+  selected: boolean; open: boolean; onToggle: () => void; onChoose: () => void; chooseLabel: string; children?: ReactNode;
+}) {
+  const { color, icon, title, meta, blurb, selected, open, onToggle, onChoose, chooseLabel, children } = props;
+  return (
+    <div className={`bld-choice ${selected ? "selected" : ""} ${open ? "open" : ""}`} style={{ ["--cls" as string]: color }}>
+      <button className="bld-choice-head" onClick={onToggle} aria-expanded={open}>
+        <span className="bld-icon">{icon}</span>
+        <span className="bld-choice-title">
+          <strong>{title}</strong>
+          <small>{meta}</small>
+        </span>
+        {selected ? <span className="bld-check" aria-label="gewählt">✓</span> : <span className="bld-caret">{open ? "▴" : "▾"}</span>}
+      </button>
+      {blurb && <p className="bld-blurb">{blurb}</p>}
+      {open && (
+        <div className="bld-choice-details">
+          {children}
+          <button className="primary bld-choose" disabled={selected} onClick={onChoose}>{selected ? "Gewählt" : chooseLabel}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return <dl className="bld-facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+}
 
 export default function Builder() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const campaignParam = id ? null : params.get("campaign");
   const user = useUser();
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
+  // Dev-only preview (signed out) for screenshots: /builder?preview&step=spells&cls=Wizard&level=3
+  const preview = import.meta.env.DEV && params.has("preview");
+  const [stepId, setStepId] = useState<StepId>(() => (preview ? (params.get("step") as StepId) || "class" : "class"));
   const [existing, setExisting] = useState<Character>();
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [openCard, setOpenCard] = useState("");
+  const [browse, setBrowse] = useState(false);
 
   const [name, setName] = useState("");
-  const [level, setLevel] = useState(1);
-  const [className, setClassName] = useState("");
+  const [level, setLevel] = useState(() => (params.get("level") && !id ? clampLevel(Number(params.get("level"))) : 1));
+  const [className, setClassName] = useState(() => (preview ? params.get("cls") ?? "" : ""));
   const [speciesName, setSpeciesName] = useState("");
   const [backgroundName, setBackgroundName] = useState("");
-  const [method, setMethod] = useState<"array" | "manual">("array");
-  const [base, setBase] = useState<Abilities>(DEFAULT_SCORES);
   const [plus2, setPlus2] = useState<Ability | "">("");
   const [plus1, setPlus1] = useState<Ability | "">("");
   const [classSkills, setClassSkills] = useState<string[]>([]);
@@ -42,6 +147,34 @@ export default function Builder() {
   const [subclass, setSubclass] = useState("");
   const [expertise, setExpertise] = useState<string[]>([]);
   const [pack, setPack] = useState<"keep" | "class" | "gold">("class");
+
+  // Ability score methods
+  const [method, setMethod] = useState<Method>("array");
+  const [arraySlots, setArraySlots] = useState<Slots>(ARRAY_SLOTS);
+  const [rollSlots, setRollSlots] = useState<Slots>(EMPTY_SLOTS);
+  const [rolls, setRolls] = useState<RollSet[]>(EMPTY_ROLLS);
+  const [rolling, setRolling] = useState<number[]>([]);
+  const [pointBuy, setPointBuy] = useState<Abilities>(ALL_EIGHT);
+  const [manualEntry, setManualEntry] = useState(false);
+  const [manual, setManual] = useState<Abilities>(DEFAULT_SCORES);
+  const [picked, setPicked] = useState<number | null>(null);
+
+  // Campaign rules + homebrew
+  const [settings, setSettings] = useState<CampaignSettings>({});
+  const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
+  const [goldRoll, setGoldRoll] = useState(0);
+  const [hpRolls, setHpRolls] = useState<number[]>([]);
+
+  // Spell picker
+  const [spellTab, setSpellTab] = useState<"cantrip" | "spell">("cantrip");
+  const [search, setSearch] = useState("");
+  const [levelFilter, setLevelFilter] = useState<number | "all">("all");
+  const [schoolFilter, setSchoolFilter] = useState("");
+  const [timeFilter, setTimeFilter] = useState("");
+  const [expanded, setExpanded] = useState("");
+
+  const stepRefs = useRef<Partial<Record<StepId, HTMLButtonElement | null>>>({});
+  const campaignId = campaignParam ?? existing?.campaignId ?? null;
 
   useEffect(() => {
     if (!id || !user) return;
@@ -60,8 +193,9 @@ export default function Builder() {
         setClassName(c.className);
         setSpeciesName(c.species);
         setBackgroundName(c.background);
-        setMethod("manual");
-        setBase(c.abilities); // already includes bonuses
+        setMethod("roll");
+        setManualEntry(true);
+        setManual(c.abilities); // already includes bonuses
         setClassSkills(own.filter((s) => s !== extra));
         setHumanSkill(extra);
         setSpells(c.spells);
@@ -73,20 +207,114 @@ export default function Builder() {
     }).catch((e: Error) => { setError(e.message); setLoading(false); });
   }, [id, user]);
 
+  // Campaign settings (campaigns/{id}.settings, plus legacy top-level flags). Missing = everything allowed.
+  useEffect(() => {
+    if (!campaignId || !user) return;
+    getDoc(doc(db, "campaigns", campaignId)).then((snap) => {
+      const data = snap.data() ?? {};
+      const s: CampaignSettings = { ...(data.settings ?? {}) };
+      if (s.allowRerolls === undefined && typeof data.allowRerolls === "boolean") s.allowRerolls = data.allowRerolls;
+      if (s.allowHomebrew === undefined && typeof data.allowHomebrew === "boolean") s.allowHomebrew = data.allowHomebrew;
+      setSettings(s);
+      if (!id && s.startLevel) setLevel(clampLevel(s.startLevel));
+      const allowed = s.abilityMethods?.length ? s.abilityMethods : null;
+      if (!id && allowed && !allowed.includes("standard")) {
+        setMethod(allowed.includes("pointbuy") ? "pointbuy" : "roll");
+      }
+    }).catch(() => {});
+  }, [campaignId, user, id]);
+
+  // Imported spells/species/backgrounds only when the DM allows homebrew.
+  useEffect(() => {
+    if (!user || !settings.allowHomebrew) return;
+    let alive = true;
+    listPacks(user.uid)
+      .then((packs) => Promise.all(packs.map((p) => loadEntries(user.uid, p.id))))
+      .then((lists) => { if (alive) setHomebrew(lists.flat().filter((e) => ["spell", "race", "background"].includes(e.type))); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [user, settings.allowHomebrew]);
+
   const cls = getClass(className);
-  const species = SPECIES.find((s) => s.name === speciesName);
-  const background = BACKGROUNDS.find((b) => b.name === backgroundName);
+  const isCaster = Boolean(cls?.caster);
+  const steps: StepId[] = ["class", "species", "abilities", "background", "equipment", ...(isCaster ? ["spells" as const] : []), "finish"];
+  const stepIndex = Math.max(0, steps.indexOf(stepId));
+  const step = steps[stepIndex];
+
+  useEffect(() => {
+    stepRefs.current[step]?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [step]);
+
+  function goStep(index: number) {
+    setStepId(steps[Math.max(0, Math.min(steps.length - 1, index))]);
+    setOpenCard("");
+    setBrowse(false);
+    setPicked(null);
+    window.scrollTo({ top: 0 });
+  }
+
+  const homebrewSpecies = settings.allowHomebrew ? homebrew.filter((e) => e.type === "race") : [];
+  const homebrewBackgrounds = settings.allowHomebrew ? homebrew.filter((e) => e.type === "background") : [];
+  const srdSpecies = SPECIES.find((s) => s.name === speciesName);
+  const hbSpecies = homebrewSpecies.find((e) => e.name === speciesName);
+  const species = srdSpecies ?? (hbSpecies
+    ? { name: hbSpecies.name, speed: Number(/\d+/.exec(hbSpecies.info.Speed ?? "")?.[0] ?? 30), traits: [] as string[] }
+    : undefined);
+  const srdBackground = BACKGROUNDS.find((b) => b.name === backgroundName);
+  const hbBackground = homebrewBackgrounds.find((e) => e.name === backgroundName);
+  const background = srdBackground ?? (hbBackground
+    ? { name: hbBackground.name, abilities: [...ABILITIES], skills: [] as string[], feat: "" }
+    : undefined);
+
+  const visibleClasses = CLASSES.filter((c) => !settings.allowedClasses?.length || settings.allowedClasses.includes(c.name));
+  const visibleSpecies = SPECIES.filter((s) => !settings.allowedSpecies?.length || settings.allowedSpecies.includes(s.name));
+  const visibleBackgrounds = BACKGROUNDS.filter((b) => !settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(b.name));
+  const allowedMethods = (["array", "pointbuy", "roll"] as Method[])
+    .filter((m) => id || !settings.abilityMethods?.length || settings.abilityMethods.includes(METHOD_KEY[m]));
+  const allowRerolls = settings.allowRerolls !== false;
+
+  // --- ability scores ---
+  const pool = method === "array" ? STANDARD_ARRAY : rolls.map((r) => (r.dice.length ? total(r) : 0));
+  const slots = method === "array" ? arraySlots : rollSlots;
+  const setSlots = method === "array" ? setArraySlots : setRollSlots;
+  const usesPool = method === "array" || (method === "roll" && !manualEntry);
+  const base: Abilities = method === "pointbuy" ? pointBuy
+    : !usesPool ? manual
+    : Object.fromEntries(ABILITIES.map((a) => [a, slots[a] === null ? 0 : pool[slots[a]!]])) as Abilities;
+  const scoresComplete = ABILITIES.every((a) => base[a] > 0);
+  const pointsSpent = ABILITIES.reduce((s, a) => s + POINT_COST[pointBuy[a]], 0);
 
   const abilities = { ...base };
-  if (plus2) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
-  if (plus1) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
+  if (plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
+  if (plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
 
   const chosenSubclass = level >= SUBCLASS_LEVEL ? subclass || undefined : undefined;
-  const maxHp = maxHitPoints(className, level, abilities.con, speciesName, chosenSubclass);
+
+  // --- hit points per campaign hpMethod (default: average) ---
+  const hpMethod = settings.hpMethod ?? "average";
+  const conMod = mod(abilities.con || 10);
+  const avgHp = maxHitPoints(className, level, abilities.con || 10, speciesName, chosenSubclass);
+  const avgPerLevel = cls ? Math.max(1, cls.hitDie / 2 + 1 + conMod) : 0;
+  const keepRolledHp = Boolean(existing && existing.className === className && existing.level === level);
+  const maxHp = !cls ? 0
+    : hpMethod === "max" ? avgHp + (level - 1) * (Math.max(1, cls.hitDie + conMod) - avgPerLevel)
+    : hpMethod === "roll" ? (keepRolledHp && hpRolls.length === 0 ? existing!.maxHp
+      : avgHp + hpRolls.slice(0, level - 1).reduce((s, r) => s + Math.max(1, r + conMod) - avgPerLevel, 0))
+    : avgHp;
+  const hpRollsMissing = hpMethod === "roll" && cls && level > 1 && !keepRolledHp && hpRolls.length < level - 1;
+
+  function rollHp() {
+    if (!cls) return;
+    setHpRolls(Array.from({ length: level - 1 }, () => rollDie(cls.hitDie)));
+  }
+
+  // --- starting gold per campaign startGold.mode (default: class amount) ---
+  const goldMode = settings.startGold?.mode ?? "class";
+  const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0 : goldMode === "roll" ? goldRoll : CLASS_GOLD[className] ?? 0;
 
   const equipment = pack === "keep" && existing && existing.className === className
     ? existing.equipment
-    : pack === "gold" || !cls ? ["Startgold (statt Ausrüstungspaket)"] : cls.equipment;
+    : pack === "gold" || !cls ? [`${startGold} GP`] : cls.equipment;
   const ac = armorClass(equipment, abilities, className, level, chosenSubclass);
 
   const proficient = [...new Set([
@@ -96,7 +324,41 @@ export default function Builder() {
   const expertiseOptions = className === "Wizard" ? proficient.filter((s) => SCHOLAR_SKILLS.includes(s)) : proficient;
   const chosenExpertise = expertise.filter((s) => expertiseOptions.includes(s)).slice(0, expertiseMax);
 
+  // --- spells: only the class list up to the highest castable level (+ homebrew if allowed) ---
+  const highest = Math.max(0, ...spellSlots(className, level).map((r) => r.spellLevel));
+  const maxCantrips = cantripMax(className, level);
+  const maxPrepared = preparedMax(className, level);
+  const spellPool: SpellCard[] = !isCaster ? [] : [
+    ...ALL_SPELLS.filter((s) => s.classes.includes(className) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...(settings.allowHomebrew ? homebrew.filter((e) => e.type === "spell" && (e.level ?? 1) <= highest).map((e): SpellCard => ({
+      name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
+      ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
+      duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: true,
+    })) : []),
+  ];
+  const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? ALL_SPELLS.find((s) => s.name === n)?.level ?? 1;
+  const chosenCantrips = spells.filter((n) => levelOf(n) === 0).length;
+  const chosenLeveled = spells.length - chosenCantrips;
+  const spellsDone = !isCaster || (chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const shownSpells = spellPool.filter((s) =>
+    (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
+    && (levelFilter === "all" || s.level === levelFilter)
+    && (!schoolFilter || s.school === schoolFilter)
+    && (!timeFilter || timeKind(s.castingTime) === timeFilter)
+    && (!search.trim() || `${s.name} ${s.description}`.toLowerCase().includes(search.trim().toLowerCase())))
+    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+
+  function toggleSpell(s: SpellCard) {
+    setSpells((list) => {
+      if (list.includes(s.name)) return list.filter((n) => n !== s.name);
+      const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
+      return full ? list : [...list, s.name];
+    });
+  }
+
   function chooseClass(next: string) {
+    setBrowse(false);
+    setOpenCard("");
     if (next === className) return;
     setClassName(next);
     setClassSkills([]);
@@ -104,9 +366,18 @@ export default function Builder() {
     setSubclass("");
     setExpertise([]);
     setPack("class");
+    setHpRolls([]);
+  }
+
+  function chooseSpecies(next: string) {
+    setBrowse(false);
+    setOpenCard("");
+    setSpeciesName(next);
   }
 
   function chooseBackground(next: string) {
+    setBrowse(false);
+    setOpenCard("");
     if (next === backgroundName) return;
     const skills = BACKGROUNDS.find((b) => b.name === next)?.skills ?? [];
     setBackgroundName(next);
@@ -115,14 +386,48 @@ export default function Builder() {
     setClassSkills((list) => list.filter((s) => !skills.includes(s)));
   }
 
-  /** Standard array: assigning a value swaps it with the ability that held it. */
-  function assign(ability: Ability, value: number) {
-    setBase((scores) => {
-      const other = ABILITIES.find((a) => scores[a] === value);
-      const next = { ...scores, [ability]: value };
-      if (other) next[other] = scores[ability];
+  function switchMethod(next: Method) {
+    setMethod(next);
+    setPicked(null);
+    if (next === "array") setArraySlots(ARRAY_SLOTS);
+    if (next === "pointbuy") setPointBuy(ALL_EIGHT);
+  }
+
+  /** Put pool value `index` on `ability`; the ability that held it gets this ability's old value (swap). */
+  function place(index: number, ability: Ability) {
+    if (method === "roll" && !rolls[index]?.dice.length) return;
+    setSlots((s) => {
+      const holder = ABILITIES.find((x) => s[x] === index);
+      const next = { ...s, [ability]: index };
+      if (holder && holder !== ability) next[holder] = s[ability];
       return next;
     });
+    setPicked(null);
+  }
+
+  function tapAbility(a: Ability) {
+    if (picked !== null) place(picked, a);
+    else if (slots[a] !== null) setPicked(slots[a]);
+  }
+
+  /** 4d6 drop lowest with a short tumbling animation. */
+  function rollSets(indices: number[]) {
+    const todo = indices.filter((i) => !rolling.includes(i) && (allowRerolls || !rolls[i].dice.length));
+    if (!todo.length) return;
+    setRolling((r) => [...r, ...todo]);
+    const tumble = () => setRolls((list) => list.map((r, i) => (todo.includes(i)
+      ? { dice: Array.from({ length: 4 }, () => rollDie(6)), drop: -1 } : r)));
+    tumble();
+    const timer = window.setInterval(tumble, 70);
+    window.setTimeout(() => {
+      window.clearInterval(timer);
+      setRolls((list) => list.map((r, i) => {
+        if (!todo.includes(i)) return r;
+        const dice = Array.from({ length: 4 }, () => rollDie(6));
+        return { dice, drop: dice.indexOf(Math.min(...dice)) };
+      }));
+      setRolling((r) => r.filter((i) => !todo.includes(i)));
+    }, 650);
   }
 
   const toggle = (list: string[], value: string) =>
@@ -135,7 +440,7 @@ export default function Builder() {
     const features = [
       ...cls.features,
       ...species.traits.map((t) => `${t} (${species.name})`),
-      `${background.feat} (Feat)`,
+      ...(background.feat ? [`${background.feat} (Feat)`] : []),
     ];
     const character: Character = {
       ownerId: user.uid,
@@ -153,230 +458,542 @@ export default function Builder() {
       speed: species.speed,
       skillProficiencies: proficient,
       savingThrows: cls.saves,
-      spells,
+      spells: isCaster ? spells : [],
       equipment,
       features,
       notes: existing?.notes ?? "",
-      campaignId: existing?.campaignId,
+      campaignId: campaignId ?? undefined,
       expertise: chosenExpertise,
       slotsUsed: existing && existing.className === className ? existing.slotsUsed : undefined,
     };
     try {
-      navigate(`/sheet/${await saveCharacter(user.uid, character, id)}`);
+      const savedId = await saveCharacter(user.uid, character, id);
+      if (campaignParam && !existing) {
+        // Show the new character in the campaign's party (needs membership; ignore if refused).
+        await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
+      }
+      navigate(`/sheet/${savedId}`);
     } catch (e) {
       setError(`Speichern fehlgeschlagen: ${(e as Error).message}`);
       setSaving(false);
     }
   }
 
-  if (user === undefined || (user && loading)) return <div className="chr-page muted">Lädt…</div>;
-  if (user === null) {
+  if (user === undefined || (user && loading)) return <div className="bld-page muted">Lädt…</div>;
+  if (user === null && !preview) {
     return (
-      <div className="chr-page">
-        <div className="card chr-center">
-          <p>Melde dich an, um einen Charakter zu erstellen.</p>
+      <div className="bld-page">
+        <div className="card bld-signin">
+          <span className="bld-signin-icon">🧙</span>
+          <h1>Charakter erstellen</h1>
+          <p className="muted">Melde dich an, um deinen Helden Schritt für Schritt zu bauen und zu speichern.</p>
           <button className="primary" onClick={login}>Mit Google anmelden</button>
+          <button className="ghost" onClick={() => navigate("/sheet/demo")}>Demo-Charakter ansehen</button>
         </div>
       </div>
     );
   }
 
   const missing = [
-    !cls && "Klasse", !species && "Spezies", !background && "Hintergrund", !name.trim() && "Name",
-  ].filter(Boolean);
-  // Offer cantrips and every spell level the character has slots for (lists cover levels 0-3).
-  const highest = Math.max(0, ...spellSlots(className, level).map((r) => r.spellLevel));
-  const spellList = SPELLS[className]?.slice(0, highest + 1);
+    !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", !background && "Hintergrund",
+    hpRollsMissing && "Hit Points würfeln", pack === "gold" && goldMode === "roll" && !goldRoll && "Startgold würfeln",
+    !name.trim() && "Name",
+  ].filter(Boolean) as string[];
+  const done: Record<StepId, boolean> = {
+    class: Boolean(cls), species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
+    equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
+  };
+  const last = stepIndex === steps.length - 1;
+
+  const classOptions = cls && (
+    <div className="card bld-options">
+      <h3>Skills <span className="bld-count">{classSkills.length}/{cls.skillCount}</span></h3>
+      <div className="bld-chips">
+        {cls.skills.map((s) => {
+          const fromBackground = background?.skills.includes(s) ?? false;
+          const on = fromBackground || classSkills.includes(s);
+          return (
+            <button key={s} className={`bld-chip ${on ? "on" : ""}`}
+              disabled={fromBackground || (!on && classSkills.length >= cls.skillCount)}
+              onClick={() => setClassSkills((l) => toggle(l, s))}>{s}</button>
+          );
+        })}
+      </div>
+      {level >= SUBCLASS_LEVEL ? (<>
+        <h3>Subclass</h3>
+        <div className="bld-chips">
+          <button className={`bld-chip ${subclass === subclassOf(cls.name) ? "on" : ""}`}
+            onClick={() => setSubclass((s) => (s ? "" : subclassOf(cls.name)!))}>{subclassOf(cls.name)}</button>
+        </div>
+      </>) : <p className="muted">Subclass ab Level {SUBCLASS_LEVEL}: {subclassOf(cls.name)}</p>}
+      {expertiseMax > 0 && (<>
+        <h3>Expertise <span className="bld-count">{chosenExpertise.length}/{expertiseMax}</span></h3>
+        {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
+        <div className="bld-chips">
+          {expertiseOptions.map((s) => {
+            const on = chosenExpertise.includes(s);
+            return (
+              <button key={s} className={`bld-chip ${on ? "on" : ""}`} disabled={!on && chosenExpertise.length >= expertiseMax}
+                onClick={() => setExpertise(toggle(chosenExpertise, s))}>{s}</button>
+            );
+          })}
+        </div>
+      </>)}
+      {isCaster && <p className="muted">Zauber wählst du im Schritt „Zauber“.</p>}
+    </div>
+  );
+
+  /** Summary of the current pick with a "Ändern" button, shown instead of the full list. */
+  const pickedCard = (color: string, icon: string, title: string, meta: string) => (
+    <div className="bld-picked" style={{ ["--cls" as string]: color }}>
+      <span className="bld-icon">{icon}</span>
+      <span className="bld-choice-title"><small>Gewählt</small><strong>{title}</strong><small>{meta}</small></span>
+      <button onClick={() => setBrowse(true)}>Ändern</button>
+    </div>
+  );
 
   return (
-    <div className="chr-page">
-      <div className="chr-head">
-        <h1>{id ? "Charakter bearbeiten" : "Charakter erstellen"}</h1>
-        <label>Level{" "}
-          <select value={level} onChange={(e) => setLevel(Number(e.target.value))}>
+    <div className="bld-page">
+      <header className="bld-head">
+        <div>
+          <h1>{id ? "Charakter bearbeiten" : "Charakter erstellen"}</h1>
+          {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · Level {level}</div>}
+        </div>
+        <label className="bld-level">Level
+          <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setHpRolls([]); }}>
             {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
-      </div>
-      <div className="chr-steps">
-        {STEPS.map((label, i) => (
-          <button key={label} className={i === step ? "primary" : ""} onClick={() => setStep(i)}>{i + 1}. {label}</button>
+      </header>
+
+      <nav className="bld-steps" aria-label="Schritte">
+        {steps.map((sid, i) => (
+          <button key={sid} ref={(el) => { stepRefs.current[sid] = el; }}
+            className={`bld-step ${sid === step ? "current" : ""} ${done[sid] ? "done" : ""}`}
+            aria-current={sid === step ? "step" : undefined} onClick={() => goStep(i)}>
+            <span className="bld-step-num">{done[sid] && sid !== step ? "✓" : i + 1}</span>
+            <span className="bld-step-label">{STEP_LABELS[sid]}</span>
+          </button>
         ))}
-      </div>
+      </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === 0 && (<>
-        <div className="grid">
-          {CLASSES.map((c) => (
-            <button key={c.name} className={`card chr-choice ${c.name === className ? "selected" : ""}`} onClick={() => chooseClass(c.name)}>
-              <h3>{c.name}</h3>
-              <div>Hit Die d{c.hitDie} · {c.primary}</div>
-              <div className="muted">{c.features.join(", ")}</div>
-              {c.caster && <div className="chr-gold">Spellcaster</div>}
-            </button>
-          ))}
-        </div>
-        {cls && (
-          <div className="card">
-            <h3>Skills wählen ({classSkills.length}/{cls.skillCount})</h3>
-            <div className="chr-chips">
-              {cls.skills.map((s) => {
-                const fromBackground = background?.skills.includes(s) ?? false;
-                const on = fromBackground || classSkills.includes(s);
-                return (
-                  <button key={s} className={on ? "selected" : ""}
-                    disabled={fromBackground || (!on && classSkills.length >= cls.skillCount)}
-                    onClick={() => setClassSkills((l) => toggle(l, s))}>{s}</button>
-                );
-              })}
-            </div>
-            {level >= SUBCLASS_LEVEL ? (<>
-              <h3>Subclass</h3>
-              <div className="chr-chips">
-                <button className={subclass === subclassOf(cls.name) ? "selected" : ""}
-                  onClick={() => setSubclass((s) => (s ? "" : subclassOf(cls.name)!))}>{subclassOf(cls.name)}</button>
-              </div>
-            </>) : <p className="muted">Subclass ab Level {SUBCLASS_LEVEL}: {subclassOf(cls.name)}</p>}
-            {expertiseMax > 0 && (<>
-              <h3>Expertise ({chosenExpertise.length}/{expertiseMax})</h3>
-              {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
-              <div className="chr-chips">
-                {expertiseOptions.map((s) => {
-                  const on = chosenExpertise.includes(s);
-                  return (
-                    <button key={s} className={on ? "selected" : ""} disabled={!on && chosenExpertise.length >= expertiseMax}
-                      onClick={() => setExpertise(toggle(chosenExpertise, s))}>{s}</button>
-                  );
-                })}
-              </div>
-            </>)}
-            {spellList && (<>
-              <h3>Spells</h3>
-              {spellList.map((names, spellLevel) => names.length > 0 && (
-                <div key={spellLevel}>
-                  <p className="muted">{spellLevel === 0 ? "Cantrips" : `Level ${spellLevel}`}</p>
-                  <div className="chr-chips">
-                    {names.map((s) => (
-                      <button key={s} className={spells.includes(s) ? "selected" : ""} onClick={() => setSpells((l) => toggle(l, s))}>{s}</button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </>)}
+      {step === "class" && (<>
+        <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
+        {cls && !browse ? (<>
+          {pickedCard(classMeta(cls.name).color, classMeta(cls.name).icon, cls.name, `Hit Die d${cls.hitDie} · ${cls.primary}`)}
+          {classOptions}
+        </>) : (
+          <div className="bld-grid">
+            {visibleClasses.map((c) => {
+              const meta = classMeta(c.name);
+              return (
+                <ChoiceCard key={c.name} color={meta.color} icon={meta.icon} title={c.name}
+                  meta={`d${c.hitDie} · ${c.primary}`} blurb={meta.blurb}
+                  selected={c.name === className} open={openCard === c.name}
+                  onToggle={() => setOpenCard(openCard === c.name ? "" : c.name)}
+                  onChoose={() => chooseClass(c.name)} chooseLabel="Klasse wählen">
+                  <Facts rows={[
+                    ["Hit Die", `d${c.hitDie}`],
+                    ["Primär", c.primary],
+                    ["Saving Throws", c.saves.map((a) => ABILITY_NAMES[a]).join(", ")],
+                    ["Skills", `${c.skillCount} aus ${c.skills.length}`],
+                    ["Features", c.features.join(", ")],
+                    ...(c.caster ? [["Spellcasting", ABILITY_NAMES[c.caster]] as [string, string]] : []),
+                  ]} />
+                </ChoiceCard>
+              );
+            })}
           </div>
         )}
       </>)}
 
-      {step === 1 && (<>
-        <div className="grid">
-          {SPECIES.map((s) => (
-            <button key={s.name} className={`card chr-choice ${s.name === speciesName ? "selected" : ""}`} onClick={() => setSpeciesName(s.name)}>
-              <h3>{s.name}</h3>
-              <div>Speed {s.speed} ft</div>
-              <div className="muted">{s.traits.join(", ")}</div>
-            </button>
-          ))}
-        </div>
+      {step === "species" && (<>
+        <div className="bld-intro"><h2>Spezies wählen</h2><p className="muted">Deine Herkunft gibt dir Speed und besondere Traits.</p></div>
+        {species && !browse ? pickedCard("var(--gold)", SPECIES_META[species.name]?.icon ?? "🧬", species.name,
+          `Speed ${species.speed} ft${species.traits.length ? ` · ${species.traits.join(", ")}` : ""}`) : (
+          <div className="bld-grid">
+            {visibleSpecies.map((s) => (
+              <ChoiceCard key={s.name} color="var(--gold)" icon={SPECIES_META[s.name]?.icon ?? "🧑"} title={s.name}
+                meta={`Speed ${s.speed} ft`} blurb={SPECIES_META[s.name]?.blurb ?? ""}
+                selected={s.name === speciesName} open={openCard === s.name}
+                onToggle={() => setOpenCard(openCard === s.name ? "" : s.name)}
+                onChoose={() => chooseSpecies(s.name)} chooseLabel="Spezies wählen">
+                <Facts rows={[["Speed", `${s.speed} ft`], ["Traits", s.traits.join(", ")]]} />
+              </ChoiceCard>
+            ))}
+            {homebrewSpecies.map((e) => (
+              <ChoiceCard key={`hb-${e.name}`} color="var(--surface-2)" icon="🧬" title={e.name}
+                meta={`Homebrew · ${e.source}`} blurb={shortLine(e.entriesText)}
+                selected={e.name === speciesName} open={openCard === `hb-${e.name}`}
+                onToggle={() => setOpenCard(openCard === `hb-${e.name}` ? "" : `hb-${e.name}`)}
+                onChoose={() => chooseSpecies(e.name)} chooseLabel="Spezies wählen">
+                <Facts rows={Object.entries(e.info).slice(0, 5)} />
+              </ChoiceCard>
+            ))}
+          </div>
+        )}
         {speciesName === "Human" && (
-          <label className="card">Skillful – zusätzlicher Skill:{" "}
+          <div className="card bld-options">
+            <h3>Skillful – zusätzlicher Skill</h3>
             <select value={humanSkill} onChange={(e) => setHumanSkill(e.target.value)}>
               <option value="">– wählen –</option>
               {Object.keys(SKILLS)
                 .filter((s) => !classSkills.includes(s) && !background?.skills.includes(s))
                 .map((s) => <option key={s}>{s}</option>)}
             </select>
-          </label>
+          </div>
         )}
       </>)}
 
-      {step === 2 && (
-        <div className="card">
-          <div className="chr-chips">
-            <button className={method === "array" ? "selected" : ""} onClick={() => { setMethod("array"); setBase(DEFAULT_SCORES); }}>Standard Array</button>
-            <button className={method === "manual" ? "selected" : ""} onClick={() => setMethod("manual")}>Manuell</button>
-          </div>
-          <p className="muted">
-            {method === "array" ? "Verteile 15, 14, 13, 12, 10, 8. Ein bereits vergebener Wert wird getauscht." : "Trage die Werte frei ein (3–20), z. B. gewürfelt."}
-          </p>
-          <div className="chr-abilities">
-            {ABILITIES.map((a) => (
-              <label key={a} className="chr-box">
-                <span>{ABILITY_NAMES[a]}</span>
-                {method === "array" ? (
-                  <select value={base[a]} onChange={(e) => assign(a, Number(e.target.value))}>
-                    {STANDARD_ARRAY.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                ) : (
-                  <input type="number" min={3} max={20} value={base[a] || ""}
-                    onChange={(e) => setBase({ ...base, [a]: Math.min(20, Math.max(0, Number(e.target.value))) })} />
-                )}
-                <strong>{fmtMod(mod(abilities[a]))}</strong>
-              </label>
+      {step === "abilities" && (<>
+        <div className="bld-intro"><h2>Attribute</h2><p className="muted">Wähle eine Methode und verteile die Werte auf die sechs Attribute.</p></div>
+        {allowedMethods.length > 1 && (
+          <div className="bld-methods" role="tablist" style={{ gridTemplateColumns: `repeat(${allowedMethods.length}, 1fr)` }}>
+            {allowedMethods.map((m) => (
+              <button key={m} role="tab" aria-selected={method === m} className={method === m ? "active" : ""} onClick={() => switchMethod(m)}>
+                {m === "array" ? "Standard Array" : m === "pointbuy" ? "Point Buy" : "Würfeln"}
+              </button>
             ))}
           </div>
-        </div>
-      )}
+        )}
 
-      {step === 3 && (<>
-        <div className="grid">
-          {BACKGROUNDS.map((b) => (
-            <button key={b.name} className={`card chr-choice ${b.name === backgroundName ? "selected" : ""}`} onClick={() => chooseBackground(b.name)}>
-              <h3>{b.name}</h3>
-              <div>{b.skills.join(", ")}</div>
-              <div className="muted">Feat: {b.feat}</div>
-              <div className="muted">{b.abilities.map((a) => ABILITY_NAMES[a]).join(", ")}</div>
-            </button>
-          ))}
+        {method === "array" && <p className="bld-hint">Tippe einen Wert und dann ein Attribut – oder ziehe ihn am PC per Drag &amp; Drop. Belegte Werte werden getauscht.</p>}
+        {method === "pointbuy" && (
+          <div className={`bld-points ${pointsSpent > POINT_BUDGET ? "over" : ""}`}>
+            <span>Punkte übrig</span><strong>{POINT_BUDGET - pointsSpent}</strong><small>von {POINT_BUDGET} · Werte 8–15</small>
+          </div>
+        )}
+        {method === "roll" && (
+          <div className="card bld-roll">
+            <div className="bld-roll-head">
+              <div>
+                <h3>4d6, niedrigster Würfel fällt weg</h3>
+                <p className="muted">{allowRerolls ? "Neu würfeln ist erlaubt." : "In dieser Kampagne wird jeder Wert nur einmal gewürfelt."}</p>
+              </div>
+              {!manualEntry && (
+                <button className="primary" disabled={rolling.length > 0 || (!allowRerolls && rolls.every((r) => r.dice.length))}
+                  onClick={() => { rollSets([0, 1, 2, 3, 4, 5]); if (allowRerolls) setRollSlots(EMPTY_SLOTS); }}>
+                  🎲 {rolls.some((r) => r.dice.length) && allowRerolls ? "Alle neu würfeln" : "Alle würfeln"}
+                </button>
+              )}
+            </div>
+            {!manualEntry && (<>
+              <p className="bld-hint">Tippe eine Summe und dann ein Attribut – am PC auch per Drag &amp; Drop.</p>
+              <div className="bld-roll-sets">
+                {rolls.map((r, i) => {
+                  const assignedTo = ABILITIES.find((a) => rollSlots[a] === i);
+                  const isRolling = rolling.includes(i);
+                  return (
+                    <div key={i} className={`bld-set ${isRolling ? "rolling" : ""} ${picked === i ? "picked" : ""} ${assignedTo ? "assigned" : ""}`}>
+                      <div className="bld-dice">
+                        {r.dice.length ? r.dice.map((d, j) => (
+                          <span key={j} className={`bld-die ${j === r.drop ? "dropped" : ""}`}>{d}</span>
+                        )) : Array.from({ length: 4 }, (_, j) => <span key={j} className="bld-die empty">?</span>)}
+                      </div>
+                      <button className="bld-set-total" disabled={!r.dice.length || isRolling}
+                        draggable={r.dice.length > 0 && !isRolling}
+                        onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
+                        onClick={() => setPicked(picked === i ? null : i)}>
+                        {r.dice.length && !isRolling ? total(r) : "–"}
+                        {assignedTo && <small>{assignedTo.toUpperCase()}</small>}
+                      </button>
+                      {(!r.dice.length || allowRerolls) ? (
+                        <button className="ghost bld-set-roll" disabled={isRolling} onClick={() => rollSets([i])}
+                          aria-label={r.dice.length ? "Neu würfeln" : "Würfeln"}>
+                          {r.dice.length ? "↻" : "🎲"}
+                        </button>
+                      ) : <span />}
+                    </div>
+                  );
+                })}
+              </div>
+            </>)}
+            {(id || !campaignId) && (
+              <label className="bld-manual-toggle">
+                <input type="checkbox" checked={manualEntry} onChange={(e) => { setManualEntry(e.target.checked); setPicked(null); }} />
+                Am Tisch gewürfelt – Werte selbst eintragen
+              </label>
+            )}
+          </div>
+        )}
+
+        {method === "array" && (
+          <div className="bld-pool">
+            {STANDARD_ARRAY.map((v, i) => {
+              const holder = ABILITIES.find((a) => arraySlots[a] === i);
+              return (
+                <button key={i} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
+                  className={`bld-pool-chip ${picked === i ? "picked" : ""} ${holder ? "assigned" : ""}`}
+                  onClick={() => setPicked(picked === i ? null : i)}>
+                  {v}{holder && <small>{holder.toUpperCase()}</small>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="bld-abilities">
+          {ABILITIES.map((a) => {
+            const value = base[a];
+            const bonus = abilities[a] - base[a];
+            const target = usesPool && picked !== null;
+            const inner = (<>
+              <span className="bld-ab-code">{a.toUpperCase()}</span>
+              <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
+              <span className="bld-ab-score">{value || "–"}</span>
+              <span className="bld-ab-mod">{value ? fmtMod(mod(abilities[a])) : " "}</span>
+              {bonus > 0 && <span className="bld-ab-bonus">+{bonus} Hintergrund</span>}
+            </>);
+            if (method === "pointbuy") {
+              const v = pointBuy[a];
+              const nextCost = v < 15 ? POINT_COST[v + 1] - POINT_COST[v] : Infinity;
+              return (
+                <div key={a} className="bld-ab panel-light">
+                  {inner}
+                  <div className="bld-ab-steppers">
+                    <button aria-label={`${ABILITY_NAMES[a]} senken`} disabled={v <= 8} onClick={() => setPointBuy({ ...pointBuy, [a]: v - 1 })}>−</button>
+                    <button aria-label={`${ABILITY_NAMES[a]} erhöhen`} disabled={v >= 15 || pointsSpent + nextCost > POINT_BUDGET}
+                      onClick={() => setPointBuy({ ...pointBuy, [a]: v + 1 })}>+</button>
+                  </div>
+                  <small className="bld-ab-cost">Kosten {POINT_COST[v]}</small>
+                </div>
+              );
+            }
+            if (!usesPool) {
+              return (
+                <label key={a} className="bld-ab panel-light">
+                  <span className="bld-ab-code">{a.toUpperCase()}</span>
+                  <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
+                  <input type="number" inputMode="numeric" min={3} max={20} value={manual[a] || ""}
+                    onChange={(e) => setManual({ ...manual, [a]: Math.min(20, Math.max(0, Number(e.target.value))) })} />
+                  <span className="bld-ab-mod">{manual[a] ? fmtMod(mod(abilities[a])) : " "}</span>
+                </label>
+              );
+            }
+            return (
+              <button key={a} className={`bld-ab panel-light ${target ? "target" : ""} ${slots[a] !== null && picked === slots[a] ? "picked" : ""}`}
+                draggable={slots[a] !== null}
+                onDragStart={(e) => slots[a] !== null && e.dataTransfer.setData("text/plain", String(slots[a]))}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); const i = Number(e.dataTransfer.getData("text/plain")); if (!Number.isNaN(i)) place(i, a); }}
+                onClick={() => tapAbility(a)}>
+                {inner}
+              </button>
+            );
+          })}
         </div>
-        {background && (
-          <div className="card">
+      </>)}
+
+      {step === "background" && (<>
+        <div className="bld-intro"><h2>Hintergrund wählen</h2><p className="muted">Bringt Skills, einen Feat und Attributsboni.</p></div>
+        {background && !browse ? pickedCard("var(--gold)", BACKGROUND_META[background.name]?.icon ?? "📜", background.name,
+          [background.skills.join(", "), background.feat && `Feat: ${background.feat}`].filter(Boolean).join(" · ") || "Homebrew") : (
+          <div className="bld-grid">
+            {visibleBackgrounds.map((b) => (
+              <ChoiceCard key={b.name} color="var(--gold)" icon={BACKGROUND_META[b.name]?.icon ?? "📜"} title={b.name}
+                meta={b.skills.join(", ")} blurb={BACKGROUND_META[b.name]?.blurb ?? ""}
+                selected={b.name === backgroundName} open={openCard === b.name}
+                onToggle={() => setOpenCard(openCard === b.name ? "" : b.name)}
+                onChoose={() => chooseBackground(b.name)} chooseLabel="Hintergrund wählen">
+                <Facts rows={[
+                  ["Skills", b.skills.join(", ")],
+                  ["Feat", b.feat],
+                  ["Attribute", b.abilities.map((a) => ABILITY_NAMES[a]).join(", ")],
+                ]} />
+              </ChoiceCard>
+            ))}
+            {homebrewBackgrounds.map((e) => (
+              <ChoiceCard key={`hb-${e.name}`} color="var(--surface-2)" icon="📜" title={e.name}
+                meta={`Homebrew · ${e.source}`} blurb={shortLine(e.entriesText)}
+                selected={e.name === backgroundName} open={openCard === `hb-${e.name}`}
+                onToggle={() => setOpenCard(openCard === `hb-${e.name}` ? "" : `hb-${e.name}`)}
+                onChoose={() => chooseBackground(e.name)} chooseLabel="Hintergrund wählen">
+                <Facts rows={Object.entries(e.info).slice(0, 5)} />
+              </ChoiceCard>
+            ))}
+          </div>
+        )}
+        {background && !browse && (
+          <div className="card bld-options">
             <h3>Attributsboni</h3>
             {id && <p className="muted">Die gespeicherten Werte enthalten die Boni bereits. Nur wählen, wenn zusätzlich erhöht werden soll.</p>}
             {([["+2", plus2, setPlus2, plus1], ["+1", plus1, setPlus1, plus2]] as const).map(([label, value, set, other]) => (
-              <label key={label} className="chr-inline">{label}{" "}
-                <select value={value} onChange={(e) => set(e.target.value as Ability | "")}>
-                  <option value="">– wählen –</option>
-                  {background.abilities.filter((a) => a !== other).map((a) => <option key={a} value={a}>{ABILITY_NAMES[a]}</option>)}
-                </select>
-              </label>
+              <div key={label} className="bld-bonus-row">
+                <span className="bld-bonus-label">{label}</span>
+                <div className="bld-chips">
+                  {background.abilities.map((a) => (
+                    <button key={a} className={`bld-chip ${value === a ? "on" : ""}`} disabled={a === other}
+                      onClick={() => set(value === a ? "" : a)}>{ABILITY_NAMES[a]}</button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         )}
       </>)}
 
-      {step === 4 && (cls ? (
-        <div className="grid">
-          {existing && existing.className === className && (
-            <button className={`card chr-choice ${pack === "keep" ? "selected" : ""}`} onClick={() => setPack("keep")}>
-              <h3>Aktuelle behalten</h3>
-              <div className="muted">{existing.equipment.join(", ")}</div>
+      {step === "equipment" && (<>
+        <div className="bld-intro"><h2>Ausrüstung</h2><p className="muted">Startpaket der Klasse oder Gold zum Einkaufen.</p></div>
+        {cls ? (
+          <div className="bld-grid">
+            {existing && existing.className === className && (
+              <button className={`bld-pack ${pack === "keep" ? "selected" : ""}`} onClick={() => setPack("keep")}>
+                <span className="bld-icon">🎒</span>
+                <strong>Aktuelle behalten</strong>
+                <span className="muted">{existing.equipment.join(", ")}</span>
+              </button>
+            )}
+            <button className={`bld-pack ${pack === "class" ? "selected" : ""}`} onClick={() => setPack("class")}>
+              <span className="bld-icon" style={{ ["--cls" as string]: classMeta(cls.name).color }}>{classMeta(cls.name).icon}</span>
+              <strong>{cls.name}-Paket</strong>
+              <span className="muted">{cls.equipment.join(", ")}</span>
+            </button>
+            <div className={`bld-pack ${pack === "gold" ? "selected" : ""}`} role="button" tabIndex={0}
+              onClick={() => setPack("gold")} onKeyDown={(e) => e.key === "Enter" && setPack("gold")}>
+              <span className="bld-icon">🪙</span>
+              <strong>Startgold{goldMode !== "roll" || goldRoll ? `: ${startGold} GP` : ""}</strong>
+              <span className="muted">
+                {goldMode === "fixed" ? "Von der Spielleitung festgelegt." : goldMode === "roll" ? "Würfle 5d4 × 10 GP." : "Ohne Paket starten und selbst einkaufen."}
+              </span>
+              {goldMode === "roll" && (
+                <button className="bld-mt" disabled={Boolean(goldRoll) && !allowRerolls}
+                  onClick={(e) => { e.stopPropagation(); setPack("gold"); setGoldRoll(10 * Array.from({ length: 5 }, () => rollDie(4)).reduce((s, d) => s + d, 0)); }}>
+                  🎲 {goldRoll ? "Neu würfeln" : "Gold würfeln"}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="card empty">Wähle zuerst eine Klasse.<br /><button className="primary bld-mt" onClick={() => goStep(0)}>Zur Klasse</button></div>
+        )}
+      </>)}
+
+      {step === "spells" && cls && (<>
+        <div className="bld-intro">
+          <h2>Zauber wählen</h2>
+          <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
+        </div>
+        <div className="bld-spell-tabs">
+          {maxCantrips > 0 && (
+            <button className={`bld-spell-tab ${spellTab === "cantrip" ? "active" : ""} ${chosenCantrips >= maxCantrips ? "full" : ""}`}
+              onClick={() => { setSpellTab("cantrip"); setLevelFilter("all"); }}>
+              <span>Cantrips</span><strong>{chosenCantrips} / {maxCantrips} gewählt</strong>
             </button>
           )}
-          <button className={`card chr-choice ${pack === "class" ? "selected" : ""}`} onClick={() => setPack("class")}>
-            <h3>{cls.name}-Paket</h3>
-            <div className="muted">{cls.equipment.join(", ")}</div>
-          </button>
-          <button className={`card chr-choice ${pack === "gold" ? "selected" : ""}`} onClick={() => setPack("gold")}>
-            <h3>Startgold</h3>
-            <div className="muted">Ohne Rüstung starten und selbst einkaufen.</div>
+          <button className={`bld-spell-tab ${spellTab === "spell" || maxCantrips === 0 ? "active" : ""} ${chosenLeveled >= maxPrepared ? "full" : ""}`}
+            style={maxCantrips === 0 ? { gridColumn: "1 / -1" } : undefined}
+            onClick={() => { setSpellTab("spell"); setLevelFilter("all"); }}>
+            <span>Vorbereitete Zauber</span><strong>{chosenLeveled} / {maxPrepared} gewählt</strong>
           </button>
         </div>
-      ) : <p className="muted">Wähle zuerst eine Klasse.</p>)}
+        <div className="bld-filters">
+          <input type="search" placeholder="Zauber suchen…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <select value={schoolFilter} onChange={(e) => setSchoolFilter(e.target.value)} aria-label="School">
+            <option value="">Alle Schools</option>
+            {SCHOOLS.map((s) => <option key={s}>{s}</option>)}
+          </select>
+          <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)} aria-label="Casting Time">
+            <option value="">Jede Casting Time</option>
+            {TIMES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </div>
+        {(spellTab === "spell" || maxCantrips === 0) && highest > 1 && (
+          <div className="bld-level-chips">
+            {(["all", ...Array.from({ length: highest }, (_, i) => i + 1)] as const).map((l) => (
+              <button key={l} className={`bld-chip ${levelFilter === l ? "on" : ""}`} onClick={() => setLevelFilter(l)}>
+                {l === "all" ? "Alle Level" : `Level ${l}`}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="bld-spells">
+          {shownSpells.filter((s) => (maxCantrips === 0 ? s.level > 0 : true)).map((s) => {
+            const on = spells.includes(s.name);
+            const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
+            return (
+              <div key={s.name} className={`bld-spell ${on ? "on" : ""}`}>
+                <button className="bld-spell-main" disabled={!on && full} onClick={() => toggleSpell(s)} aria-pressed={on}>
+                  <span className="bld-spell-lvl">{s.level === 0 ? "C" : s.level}<small>{s.level === 0 ? "Cantrip" : "Level"}</small></span>
+                  <span className="bld-spell-text">
+                    <strong>{s.name}</strong>
+                    <span className="bld-spell-meta">{s.school} · {s.castingTime}{s.range && ` · ${s.range}`}</span>
+                    <span className="bld-spell-desc">{shortLine(s.description)}</span>
+                    {(s.concentration || s.ritual || s.homebrew) && (
+                      <span className="bld-spell-tags">
+                        {s.concentration && <span className="bld-tag">Concentration</span>}
+                        {s.ritual && <span className="bld-tag">Ritual</span>}
+                        {s.homebrew && <span className="bld-tag">Homebrew</span>}
+                      </span>
+                    )}
+                  </span>
+                  <span className="bld-spell-box">✓</span>
+                </button>
+                <button className="bld-spell-more" onClick={() => setExpanded(expanded === s.name ? "" : s.name)}>
+                  {expanded === s.name ? "Weniger" : "Details"}
+                </button>
+                {expanded === s.name && (
+                  <div className="bld-spell-full">
+                    {[s.duration && `Duration: ${s.duration}`, s.components && `Components: ${s.components}`].filter(Boolean).join(" · ")}
+                    {"\n\n"}{s.description}{s.higherLevels ? `\n\nUsing a Higher-Level Spell Slot. ${s.higherLevels}` : ""}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {shownSpells.length === 0 && <div className="card empty">Keine Zauber passen zu den Filtern.</div>}
+        </div>
+      </>)}
 
-      {step === 5 && (
-        <div className="card">
-          <label className="chr-inline">Name <input value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} /></label>
-          <p>{[speciesName, className, backgroundName].filter(Boolean).join(" · ") || "Noch nichts gewählt"} · Level {level}</p>
-          <p>Hit Points {maxHp} · Armor Class {ac} · Proficiency Bonus {fmtMod(profBonus(level))}</p>
-          <p className="muted">{ABILITIES.map((a) => `${a.toUpperCase()} ${abilities[a]}`).join("  ")}</p>
-          {missing.length > 0 && <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>}
-          <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Charakter speichern"}</button>
+      {step === "finish" && (
+        <div className="bld-final">
+          <div className="card bld-summary" style={{ ["--cls" as string]: classMeta(className).color }}>
+            <div className="bld-summary-top">
+              <span className="bld-portrait">{classMeta(className).icon}</span>
+              <div className="bld-summary-name">
+                <label htmlFor="bld-name">Name</label>
+                <input id="bld-name" value={name} maxLength={60} placeholder="Wie heißt dein Held?" onChange={(e) => setName(e.target.value)} />
+                <div className="bld-summary-line">
+                  Level {level}{speciesName && ` · ${speciesName}`}{className && ` · ${className}`}{chosenSubclass && ` (${chosenSubclass})`}
+                </div>
+                {backgroundName && <div className="muted">Hintergrund: {backgroundName}</div>}
+              </div>
+            </div>
+            <div className="bld-stats">
+              <div><span>Hit Points</span><strong>{cls && !hpRollsMissing ? maxHp : "–"}</strong></div>
+              <div><span>Armor Class</span><strong>{ac}</strong></div>
+              <div><span>Proficiency</span><strong>{fmtMod(profBonus(level))}</strong></div>
+              <div><span>Speed</span><strong>{species?.speed ?? "–"}</strong></div>
+            </div>
+            {hpMethod === "roll" && cls && level > 1 && !keepRolledHp && (
+              <div className="bld-hp-roll">
+                <span className="muted">Hit Points werden gewürfelt (d{cls.hitDie} pro Level ab Level 2).</span>
+                {hpRolls.length > 0 && <span className="bld-dice">{hpRolls.map((r, i) => <span key={i} className="bld-die">{r}</span>)}</span>}
+                <button disabled={hpRolls.length > 0 && !allowRerolls} onClick={rollHp}>🎲 {hpRolls.length ? "Neu würfeln" : "Hit Points würfeln"}</button>
+              </div>
+            )}
+            {hpMethod === "max" && <p className="muted">Kampagnenregel: maximale Hit Points pro Level.</p>}
+            <div className="bld-mini-abilities">
+              {ABILITIES.map((a) => (
+                <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
+              ))}
+            </div>
+            {isCaster && <p className="muted">Zauber: {spells.length ? spells.join(", ") : "noch keine gewählt"}</p>}
+            {missing.length > 0
+              ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
+              : <p className="bld-ready">Alles bereit – speichere deinen Charakter.</p>}
+          </div>
         </div>
       )}
 
-      <div className="chr-head">
-        <button disabled={step === 0} onClick={() => setStep(step - 1)}>← Zurück</button>
-        <button className="primary" disabled={step === STEPS.length - 1} onClick={() => setStep(step + 1)}>Weiter →</button>
+      <div className="bld-bar">
+        <button disabled={stepIndex === 0} onClick={() => goStep(stepIndex - 1)}>← Zurück</button>
+        <span className="bld-bar-pos">{stepIndex + 1} / {steps.length}</span>
+        {last ? (
+          <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
+        ) : (
+          <button className="primary" onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+        )}
       </div>
     </div>
   );
