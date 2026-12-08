@@ -193,8 +193,11 @@ export default function Maps() {
   useEffect(() => {
     setSaved([]);
     if (!path) return;
+    // In a campaign, rules only let players list maps they created or that the DM made visible;
+    // here we list your own maps – the campaign's Karten tab shows the shared ones.
+    const src = campaignId && user ? query(collection(db, path), where("createdBy", "==", user.uid)) : collection(db, path);
     return onSnapshot(
-      collection(db, path),
+      src,
       (s) => setSaved(s.docs.map((x) => ({ ...(x.data() as SavedMap), id: x.id })).sort((a, b) => b.createdAt - a.createdAt)),
       (e) => setStatus(`Karten konnten nicht geladen werden: ${e.message}`),
     );
@@ -214,7 +217,8 @@ export default function Maps() {
       seed: opts.seed,
       data: JSON.stringify(opts),
       createdAt: Date.now(),
-    };
+      ...(campaignId && user ? { createdBy: user.uid, visibleToPlayers: false } : {}),
+    } as SavedMap;
     try {
       setStatus("Speichere…");
       await addDoc(collection(db, path), map);
