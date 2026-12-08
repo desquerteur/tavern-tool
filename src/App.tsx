@@ -15,6 +15,8 @@ import Content from "./pages/Content";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import DiceFab from "./components/DiceFab";
+import Dice3DOverlay from "./components/Dice3DOverlay";
+import About from "./pages/About";
 import RollToasts from "./components/RollToasts";
 import { startRollLog } from "./lib/rollLog";
 import "./App.css";
@@ -128,15 +130,18 @@ function Shell() {
           <Route path="/content" element={<Content />} />
           <Route path="/login" element={<Login />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/about" element={<About />} />
         </Routes>
         <footer className="legal">
           Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus dem System Reference Document 5.2 von Wizards of the Coast LLC,
           lizenziert unter <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>. Nicht mit Wizards of the Coast oder D&amp;D Beyond verbunden.
           Weltkarten: <a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar's Fantasy Map Generator</a> (MIT).
+          3D-Würfel: <a href="https://github.com/3d-dice/dice-box-threejs">dice-box-threejs</a> von 3D Dice (MIT). <NavLink to="/about">Über / Lizenzen</NavLink>
         </footer>
       </main>
 
       <DiceFab />
+      <Dice3DOverlay />
       <RollToasts />
 
       <nav className="tabbar">

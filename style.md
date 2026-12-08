@@ -94,3 +94,12 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - Filters: two full-width selects (player, roll type) side by side, 44px tall; 240px each on desktop.
 - DM toast: fixed top right under the top bar, max 3, 7s, red left stripe (gold for nat 20), tap opens the Würfe tab; no animation with prefers-reduced-motion.
 - Dice tray: DM-only "Verdeckt" toggle next to ADV/DIS (gold when on) and a 12px muted line when rolls are logged to a campaign.
+
+## Dice animation (3D overlay) – 2026-12-08
+- `src/components/Dice3DOverlay.tsx` + `Dice3D.css`, mounted once in `App.tsx`; listens to `onRoll` (src/lib/rollEvents.ts). Display only: dice land on the already computed values (forced results), never re-roll.
+- 3D: `@3d-dice/dice-box-threejs` (MIT), lazy-loaded chunk via `Dice3DEngine.ts`. Dice: body #9e1f1f, numbers #f3d27a (gold), outline #3b0b0b, plastic. Max 10 dice animated; d% = tens die + d10. Sounds in `public/dice/` (wood tray + plastic hits), volume 60.
+- Overlay: fixed full screen, z-index 200 (above FAB 60 and tray 110), dim rgba(10,10,12,.35) while rolling, .55 with the result. Tap or Esc: skip while rolling, close on the result. Result auto-closes after 2.6 s (Kurz 1.6 s).
+- Result card: var(--surface), 4 px var(--accent) top border, radius 12, max 340 px wide; label 14 px muted; total Roboto Slab 64 px; die chips 40×44 red with gold value and tiny "dN"; dropped dice grey #2c2c33 / #77757d struck through; nat 20 = gold border/glow and gold total, nat 1 = "Natural 1!" in #ff8a8a; badges (Vorteil/Nachteil, 🔒 gespeichert, verdeckt) as small pills.
+- 2D fallback (setting "Kurz", no WebGL, reduced motion): 58 px red tiles tumble in (d20 hexagon, d8 diamond, d4 triangle), then the result card.
+- Setting "Würfelanimation An / Kurz / Aus" + 🔊/🔇 (`Dice3DSettings.tsx`, localStorage `tavern.diceAnim`): segmented control, active segment red; shown on the result card and on `/about`. Default "An", or "Kurz" with prefers-reduced-motion.
+- `/about` (Über / Lizenzen): cards per licence; footer links to it and credits dice-box-threejs.

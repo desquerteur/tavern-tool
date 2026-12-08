@@ -1,0 +1,79 @@
+/* Dice overlay (3D + 2D fallback) and the animation setting. See style.md › Dice animation. */
+.d3-overlay { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+.d3-overlay.d3-ph-rolling, .d3-overlay.d3-ph-result { pointer-events: auto; cursor: pointer; background: rgba(10, 10, 12, .35); }
+.d3-overlay.d3-ph-result { background: rgba(10, 10, 12, .55); }
+
+.d3-scene { position: absolute; inset: 0; visibility: hidden; }
+.d3-scene.show { visibility: visible; }
+.d3-scene canvas { display: block; width: 100% !important; height: 100% !important; }
+
+/* Result card */
+.d3-result {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 32px)); padding: 18px 18px 12px;
+  background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent);
+  border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0,0,0,.6);
+  text-align: center; animation: d3-pop .22s ease-out;
+}
+.d3-result.nat20 { border-top-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 12px 40px rgba(0,0,0,.6); }
+.d3-result.nat1 { border-top-color: #6b6b75; }
+.d3-label { font: 600 14px var(--font-body); color: var(--muted); overflow-wrap: anywhere; }
+.d3-total { font: 700 64px/1.05 var(--font-head); color: var(--text); margin: 4px 0; }
+.d3-result.nat20 .d3-total, .d3-result.nat20 .d3-crit { color: var(--gold); }
+.d3-result.nat1 .d3-crit { color: #ff8a8a; }
+.d3-crit { font: 700 15px var(--font-head); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
+.d3-chips { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 8px 0; }
+.d3-chip {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 40px; height: 44px; padding: 0 6px; border-radius: 8px;
+  background: #9e1f1f; color: #f3d27a; border: 1px solid #c53131; font: 700 17px/1 var(--font-head);
+}
+.d3-chip small { font: 500 9px/1 var(--font-body); color: #f6d9a0; opacity: .85; margin-bottom: 2px; }
+.d3-chip.dropped { background: #2c2c33; color: #77757d; border-color: #3a3a44; text-decoration: line-through; }
+.d3-chip.dropped small { color: #77757d; }
+.d3-chip.more { background: transparent; color: var(--muted); border-style: dashed; }
+.d3-mod { font: 700 18px var(--font-head); color: var(--muted); }
+.d3-meta { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); }
+.d3-badge { padding: 2px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font-size: 12px; }
+.d3-expr { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.d3-foot { display: flex; justify-content: center; margin-top: 10px; }
+.d3-hint { margin-top: 10px; font-size: 12px; color: var(--muted); }
+
+/* 2D fallback */
+.d3-2d {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 32px)); display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+}
+.d3-tile {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  width: 58px; height: 58px; border-radius: 12px; background: #9e1f1f; color: #f3d27a;
+  border: 2px solid #c53131; box-shadow: 0 6px 16px rgba(0,0,0,.5); font: 700 22px/1 var(--font-head);
+  animation: d3-tumble .5s cubic-bezier(.2,.9,.3,1.2) both;
+}
+.d3-tile small { font: 500 10px/1 var(--font-body); color: #f6d9a0; margin-bottom: 3px; }
+.d3-tile.s20 { clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); border-radius: 0; }
+.d3-tile.s4 { clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; padding-top: 16px; }
+.d3-tile.s8 { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); border-radius: 0; }
+.d3-tile.dropped { background: #2c2c33; color: #77757d; border-color: #3a3a44; }
+
+@keyframes d3-tumble {
+  0% { transform: translateY(-60px) rotate(-200deg) scale(.6); opacity: 0; }
+  70% { transform: translateY(6px) rotate(12deg) scale(1.05); opacity: 1; }
+  100% { transform: none; }
+}
+@keyframes d3-pop { from { transform: translate(-50%, -50%) scale(.85); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .d3-tile { animation-duration: .15s; animation-name: d3-fade; }
+  .d3-result { animation: none; }
+}
+@keyframes d3-fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Setting: Würfelanimation An / Kurz / Aus + sound */
+.d3-setting { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.d3-setting-label { font-size: 13px; color: var(--muted); }
+.d3-seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.d3-seg button { border: 0; border-radius: 0; min-height: 36px; padding: 0 12px; background: transparent; font-size: 14px; }
+.d3-seg button + button { border-left: 1px solid var(--line); }
+.d3-seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+.d3-sound { min-height: 36px; width: 44px; padding: 0; }
+.d3-setting.compact .d3-setting-label { display: none; }
