@@ -6,8 +6,6 @@ export interface DiceSettings { anim: DiceAnim; sound: boolean }
 
 const KEY = "tavern.diceAnim";
 const listeners = new Set<() => void>();
-const reducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 let cache: DiceSettings | undefined;
 
@@ -16,8 +14,9 @@ export function getDiceSettings(): DiceSettings {
     let stored: Partial<DiceSettings> = {};
     try { stored = JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { /* ignore */ }
     cache = {
-      // Reduced motion defaults to the short 2D version; an explicit choice wins.
-      anim: stored.anim === "on" || stored.anim === "short" || stored.anim === "off" ? stored.anim : reducedMotion() ? "short" : "on",
+      // 3D is the default everywhere (Noriel 8 Dec 2026). Many Android phones report reduced motion
+      // in battery saver, so it no longer switches to 2D by itself; "Kurz"/"Aus" stay a user choice.
+      anim: stored.anim === "on" || stored.anim === "short" || stored.anim === "off" ? stored.anim : "on",
       sound: stored.sound ?? true,
     };
   }
