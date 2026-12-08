@@ -1,129 +1,947 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { onSnapshot } from "firebase/firestore";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import { characterRef, patchCharacter, removeCharacter } from "../lib/characters";
-import { fmtMod, mod, type Character } from "../lib/types";
-import { ABILITIES, ABILITY_NAMES, SKILLS, getClass, profBonus } from "../data/srd";
+import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
+import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
+import { roll as rollDice, rollDie } from "../lib/dice";
+import { fmtMod, mod, type Ability, type Character } from "../lib/types";
+import { ABILITIES, ABILITY_NAMES, BACKGROUNDS, SKILLS, SPECIES, getClass, profBonus } from "../data/srd";
+import { classSpells, getSpell } from "../data/spellDetails";
 import {
-  SUBCLASS_LEVEL, expertiseCount, featuresFor, isClassFeatureName, spellSlots, subclassOf, SCHOLAR_SKILLS,
+  SUBCLASS_LEVEL, expertiseCount, featuresFor, isClassFeatureName, spellSlots, subclassOf, SCHOLAR_SKILLS, type SlotRow,
 } from "../data/progression";
+import { DEMO_CHARACTER } from "../data/demo";
 import { advance, armorClass } from "../lib/rules";
-import "./Character.css";
+import {
+  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, cantripLimit, limitedUses, parseWeapon, preparedLimit,
+  type LimitedUse, type SheetCharacter,
+} from "./sheetData";
+import "./Sheet.css";
 
-const spellUrl = (name: string) =>
-  `https://5e.tools/spells.html#${name.toLowerCase().replace(/ /g, "%20")}_xphb`;
+/** All optional play-state fields live directly on the character doc (DM may write them for group rests). */
+type Sheet = SheetCharacter & {
+  hitDiceUsed?: number;
+  deathSaves?: { success: number; fail: number };
+  exhaustion?: number;
+  inspiration?: boolean;
+  xp?: number;
+};
 
-interface Roll { key: number; label: string; die: number; bonus: number }
+const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
+// SRD 5.2 character advancement: XP needed for levels 1..20.
+const XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000];
+
+type TabKey = "actions" | "spells" | "inventory" | "features" | "background" | "notes" | "extras";
+const TABS: [TabKey, string][] = [
+  ["actions", "Aktionen"], ["spells", "Zauber"], ["inventory", "Inventar"], ["features", "Merkmale & Eigenschaften"],
+  ["background", "Hintergrund"], ["notes", "Notizen"], ["extras", "Extras"],
+];
+
+interface Toast { key: number; label: string; total?: number; detail: string; nat20?: boolean; nat1?: boolean; kind?: "heal" | "cast" }
+interface CastLog { key: number; spell: string; level: string; time: string }
+
+/** Normalised spell info for SRD and homebrew spells. */
+interface SpellInfo {
+  name: string; level: number; school: string; castingTime: string; range: string; components: string; material?: string;
+  duration: string; concentration: boolean; ritual: boolean; description: string; higherLevels?: string;
+  damage?: string; save?: string; attack?: "melee" | "ranged"; homebrew?: boolean;
+}
+
+// Rest variants (campaign settings); older settings carry shortHours/longHours instead.
+const VARIANTS: Record<string, [string, string]> = {
+  standard: ["1 Stunde", "8 Stunden"], gritty: ["8 Stunden", "7 Tage"], heroic: ["5 Minuten", "1 Stunde"],
+};
+const fmtHours = (h: number) => (h < 1 ? `${Math.round(h * 60)} Minuten` : h >= 24 ? `${Math.round(h / 24)} Tage` : h === 1 ? "1 Stunde" : `${h} Stunden`);
+
+function useDesktop() {
+  const query = "(min-width: 1100px)";
+  const [desk, setDesk] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setDesk(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return desk;
+}
 
 export default function Sheet() {
-  const { id } = useParams();
+  const { uid: paramUid, id } = useParams();
   const user = useUser();
   const navigate = useNavigate();
-  const [c, setC] = useState<Character>();
+  const desk = useDesktop();
+  const isDemo = !paramUid && (id === "demo" || id === "demo-caster");
+  const demoChar: Sheet = id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER;
+  const ownerUid = paramUid ?? user?.uid;
+  const isDm = !!paramUid && !!user && paramUid !== user.uid;
+  const canEdit = !isDm;
+
+  const [c, setC] = useState<Sheet | undefined>(isDemo ? demoChar : undefined);
   const [error, setError] = useState("");
-  const [rolls, setRolls] = useState<Roll[]>([]);
-  const [amount, setAmount] = useState(1);
+  const [toast, setToast] = useState<Toast>();
+  const [history, setHistory] = useState<Toast[]>([]);
+  const [castLog, setCastLog] = useState<CastLog[]>([]);
+  const [sheet, setSheet] = useState<"" | "hp" | "short" | "manage">("");
+  const [amount, setAmount] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [tab, setTab] = useState<TabKey>("actions");
   const [notes, setNotes] = useState<string>();
-  const [newSpell, setNewSpell] = useState("");
   const [newItem, setNewItem] = useState("");
+  const [xpAdd, setXpAdd] = useState("");
+  const [detail, setDetail] = useState<string>();       // spell detail popup
+  const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [search, setSearch] = useState("");
+  const [playerName, setPlayerName] = useState<string>();
+  const [settings, setSettings] = useState<CampaignSettings>();
+  const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
+  const toastTimer = useRef<number>(undefined);
+  const touch = useRef<{ x: number; y: number }>(undefined);
+  const tabBar = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!user || !id) return;
+    if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
+    if (!ownerUid || !id) return;
     return onSnapshot(
-      characterRef(user.uid, id),
+      characterRef(ownerUid, id),
       (snap) => {
-        if (snap.exists()) setC(snap.data() as Character);
+        if (snap.exists()) setC(snap.data() as Sheet);
         else setError("Charakter nicht gefunden.");
       },
-      (e) => setError(e.message),
+      (e) => setError(isDm ? "Kein Zugriff – der Charakter ist keiner gemeinsamen Kampagne zugeordnet." : e.message),
     );
-  }, [user, id]);
+  }, [isDemo, ownerUid, id, isDm]);
 
-  if (user === null) {
+  // Campaign: rules (settings) and, for the DM view, the player's name.
+  const campaignId = c?.campaignId;
+  useEffect(() => {
+    if (!campaignId || isDemo) { setSettings(undefined); return; }
+    return watchCampaign(campaignId, (camp) => {
+      setSettings(camp ? settingsOf(camp) : undefined);
+      if (paramUid) setPlayerName(camp?.memberNames?.[paramUid]);
+    }, () => setSettings(undefined));
+  }, [campaignId, paramUid, isDemo]);
+
+  // Homebrew spells from the owner's own content packs, only if the campaign allows it.
+  const allowHomebrew = !!settings?.allowHomebrew;
+  const ownSheet = !isDemo && !!user && ownerUid === user.uid;
+  useEffect(() => {
+    if (!allowHomebrew || !ownSheet || !user) { setHomebrew([]); return; }
+    let live = true;
+    listPacks(user.uid)
+      .then((packs) => Promise.all(packs.filter((p) => p.counts.spell).map((p) => loadEntries(user.uid, p.id))))
+      .then((lists) => { if (live) setHomebrew(lists.flat().filter((e) => e.type === "spell")); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [allowHomebrew, ownSheet, user]);
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    tabBar.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [tab]);
+
+  if (!isDemo && user === null) {
     return (
-      <div className="chr-page">
-        <div className="card chr-center">
-          <p>Melde dich an, um deinen Charakterbogen zu sehen.</p>
+      <div className="sh-page">
+        <div className="card sh-center">
+          <p>Melde dich an, um diesen Charakterbogen zu sehen.</p>
           <button className="primary" onClick={login}>Mit Google anmelden</button>
+          <Link to="/sheet/demo">Demo-Charakter ansehen</Link>
         </div>
       </div>
     );
   }
-  if (error) return <div className="chr-page"><p className="chr-error">{error}</p><Link to="/characters">Zurück</Link></div>;
-  if (!user || !id || !c) return <div className="chr-page muted">Lädt…</div>;
+  if (error) return <div className="sh-page"><p className="sh-error">{error}</p><Link to="/characters">Zurück</Link></div>;
+  if (!c || !id) return <div className="sh-page muted">Lädt…</div>;
 
-  const uid = user.uid;
+  // ---- Derived values (old documents may lack optional or even list fields) ----
+  const equipment = c.equipment ?? [];
+  const spells = c.spells ?? [];
+  const features = c.features ?? [];
+  const skillProfs = c.skillProficiencies ?? [];
+  const saves = c.savingThrows ?? [];
+  const tempHp = c.tempHp ?? 0;
+  const exhaustion = Math.max(0, Math.min(6, c.exhaustion ?? 0));
+  const deathSaves = c.deathSaves ?? { success: 0, fail: 0 };
+
   const prof = profBonus(c.level);
   const cls = getClass(c.className);
-  const alert = c.features.some((f) => f.startsWith("Alert"));
+  const hitDie = cls?.hitDie ?? 8;
+  const hitDiceUsed = Math.min(c.level, c.hitDiceUsed ?? 0);
+  const alert = features.some((f) => f.startsWith("Alert"));
   const initiative = mod(c.abilities.dex) + (alert ? prof : 0);
   const expertise = c.expertise ?? [];
   const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
   const skillMod = (s: string) => mod(c.abilities[SKILLS[s]])
-    + (expertise.includes(s) ? 2 * prof : c.skillProficiencies.includes(s) ? prof : jack);
+    + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack);
   const expertiseMax = expertiseCount(c.className, c.level);
-  const expertiseOptions = c.skillProficiencies.filter((s) =>
+  const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const slots = spellSlots(c.className, c.level);
-  const equipmentAc = armorClass(c.equipment, c.abilities, c.className, c.level, c.subclass);
+  const equipmentAc = armorClass(equipment, c.abilities, c.className, c.level, c.subclass);
   const classFeatures = featuresFor(c.className, c.level, c.subclass);
-  const otherFeatures = c.features.filter((f) => !isClassFeatureName(c.className, f));
+  const otherFeatures = features.filter((f) => !isClassFeatureName(c.className, f));
+  const color = classColor(c.className);
+  const hpPct = c.maxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / c.maxHp) * 100)) : 0;
+  const background = BACKGROUNDS.find((b) => b.name === c.background);
+  const species = SPECIES.find((s) => s.name === c.species);
+  const casterMod = cls?.caster ? mod(c.abilities[cls.caster]) : 0;
+  const spellAtk = casterMod + prof;
+  const spellDc = 8 + casterMod + prof;
+  const uses = limitedUses(c);
+  const usesUsed = c.usesUsed ?? {};
+  const spellCasts = c.spellCasts ?? {};
+  const conc = c.concentration || "";
 
-  const patch = (p: Partial<Character>) =>
-    patchCharacter(uid, id, p).catch((e: Error) => setError(e.message));
+  // Rest rules: campaign settings or SRD defaults.
+  const rest = (settings?.rest ?? {}) as Partial<CampaignSettings["rest"]> & { variant?: string; playersMayRest?: boolean };
+  const [shortLabel, longLabel] = rest.variant && VARIANTS[rest.variant] ? VARIANTS[rest.variant]
+    : [fmtHours(rest.shortHours ?? 1), fmtHours(rest.longHours ?? 8)];
+  const mayRest = canEdit && (rest.playersMayRest ?? true);
+  const longRestHp = rest.longRestHp ?? "all";
+  const longRestHitDice = rest.longRestHitDice ?? "all";
+  const showXp = settings?.progression === "xp";
+  const xp = c.xp ?? 0;
 
-  const roll = (label: string, bonus: number) => {
-    const die = 1 + Math.floor(Math.random() * 20);
-    setRolls((list) => [{ key: Date.now() + Math.random(), label, die, bonus }, ...list].slice(0, 5));
+  // ---- Writes ----
+  const patch = (p: Partial<Sheet>) => {
+    if (!canEdit) return;
+    if (isDemo || !ownerUid) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
+    patchCharacter(ownerUid, id, p as Partial<Character>).catch((e: Error) => setError(e.message));
   };
 
+  const showToast = (t: Omit<Toast, "key">) => {
+    const full = { ...t, key: Date.now() + Math.random() };
+    setToast(full);
+    setHistory((h) => [full, ...h].slice(0, 20));
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(undefined), 6000);
+  };
+
+  /** d20 test with a bonus; Exhaustion lowers every d20 test by 2 per level (SRD 5.2). */
+  const d20 = (label: string, bonus: number) => {
+    const total = bonus - 2 * exhaustion;
+    const r = rollDice(`1d20${total >= 0 ? "+" : ""}${total}`);
+    showToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
+      detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${exhaustion ? ` −${2 * exhaustion} Exhaustion` : ""}` });
+  };
+  /** Damage or healing roll; returns the total. */
+  const rollExpr = (label: string, expr: string, kind?: "heal") => {
+    const r = rollDice(expr);
+    const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
+    const total = Math.max(kind ? 0 : 1, r.total);
+    showToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
+    return total;
+  };
+
+  const healBy = (n: number, extra: Partial<Sheet> = {}) =>
+    patch({ currentHp: Math.min(c.maxHp, c.currentHp + n), ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}), ...extra });
+
+  const amountNum = Math.max(0, Math.floor(Number(amount) || 0));
   // Damage consumes temporary Hit Points first.
   const damage = () => {
-    const absorbed = Math.min(c.tempHp, amount);
-    patch({ tempHp: c.tempHp - absorbed, currentHp: Math.max(0, c.currentHp - (amount - absorbed)) });
+    if (!amountNum) return;
+    const absorbed = Math.min(tempHp, amountNum);
+    patch({ tempHp: tempHp - absorbed, currentHp: Math.max(0, c.currentHp - (amountNum - absorbed)) });
+    setAmount(""); setSheet("");
   };
-  const heal = () => patch({ currentHp: Math.min(c.maxHp, c.currentHp + amount) });
+  const heal = () => {
+    if (!amountNum) return;
+    healBy(amountNum);
+    setAmount(""); setSheet("");
+  };
+
+  const deathSave = () => {
+    const r = rollDie(20);
+    let { success, fail } = deathSaves;
+    if (r === 20) {
+      patch({ currentHp: 1, deathSaves: { success: 0, fail: 0 } });
+      showToast({ label: "Death Saving Throw", total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
+      return;
+    }
+    if (r === 1) fail += 2; else if (r >= 10) success += 1; else fail += 1;
+    success = Math.min(3, success); fail = Math.min(3, fail);
+    patch({ deathSaves: { success, fail } });
+    showToast({ label: "Death Saving Throw", total: r, nat1: r === 1,
+      detail: success >= 3 ? "Stabilisiert." : fail >= 3 ? "Gestorben." : r >= 10 ? "Erfolg" : r === 1 ? "Natural 1 – zwei Fehlschläge" : "Fehlschlag" });
+  };
 
   const levelUp = () => {
-    if (window.confirm(`Auf Level ${c.level + 1} aufsteigen? Hit Points steigen um den Durchschnittswert.`)) {
-      patch(advance(c, c.level + 1));
+    const method = settings?.hpMethod ?? "average";
+    const avg = hitDie / 2 + 1;
+    if (!window.confirm(`Auf Level ${c.level + 1} aufsteigen? Hit Points: ${method === "roll" ? `d${hitDie} würfeln` : method === "max" ? "Maximalwert" : "Durchschnittswert"}.`)) return;
+    const base = advance(c, c.level + 1);
+    let delta = 0;
+    if (method === "roll") {
+      const r = rollDie(hitDie);
+      delta = r - avg;
+      showToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))}` });
+    } else if (method === "max") delta = hitDie - avg;
+    if (delta && base.maxHp !== undefined) {
+      base.maxHp = Math.max(1, base.maxHp + delta);
+      base.currentHp = Math.max(0, Math.min(base.maxHp, (base.currentHp ?? c.currentHp) + delta));
     }
+    patch(base);
   };
 
-  // Changing equipment also recalculates the Armor Class.
-  const setEquipment = (equipment: string[]) =>
-    patch({ equipment, ac: armorClass(equipment, c.abilities, c.className, c.level, c.subclass) });
+  // ---- Rests ----
+  const restUses = (kind: "short" | "long") => {
+    const next: Record<string, number> = {};
+    for (const u of uses) {
+      const used = usesUsed[u.key] ?? 0;
+      if (kind === "long" || u.reset === "short") continue;               // fully regained
+      next[u.key] = u.reset === "short-one" ? Math.max(0, used - 1) : used;
+    }
+    return next;
+  };
+  const finishShortRest = () => {
+    const p: Partial<Sheet> = { usesUsed: restUses("short") };
+    if (c.className === "Warlock") {
+      p.slotsUsed = { ...(c.slotsUsed ?? {}), pact: 0 };
+      p.spellCasts = {};
+    }
+    patch(p);
+    setSheet("");
+    showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Short-Rest-Fähigkeiten zurückgesetzt` });
+  };
+  const spendHitDie = () => {
+    if (hitDiceUsed >= c.level) return;
+    const n = rollExpr(`Hit Die (d${hitDie})`, `1d${hitDie}${fmtMod(mod(c.abilities.con)).replace("+0", "")}`, "heal");
+    healBy(n, { hitDiceUsed: hitDiceUsed + 1 });
+  };
+  const longRest = () => {
+    setMenuOpen(false);
+    if (!window.confirm(`Lange Rast (${longLabel}): ${longRestHp === "all" ? "alle Hit Points" : "halbe Hit Points"}, ${longRestHitDice === "all" ? "alle" : "die Hälfte der"} Hit Dice und alle Spell Slots zurück?`)) return;
+    const regain = longRestHitDice === "all" ? c.level : Math.max(1, Math.floor(c.level / 2));
+    const hp = longRestHp === "all" ? c.maxHp : Math.min(c.maxHp, c.currentHp + Math.floor(c.maxHp / 2));
+    patch({
+      currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "",
+      hitDiceUsed: Math.max(0, hitDiceUsed - regain), deathSaves: { success: 0, fail: 0 },
+      exhaustion: Math.max(0, exhaustion - 1),
+    });
+    showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
+  };
 
-  // Clicking a free pip spends one slot, clicking a used pip gives one back.
-  const setSlot = (key: string, index: number) => {
+  const setEquipment = (list: string[]) =>
+    patch({ equipment: list, ac: armorClass(list, c.abilities, c.className, c.level, c.subclass) });
+
+  // Ticking a box marks a slot or use as spent; unticking gives it back.
+  const toggleSlot = (key: string, index: number) => {
     const used = c.slotsUsed?.[key] ?? 0;
     patch({ slotsUsed: { ...c.slotsUsed, [key]: used + (index < used ? -1 : 1) } });
   };
+  const toggleUse = (u: LimitedUse, index: number) => {
+    const used = usesUsed[u.key] ?? 0;
+    patch({ usesUsed: { ...usesUsed, [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) } });
+  };
+  const spendUse = (u: LimitedUse) => {
+    const used = usesUsed[u.key] ?? 0;
+    if (used >= u.max) return;
+    const next = { ...usesUsed, [u.key]: used + 1 };
+    if (u.key === "Second Wind") {
+      const n = rollExpr("Second Wind", `1d10+${c.level}`, "heal");
+      healBy(n, { usesUsed: next });
+    } else {
+      patch({ usesUsed: next });
+      showToast({ label: `${u.name} genutzt`, detail: `${u.max - used - 1} von ${u.max} übrig` });
+    }
+  };
 
   async function remove() {
-    if (!window.confirm(`„${c!.name}“ wirklich löschen?`)) return;
-    await removeCharacter(uid, id!);
+    setMenuOpen(false);
+    if (!ownerUid || !window.confirm(`„${c!.name}“ wirklich löschen?`)) return;
+    await removeCharacter(ownerUid, id!);
     navigate("/characters");
   }
 
-  return (
-    <div className="chr-page">
-      <div className="card chr-head">
-        <div>
-          <h1>{c.name}</h1>
-          <div className="muted">{c.species} · {c.className} {c.level}{c.subclass ? ` (${c.subclass})` : ""} · {c.background}</div>
+  // ---- Spells ----
+  const hbFor = (name: string) => homebrew.find((e) => e.name === name);
+  const info = (name: string): SpellInfo | undefined => {
+    const s = getSpell(name);
+    if (s) return s;
+    const e = hbFor(name);
+    if (!e) return undefined;
+    return {
+      name: e.name, level: e.level ?? 1, school: e.school ?? "", castingTime: e.info["Zeitaufwand"] ?? "", range: e.info["Reichweite"] ?? "",
+      components: e.info["Komponenten"] ?? "", duration: e.info["Dauer"] ?? "", concentration: /concentration/i.test(e.info["Dauer"] ?? ""),
+      ritual: false, description: e.entriesText, homebrew: true,
+    };
+  };
+  const levelOf = (name: string) => info(name)?.level ?? 1;
+  const maxSpellLevel = slots.reduce((m, r) => Math.max(m, r.spellLevel), 0);
+  const isWizard = c.className === "Wizard";
+  const prepared = c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0);
+  const castable = spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s));
+  const cantripMax = cantripLimit(c.className, c.level);
+  const prepMax = preparedLimit(c.className, c.level);
+  const bookMax = 6 + 2 * (c.level - 1);
+  const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
+  const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
+  const bookCount = spells.filter((s) => levelOf(s) > 0).length;
+  const isCaster = !!cls?.caster || spells.length > 0;
+
+  const free = (r: SlotRow) => r.total - (c.slotsUsed?.[r.key] ?? 0);
+  const slotOptions = (name: string) => {
+    const l = Math.max(1, levelOf(name));
+    return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
+  };
+  /** Spends the slot, counts the cast and handles Concentration. */
+  const castWith = (name: string, row?: SlotRow) => {
+    const s = info(name);
+    const lvl = s?.level ?? 1;
+    const p: Partial<Sheet> = { spellCasts: { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 } };
+    if (row) p.slotsUsed = { ...(c.slotsUsed ?? {}), [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
+    let note = "";
+    if (s?.concentration) {
+      if (conc && conc !== name) note = ` · Konzentration auf ${conc} endet`;
+      p.concentration = name;
+    }
+    patch(p);
+    const label = lvl === 0 ? `${name} gewirkt (Cantrip)` : row ? `${name} gewirkt (Grad ${row.spellLevel})` : `${name} als Ritual gewirkt`;
+    showToast({ label, kind: "cast", detail: `${s?.castingTime ?? ""}${s?.range ? ` · ${s.range}` : ""}${note}` });
+    setCastLog((log) => [{ key: Date.now(), spell: name, level: lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : "Ritual",
+      time: new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) }, ...log].slice(0, 50));
+    setCastFor(undefined);
+  };
+  const cast = (name: string) => {
+    if (!canEdit) return;
+    const s = info(name);
+    if ((s?.level ?? 1) === 0) { castWith(name); return; }
+    const opts = slotOptions(name);
+    if (opts.length === 1 && !s?.ritual) { castWith(name, opts[0]); return; }
+    if (opts.length || s?.ritual) setCastFor(name);
+  };
+  const canCast = (name: string) => canEdit && (levelOf(name) === 0 || slotOptions(name).length > 0 || !!info(name)?.ritual);
+
+  const damageExpr = (s: SpellInfo) => {
+    const m = /^(\d+)d(\d+)/.exec(s.damage ?? "");
+    if (!m) return undefined;
+    const n = Number(m[1]) * (s.level === 0 ? 1 + (c.level >= 5 ? 1 : 0) + (c.level >= 11 ? 1 : 0) + (c.level >= 17 ? 1 : 0) : 1);
+    return `${n}d${m[2]}`;
+  };
+
+  // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
+  const togglePick = (name: string, lvl: number) => {
+    if (spells.includes(name)) {
+      patch({ spells: spells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: prepared.filter((x) => x !== name) } : {}) });
+    } else {
+      patch({ spells: [...spells, name] });
+    }
+    void lvl;
+  };
+  const togglePrepared = (name: string) =>
+    patch({ preparedSpells: prepared.includes(name) ? prepared.filter((x) => x !== name) : [...prepared, name] });
+
+  // ---- Sections ----
+  const abilityBoxes = (
+    <section className="sh-abilities" aria-label="Attribute">
+      {ABILITIES.map((a) => (
+        <button key={a} className="sh-ability" onClick={() => d20(`${ABILITY_NAMES[a]} Check`, mod(c.abilities[a]))}>
+          <span className="sh-ability-name">{desk ? ABILITY_NAMES[a] : ABBR[a]}</span>
+          <strong className="sh-ability-mod">{fmtMod(mod(c.abilities[a]))}</strong>
+          <span className="sh-ability-score">{c.abilities[a]}</span>
+        </button>
+      ))}
+    </section>
+  );
+
+  const savesSenses = (
+    <section className="card sh-block">
+      <h3 className="sh-block-title">Saving Throws</h3>
+      <div className="sh-saves">
+        {ABILITIES.map((a) => {
+          const on = saves.includes(a);
+          const bonus = mod(c.abilities[a]) + (on ? prof : 0);
+          return (
+            <button key={a} className="sh-row" onClick={() => d20(`${ABILITY_NAMES[a]} Save`, bonus)}>
+              <span className={`sh-dot ${on ? "on" : ""}`} aria-label={on ? "geübt" : "nicht geübt"} />
+              <span className="sh-row-name">{ABBR[a]}</span>
+              <strong className="sh-row-val">{fmtMod(bonus)}</strong>
+            </button>
+          );
+        })}
+      </div>
+      <h3 className="sh-block-title">Senses</h3>
+      <div className="sh-senses">
+        <span>Passive Perception</span><strong>{10 + skillMod("Perception")}</strong>
+        <span>Passive Insight</span><strong>{10 + skillMod("Insight")}</strong>
+        <span>Passive Investigation</span><strong>{10 + skillMod("Investigation")}</strong>
+      </div>
+    </section>
+  );
+
+  const skillsBlock = (
+    <section className={`card sh-collapse ${skillsOpen ? "open" : ""}`}>
+      <button className="sh-collapse-head" aria-expanded={skillsOpen} onClick={() => setSkillsOpen((o) => !o)}>
+        <span>Skills</span><span className="sh-caret" aria-hidden>▾</span>
+      </button>
+      <div className="sh-collapse-body">
+        {Object.keys(SKILLS).map((s) => {
+          const exp = expertise.includes(s);
+          const on = exp || skillProfs.includes(s);
+          return (
+            <button key={s} className="sh-row" onClick={() => d20(s, skillMod(s))}>
+              <span className={`sh-dot ${exp ? "exp" : on ? "on" : ""}`} aria-label={exp ? "Expertise" : on ? "geübt" : "nicht geübt"} />
+              <span className="sh-row-abbr">{ABBR[SKILLS[s]]}</span>
+              <span className="sh-row-name">{s}</span>
+              <strong className="sh-row-val">{fmtMod(skillMod(s))}</strong>
+            </button>
+          );
+        })}
+        {expertiseMax > 0 && (
+          <div className="sh-expertise">
+            <small className="muted">◆ Expertise {expertise.length}/{expertiseMax}</small>
+            {canEdit && expertise.length < expertiseMax && expertiseOptions.length > 0 && (
+              <select value="" aria-label="Expertise wählen" onChange={(e) => patch({ expertise: [...expertise, e.target.value] })}>
+                <option value="">+ Expertise wählen</option>
+                {expertiseOptions.map((s) => <option key={s}>{s}</option>)}
+              </select>
+            )}
+            {canEdit && expertise.map((s) => (
+              <button key={s} className="sh-mini" aria-label={`Expertise ${s} entfernen`}
+                onClick={() => patch({ expertise: expertise.filter((x) => x !== s) })}>{s} ×</button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
+  const HpTag = canEdit ? "button" : "div";
+  const combatStats = (
+    <section className="sh-stats" aria-label="Kampfwerte">
+      <HpTag className="sh-hp" {...(canEdit ? { onClick: () => setSheet("hp") } : {})}
+        aria-label={`Hit Points ${c.currentHp} von ${c.maxHp}${canEdit ? ", tippen für Schaden oder Heilung" : ""}`}>
+        <span className="sh-label">Hit Points</span>
+        <span className="sh-hp-nums">
+          <strong>{c.currentHp}</strong><span className="sh-hp-sep">/</span><span>{c.maxHp}</span>
+          {tempHp > 0 && <span className="sh-temp">+{tempHp} temp</span>}
+        </span>
+        <span className="sh-hp-bar"><span style={{ width: `${hpPct}%`, background: hpPct > 50 ? "var(--ok)" : hpPct > 20 ? "var(--gold)" : "var(--accent)" }} /></span>
+        {canEdit && <span className="sh-hp-hint">Heilen / Schaden</span>}
+        <span className="sh-hd">Hit Dice {c.level - hitDiceUsed}/{c.level} · d{hitDie}</span>
+      </HpTag>
+      {c.currentHp === 0 && (
+        <div className="sh-death">
+          <span className="sh-label">Death Saves</span>
+          <div className="sh-death-row"><span>Erfolge</span>{[0, 1, 2].map((i) => <span key={i} className={`sh-box ok ${i < deathSaves.success ? "on" : ""}`} />)}</div>
+          <div className="sh-death-row"><span>Fehlschläge</span>{[0, 1, 2].map((i) => <span key={i} className={`sh-box bad ${i < deathSaves.fail ? "on" : ""}`} />)}</div>
+          {canEdit && deathSaves.success < 3 && deathSaves.fail < 3 && <button className="primary" onClick={deathSave}>Death Save würfeln</button>}
         </div>
-        <div className="chr-chips">
-          {c.level < 20 && cls && <button className="primary" onClick={levelUp}>Level Up</button>}
-          <Link to={`/builder/${id}`}><button>Bearbeiten</button></Link>
-          <button onClick={remove}>Löschen</button>
+      )}
+      <div className="sh-stat sh-ac">
+        <span className="sh-shield"><strong>{c.ac}</strong></span>
+        <span className="sh-label">Armor Class</span>
+        {canEdit && equipmentAc !== c.ac && (
+          <button className="sh-mini" title="Armor Class aus der Ausrüstung übernehmen" onClick={() => patch({ ac: equipmentAc })}>
+            Ausr.: {equipmentAc}
+          </button>
+        )}
+      </div>
+      <button className="sh-stat" onClick={() => d20("Initiative", initiative)}>
+        <strong className="sh-stat-val">{fmtMod(initiative)}</strong>
+        <span className="sh-label">Initiative</span>
+      </button>
+      <div className="sh-stat">
+        <strong className="sh-stat-val">{Math.max(0, c.speed - 5 * exhaustion)}<small>ft</small></strong>
+        <span className="sh-label">Speed</span>
+      </div>
+      <div className="sh-stat">
+        <strong className="sh-stat-val">{fmtMod(prof)}</strong>
+        <span className="sh-label">Proficiency</span>
+      </div>
+    </section>
+  );
+
+  const boxes = (total: number, used: number, onToggle: (i: number) => void, label: string) => (
+    <div className="sh-boxes">
+      {Array.from({ length: total }, (_, i) => (
+        <button key={i} className={`sh-box ${i < used ? "on" : ""}`} aria-pressed={i < used} disabled={!canEdit}
+          aria-label={`${label} ${i + 1}${i < used ? " verbraucht" : " frei"}`} onClick={() => onToggle(i)} />
+      ))}
+    </div>
+  );
+
+  const attacks = equipment.flatMap((item, i) => {
+    const w = parseWeapon(item);
+    if (!w) return [];
+    const { weapon, magic } = w;
+    const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
+    const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
+    const proficient = weapon.simple || MARTIAL_CLASSES.includes(c.className)
+      || (["Rogue", "Bard", "Monk"].includes(c.className) && (weapon.finesse || weapon.light));
+    const hit = abil + (proficient ? prof : 0) + magic;
+    const dmgBonus = abil + magic;
+    const label = w.key.replace(/\b\w/g, (ch) => ch.toUpperCase()) + (magic ? ` +${magic}` : "");
+    const dmgExpr = (dice: string) => (dice === "1" ? `${Math.max(1, 1 + dmgBonus)}` : `${dice}${dmgBonus ? (dmgBonus > 0 ? "+" : "") + dmgBonus : ""}`);
+    return [{ key: `${item}-${i}`, label, weapon, hit, dmg: dmgExpr(weapon.dmg), vers: weapon.versatile ? dmgExpr(weapon.versatile) : undefined }];
+  });
+  const unarmed = { hit: mod(c.abilities.str) + prof, dmg: Math.max(1, 1 + mod(c.abilities.str)) };
+
+  const actionsPanel = (
+    <div className="sh-panel">
+      <h4 className="sh-sub">Angriffe</h4>
+      <div className="sh-attacks">
+        <div className="sh-attack-head"><span>Angriff</span><span>Treffer</span><span>Schaden</span></div>
+        {attacks.map((a) => (
+          <div key={a.key} className="sh-attack">
+            <div className="sh-attack-name">
+              <strong>{a.label}</strong>
+              <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range}` : "Nahkampf · 5 ft"}
+                {a.weapon.finesse ? " · Finesse" : ""}{a.vers ? ` · Versatile ${a.vers}` : ""}</small>
+            </div>
+            <button className="sh-roll" onClick={() => d20(`${a.label} – Angriff`, a.hit)}>{fmtMod(a.hit)}</button>
+            <button className="sh-roll dmg" onClick={() => rollExpr(`${a.label} – ${a.weapon.type}`, a.dmg)}>
+              {a.dmg}<small>{a.weapon.type}</small>
+            </button>
+          </div>
+        ))}
+        <div className="sh-attack">
+          <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft</small></div>
+          <button className="sh-roll" onClick={() => d20("Unarmed Strike – Angriff", unarmed.hit)}>{fmtMod(unarmed.hit)}</button>
+          <button className="sh-roll dmg" onClick={() => showToast({ label: "Unarmed Strike – Bludgeoning", total: unarmed.dmg, detail: `1 ${fmtMod(mod(c.abilities.str))}` })}>
+            {unarmed.dmg}<small>Bludgeoning</small>
+          </button>
+        </div>
+        {cls?.caster && castable.filter((s) => info(s)?.attack || info(s)?.save).filter((s) => levelOf(s) === 0).map((s) => {
+          const si = info(s)!;
+          const dmg = damageExpr(si);
+          return (
+            <div key={s} className="sh-attack">
+              <div className="sh-attack-name"><strong>{s}</strong><small>Cantrip · {si.range}</small></div>
+              {si.attack
+                ? <button className="sh-roll" onClick={() => d20(`${s} – Spell Attack`, spellAtk)}>{fmtMod(spellAtk)}</button>
+                : <span className="sh-dc">DC {spellDc}<small>{si.save?.slice(0, 3).toUpperCase()}</small></span>}
+              {dmg ? <button className="sh-roll dmg" onClick={() => rollExpr(s, dmg)}>{dmg}<small>{si.damage?.split(" ").slice(1).join(" ")}</small></button> : <span />}
+            </div>
+          );
+        })}
+      </div>
+      {uses.length > 0 && (
+        <>
+          <h4 className="sh-sub">Begrenzte Nutzungen</h4>
+          {uses.map((u) => {
+            const used = Math.min(u.max, usesUsed[u.key] ?? 0);
+            return (
+              <div key={u.key} className="sh-use">
+                <div className="sh-use-name">
+                  <strong>{u.name}</strong>
+                  <small>{u.note} · {u.reset === "long" ? "Lange Rast" : u.reset === "short" ? "Kurze Rast" : "Kurze Rast: +1, Lange Rast: alle"}</small>
+                </div>
+                {u.max <= 8 ? boxes(u.max, used, (i) => toggleUse(u, i), u.name) : <span className="sh-count">{u.max - used}/{u.max}</span>}
+                {canEdit && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${c.level}` : "Nutzen"}</button>}
+              </div>
+            );
+          })}
+        </>
+      )}
+      <h4 className="sh-sub">Aktionen im Kampf</h4>
+      <ul className="sh-basic">
+        {BASIC_ACTIONS.map(([n, d]) => <li key={n}><strong>{n}</strong> <span className="muted">{d}</span></li>)}
+      </ul>
+    </div>
+  );
+
+  const spellGroups = new Map<number, string[]>();
+  for (const s of castable) {
+    const l = levelOf(s);
+    spellGroups.set(l, [...(spellGroups.get(l) ?? []), s].sort());
+  }
+  const pact = slots.find((r) => r.key === "pact");
+
+  const spellRow = (s: string) => {
+    const si = info(s);
+    const dmg = si ? damageExpr(si) : undefined;
+    const n = spellCasts[s] ?? 0;
+    return (
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`}>
+        <button className="sh-cast" disabled={!canCast(s)} onClick={() => cast(s)}>
+          {levelOf(s) === 0 ? "Wirken" : "Cast"}
+        </button>
+        <button className="sh-spell-main" onClick={() => setDetail(s)}>
+          <span className="sh-spell-name">{s}
+            {si?.concentration && <span className="sh-badge" title="Concentration">C</span>}
+            {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
+            {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
+          </span>
+          <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
+        </button>
+        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(`${s} – Spell Attack`, spellAtk)}>{fmtMod(spellAtk)}</button>
+          : si?.save ? <span className="sh-dc sm">DC {spellDc}<small>{si.save.slice(0, 3).toUpperCase()}</small></span> : <span />}
+        {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(s, dmg)}>{dmg}</button> : <span />}
+      </div>
+    );
+  };
+
+  const spellsPanel = (
+    <div className="sh-panel">
+      {cls?.caster && (
+        <div className="sh-spellstats">
+          <button className="sh-stat" onClick={() => d20("Spell Attack", spellAtk)}>
+            <strong className="sh-stat-val">{fmtMod(spellAtk)}</strong><span className="sh-label">Spell Attack</span>
+          </button>
+          <div className="sh-stat"><strong className="sh-stat-val">{spellDc}</strong><span className="sh-label">Save DC</span></div>
+          <div className="sh-stat"><strong className="sh-stat-val">{ABBR[cls.caster]}</strong><span className="sh-label">Attribut</span></div>
+        </div>
+      )}
+      {!cls?.caster && spells.length === 0 && <p className="muted">{c.className} wirkt keine Zauber.</p>}
+      {conc && (
+        <div className="sh-concbar">
+          <span><span className="sh-badge">C</span> Konzentration: <strong>{conc}</strong></span>
+          {canEdit && <button className="sh-mini" onClick={() => patch({ concentration: "" })}>Beenden</button>}
+        </div>
+      )}
+      {canEdit && cls?.caster && (
+        <div className="sh-manage-row">
+          <span className="muted">
+            {cantripMax > 0 && <>Cantrips {cantripCount}/{cantripMax} · </>}
+            {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>Vorbereitet {leveledCount}/{prepMax}</>}
+          </span>
+          <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
+        </div>
+      )}
+      {pact && (
+        <div className="sh-level-head">
+          <h4 className="sh-sub">Pact Slots · Grad {pact.spellLevel}</h4>
+          {boxes(pact.total, c.slotsUsed?.pact ?? 0, (i) => toggleSlot("pact", i), "Pact Slot")}
+        </div>
+      )}
+      {[...new Set([...spellGroups.keys(), ...(pact ? [] : slots.map((r) => r.spellLevel))])].sort((a, b) => a - b).map((l) => {
+        const row = pact ? undefined : slots.find((r) => r.spellLevel === l);
+        const list = spellGroups.get(l) ?? [];
+        return (
+          <div key={l} className="sh-level">
+            <div className="sh-level-head">
+              <h4 className="sh-sub">{l === 0 ? "Cantrips" : `Grad ${l}`}</h4>
+              {row && boxes(row.total, c.slotsUsed?.[row.key] ?? 0, (i) => toggleSlot(row.key, i), `Slot Grad ${l}`)}
+            </div>
+            {list.length === 0 && <p className="sh-empty-line">Keine Zauber dieses Grades vorbereitet.</p>}
+            {list.map(spellRow)}
+          </div>
+        );
+      })}
+      {slots.length > 0 && <small className="muted">Angekreuzt = verbraucht. Wirken kreuzt den Slot automatisch an.</small>}
+    </div>
+  );
+
+  const inventoryPanel = (
+    <div className="sh-panel">
+      <h4 className="sh-sub">Ausrüstung</h4>
+      {equipment.length === 0 && <p className="muted">Keine Gegenstände.</p>}
+      {equipment.map((item, i) => (
+        <div key={`${item}-${i}`} className="sh-item">
+          <span className="sh-item-ico" aria-hidden>{parseWeapon(item) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : /\b\d+\s*(gp|sp|cp|pp|ep)\b/i.test(item) ? "◎" : "•"}</span>
+          <span className="sh-item-name">{item}</span>
+          {canEdit && <button className="sh-x" aria-label={`${item} entfernen`} onClick={() => setEquipment(equipment.filter((_, x) => x !== i))}>×</button>}
+        </div>
+      ))}
+      {canEdit && (
+        <form className="sh-add" onSubmit={(e) => {
+          e.preventDefault();
+          const item = newItem.trim();
+          if (item) setEquipment([...equipment, item]);
+          setNewItem("");
+        }}>
+          <input value={newItem} placeholder="Gegenstand hinzufügen" onChange={(e) => setNewItem(e.target.value)} />
+          <button type="submit" aria-label="Gegenstand hinzufügen">+</button>
+        </form>
+      )}
+      <small className="muted">Rüstung und Schild werden automatisch in die Armor Class eingerechnet.</small>
+    </div>
+  );
+
+  const speciesOnly = otherFeatures.filter((f) => !species?.traits.includes(f));
+  const featuresPanel = (
+    <div className="sh-panel">
+      <h4 className="sh-sub">{c.className}{c.subclass ? ` · ${c.subclass}` : ""}</h4>
+      {classFeatures.length === 0 && <p className="muted">Keine Klassenmerkmale bekannt.</p>}
+      {classFeatures.map((f) => (
+        <details key={`${f.level}-${f.name}`} className="sh-feature">
+          <summary>
+            <span className="sh-lv">Lv {f.level}</span> <span>{f.name}</span>
+            {f.subclass && <span className="sh-tag">Subclass</span>}
+          </summary>
+          <p className="muted">{f.summary}</p>
+        </details>
+      ))}
+      {species && (
+        <>
+          <h4 className="sh-sub">{species.name} – Species Traits</h4>
+          <ul className="sh-list">{species.traits.map((t) => <li key={t}>{t}</li>)}</ul>
+        </>
+      )}
+      {speciesOnly.length > 0 && (
+        <>
+          <h4 className="sh-sub">Feats & weitere Merkmale</h4>
+          <ul className="sh-list">{speciesOnly.map((f) => <li key={f}>{f}</li>)}</ul>
+        </>
+      )}
+    </div>
+  );
+
+  const backgroundPanel = (
+    <div className="sh-panel">
+      <dl className="sh-dl">
+        <dt>Background</dt><dd>{c.background || "–"}</dd>
+        {background && <><dt>Origin Feat</dt><dd>{background.feat}</dd></>}
+        {background && <><dt>Skill Proficiencies</dt><dd>{background.skills.join(", ")}</dd></>}
+        {background && <><dt>Ability Scores</dt><dd>{background.abilities.map((a) => ABBR[a]).join(", ")}</dd></>}
+        <dt>Species</dt><dd>{c.species}{species ? ` · Speed ${species.speed} ft` : ""}</dd>
+        <dt>Class</dt><dd>{c.className} {c.level}{cls ? ` · Hit Die d${cls.hitDie}` : ""}</dd>
+        <dt>Saving Throws</dt><dd>{saves.map((a) => ABILITY_NAMES[a]).join(", ") || "–"}</dd>
+      </dl>
+    </div>
+  );
+
+  const notesPanel = (
+    <div className="sh-panel">
+      {canEdit ? (
+        <>
+          <textarea rows={8} value={notes ?? c.notes ?? ""} aria-label="Notizen"
+            onChange={(e) => setNotes(e.target.value)}
+            onBlur={() => { if (notes !== undefined && notes !== c.notes) patch({ notes }); }} />
+          <small className="muted">{isDemo ? "Demo: Änderungen werden nicht gespeichert." : "Wird beim Verlassen des Feldes gespeichert."}</small>
+        </>
+      ) : <p className="sh-notes-ro">{c.notes || <span className="muted">Keine Notizen.</span>}</p>}
+    </div>
+  );
+
+  const extrasPanel = (
+    <div className="sh-panel">
+      <h4 className="sh-sub">Zustand</h4>
+      <div className="sh-extra-row">
+        <span>Heroic Inspiration</span>
+        <button className={`sh-toggle ${c.inspiration ? "on" : ""}`} disabled={!canEdit} aria-pressed={!!c.inspiration}
+          onClick={() => patch({ inspiration: !c.inspiration })}>{c.inspiration ? "★ Aktiv" : "☆ Keine"}</button>
+      </div>
+      <div className="sh-extra-row">
+        <span>Exhaustion <small className="muted">(−2 auf d20-Tests, −5 ft Speed pro Stufe)</small></span>
+        <div className="row">
+          <button className="sh-mini" disabled={!canEdit || exhaustion === 0} onClick={() => patch({ exhaustion: exhaustion - 1 })} aria-label="Exhaustion senken">−</button>
+          <strong className="sh-count">{exhaustion}/6</strong>
+          <button className="sh-mini" disabled={!canEdit || exhaustion === 6} onClick={() => patch({ exhaustion: exhaustion + 1 })} aria-label="Exhaustion erhöhen">+</button>
         </div>
       </div>
+      <div className="sh-extra-row">
+        <span>Hit Dice</span>
+        <strong>{c.level - hitDiceUsed}/{c.level} · d{hitDie}</strong>
+      </div>
+      <h4 className="sh-sub">Verlauf – Zauber ({castLog.length} diese Sitzung)</h4>
+      {castLog.length === 0 && <p className="sh-empty-line">Noch keine Zauber gewirkt.</p>}
+      {castLog.map((l) => (
+        <div key={l.key} className="sh-log"><span className="muted">{l.time}</span><strong>{l.spell}</strong><span>{l.level}</span></div>
+      ))}
+      <h4 className="sh-sub">Würfe</h4>
+      {history.length === 0 && <p className="sh-empty-line">Noch keine Würfe.</p>}
+      {history.map((h) => (
+        <div key={h.key} className="sh-log"><span className="muted">{h.total ?? "✦"}</span><strong>{h.label}</strong><span className="muted">{h.detail}</span></div>
+      ))}
+    </div>
+  );
 
-      {c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && (
-        <div className="card chr-head">
+  const panels: Record<TabKey, ReactNode> = {
+    actions: actionsPanel, spells: spellsPanel, inventory: inventoryPanel, features: featuresPanel,
+    background: backgroundPanel, notes: notesPanel, extras: extrasPanel,
+  };
+  // Desktop shows the actions in the middle column; non-casters have no spell tab.
+  const tabList = TABS.filter(([k]) => !(desk && k === "actions") && !(k === "spells" && !isCaster));
+  const activeTab: TabKey = tabList.some(([k]) => k === tab) ? tab : tabList[0][0];
+  const swipe = (dir: 1 | -1) => {
+    const i = tabList.findIndex(([k]) => k === activeTab);
+    const next = tabList[i + dir];
+    if (next) setTab(next[0]);
+  };
+  const onTouchStart = (e: TouchEvent) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
+  const onTouchEnd = (e: TouchEvent) => {
+    const t = touch.current;
+    if (!t) return;
+    const dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) swipe(dx < 0 ? 1 : -1);
+    touch.current = undefined;
+  };
+
+  // ---- Popups ----
+  const detailInfo = detail ? info(detail) : undefined;
+  const castInfo = castFor ? info(castFor) : undefined;
+  const xpNext = XP_TABLE[Math.min(19, c.level)];
+  const xpPrev = XP_TABLE[c.level - 1] ?? 0;
+  const xpPct = c.level >= 20 ? 100 : Math.max(0, Math.min(100, ((xp - xpPrev) / (xpNext - xpPrev)) * 100));
+
+  // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
+  const pickLevels = Array.from({ length: maxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || cantripMax > 0);
+  const q = search.trim().toLowerCase();
+  const hbSpells = homebrew.filter((e) => (e.level ?? 1) <= maxSpellLevel
+    && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
+
+  return (
+    <div className="sh-page">
+      {isDemo && (
+        <div className="sh-banner">
+          <span>Demo-Charakter – anmelden, um eigene zu speichern</span>
+          {user === null && <button className="primary" onClick={login}>Anmelden</button>}
+        </div>
+      )}
+      {isDm && <div className="sh-banner dm"><span>Ansicht als Spielleiter – Charakter von {playerName ?? c.name}</span></div>}
+
+      <header className="sh-head">
+        <div className="sh-portrait" style={{ background: color }} aria-hidden>{c.name.trim().charAt(0).toUpperCase() || "?"}</div>
+        <div className="sh-ident">
+          <h1 className="sh-name">{c.name}</h1>
+          <div className="sh-line">{c.species} {c.className} {c.level}</div>
+          {c.subclass && <div className="sh-subline">{c.subclass}</div>}
+          {(conc || c.inspiration || exhaustion > 0) && (
+            <div className="sh-flags">
+              {conc && (
+                <button className="sh-flag conc" disabled={!canEdit} onClick={() => patch({ concentration: "" })} title="Konzentration beenden">
+                  <span className="sh-badge">C</span> {conc}{canEdit && " ×"}
+                </button>
+              )}
+              {c.inspiration && <span className="sh-flag insp">★ Inspiration</span>}
+              {exhaustion > 0 && <span className="sh-flag exh">Exhaustion {exhaustion}</span>}
+            </div>
+          )}
+        </div>
+        {canEdit && (
+          <div className="sh-actions">
+            <button className="sh-rest" disabled={!mayRest} onClick={() => setSheet("short")} title={mayRest ? `Kurze Rast (${shortLabel})` : "Rasten löst der Spielleiter aus"}>☾ Kurze Rast</button>
+            <button className="sh-rest" disabled={!mayRest} onClick={longRest} title={mayRest ? `Lange Rast (${longLabel})` : "Rasten löst der Spielleiter aus"}>☀ Lange Rast</button>
+            {c.level < 20 && cls ? <button className="primary sh-lvl" onClick={levelUp}>Level Up</button> : <span />}
+            <div className="sh-menu-wrap">
+              <button className="sh-more" aria-label="Weitere Aktionen" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>⋯</button>
+              {menuOpen && (
+                <>
+                  <div className="sh-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                  <div className="sh-menu" role="menu">
+                    {!isDemo && <Link role="menuitem" className="btn" to={`/builder/${id}`}>Bearbeiten</Link>}
+                    <button role="menuitem" onClick={() => { setMenuOpen(false); setTab("extras"); }}>Zustand & Verlauf</button>
+                    {!isDemo && <button role="menuitem" className="danger" onClick={remove}>Löschen</button>}
+                  </div>
+                </>
+              )}
+            </div>
+            {!mayRest && <small className="sh-rest-hint">Rasten löst der Spielleiter aus</small>}
+          </div>
+        )}
+      </header>
+
+      {showXp && (
+        <div className="sh-xp">
+          <span className="sh-label">XP</span>
+          <span className="sh-xp-bar"><span style={{ width: `${xpPct}%` }} /></span>
+          <span className="sh-xp-num">{xp.toLocaleString("de-AT")}{c.level < 20 && ` / ${xpNext.toLocaleString("de-AT")}`}</span>
+          {canEdit && (
+            <form className="sh-xp-add" onSubmit={(e) => { e.preventDefault(); const n = Math.floor(Number(xpAdd) || 0); if (n) patch({ xp: Math.max(0, xp + n) }); setXpAdd(""); }}>
+              <input type="number" inputMode="numeric" value={xpAdd} placeholder="+XP" aria-label="XP hinzufügen" onChange={(e) => setXpAdd(e.target.value)} />
+            </form>
+          )}
+        </div>
+      )}
+
+      {canEdit && c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && (
+        <div className="sh-banner">
           <span>Ab Level {SUBCLASS_LEVEL} hast du eine Subclass.</span>
           <button className="primary" onClick={() => patch(advance(c, c.level, subclassOf(c.className)))}>
             {subclassOf(c.className)} wählen
@@ -131,194 +949,190 @@ export default function Sheet() {
         </div>
       )}
 
-      <div className="chr-abilities">
-        {ABILITIES.map((a) => (
-          <button key={a} className="chr-box" onClick={() => roll(`${ABILITY_NAMES[a]} Check`, mod(c.abilities[a]))}>
-            <span>{ABILITY_NAMES[a]}</span>
-            <strong>{fmtMod(mod(c.abilities[a]))}</strong>
-            <small>{c.abilities[a]}</small>
-          </button>
-        ))}
-      </div>
-
-      <div className="chr-abilities">
-        <div className="chr-box">
-          <span>Armor Class</span><strong>{c.ac}</strong>
-          {equipmentAc !== c.ac && (
-            <button className="chr-small" title="Armor Class aus der Ausrüstung übernehmen" onClick={() => patch({ ac: equipmentAc })}>
-              Ausrüstung: {equipmentAc}
-            </button>
-          )}
+      <div className="sh-grid">
+        <div className="sh-area-abil">{abilityBoxes}</div>
+        <div className="sh-area-left">{savesSenses}{skillsBlock}</div>
+        <div className="sh-area-mid">
+          {combatStats}
+          {desk && <section className="card sh-actions-card"><h3>Aktionen</h3>{actionsPanel}</section>}
         </div>
-        <button className="chr-box" onClick={() => roll("Initiative", initiative)}><span>Initiative</span><strong>{fmtMod(initiative)}</strong></button>
-        <div className="chr-box"><span>Speed</span><strong>{c.speed}</strong><small>ft</small></div>
-        <div className="chr-box"><span>Proficiency</span><strong>{fmtMod(prof)}</strong></div>
-        <div className="chr-box"><span>Passive Perception</span><strong>{10 + skillMod("Perception")}</strong></div>
-        {cls?.caster && (
-          <button className="chr-box" onClick={() => roll("Spell Attack", mod(c.abilities[cls.caster!]) + prof)}>
-            <span>Spell Attack</span>
-            <strong>{fmtMod(mod(c.abilities[cls.caster]) + prof)}</strong>
-            <small>Save DC {8 + mod(c.abilities[cls.caster]) + prof}</small>
-          </button>
-        )}
-      </div>
-
-      <div className="card chr-hp">
-        <div>
-          <span className="muted">Hit Points</span>
-          <strong>{c.currentHp} / {c.maxHp}</strong>
-        </div>
-        <input type="number" min={1} value={amount} aria-label="Betrag"
-          onChange={(e) => setAmount(Math.max(0, Number(e.target.value)))} />
-        <button className="primary" onClick={damage}>− Schaden</button>
-        <button onClick={heal}>+ Heilen</button>
-        <label>Temp HP{" "}
-          <input type="number" min={0} value={c.tempHp} onChange={(e) => patch({ tempHp: Math.max(0, Number(e.target.value)) })} />
-        </label>
-      </div>
-
-      {slots.length > 0 && (
-        <div className="card">
-          <div className="chr-head">
-            <h3>Spell Slots</h3>
-            <div className="chr-chips">
-              {c.className === "Warlock" && (
-                <button onClick={() => patch({ slotsUsed: {} })}>Short Rest</button>
-              )}
-              <button onClick={() => patch({ slotsUsed: {} })}>Long Rest (Slots)</button>
+        <div className="sh-area-right">
+          <section className="card sh-tabs-card">
+            <nav className="tabs sh-tabs" role="tablist" ref={tabBar}>
+              {tabList.map(([k, label]) => (
+                <button key={k} role="tab" aria-selected={activeTab === k} className={activeTab === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>
+              ))}
+            </nav>
+            <div className="sh-tabpanel" role="tabpanel" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+              {panels[activeTab]}
             </div>
+          </section>
+        </div>
+      </div>
+
+      {sheet === "hp" && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
+          <div className="sh-sheet" role="dialog" aria-label="Hit Points ändern" onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Hit Points</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
+            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {c.maxHp}{tempHp > 0 && <span className="sh-temp"> +{tempHp} temp</span>}</div>
+            <input type="number" inputMode="numeric" min={0} autoFocus value={amount} placeholder="Betrag"
+              aria-label="Betrag" onChange={(e) => setAmount(e.target.value)} />
+            <div className="sh-sheet-btns">
+              <button className="sh-heal" onClick={heal} disabled={!amountNum}>Heal</button>
+              <button className="sh-dmg" onClick={damage} disabled={!amountNum}>Damage</button>
+            </div>
+            <label className="sh-temp-edit">Temporary Hit Points
+              <input type="number" inputMode="numeric" min={0} value={tempHp}
+                onChange={(e) => patch({ tempHp: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
+            </label>
           </div>
-          <div className="chr-slots">
-            {slots.map((row) => (
-              <div key={row.key} className="chr-slot-row">
-                <span>{row.label}</span>
-                {Array.from({ length: row.total }, (_, i) => {
-                  const used = i < (c.slotsUsed?.[row.key] ?? 0);
-                  return (
-                    <button key={i} className={`chr-pip ${used ? "used" : ""}`} aria-pressed={used}
-                      aria-label={`${row.label}, Slot ${i + 1}${used ? " verbraucht" : " frei"}`}
-                      onClick={() => setSlot(row.key, i)} />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-          <small className="muted">Ausgefüllt = frei, leer = verbraucht.</small>
         </div>
       )}
 
-      <div className="chr-columns">
-        <div className="card">
-          <h3>Saving Throws</h3>
-          {ABILITIES.map((a) => {
-            const on = c.savingThrows.includes(a);
-            const bonus = mod(c.abilities[a]) + (on ? prof : 0);
-            return (
-              <button key={a} className="chr-row" onClick={() => roll(`${ABILITY_NAMES[a]} Save`, bonus)}>
-                <span>{on ? "●" : "○"} {ABILITY_NAMES[a]}</span><strong>{fmtMod(bonus)}</strong>
-              </button>
-            );
-          })}
+      {sheet === "short" && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
+          <div className="sh-sheet" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
+            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {c.maxHp} HP</div>
+            <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(c.abilities.con))})</p>
+            <button onClick={spendHitDie} disabled={hitDiceUsed >= c.level || c.currentHp >= c.maxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
+            <button className="primary" onClick={finishShortRest}>Rast beenden</button>
+            <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten mit „Kurze Rast“ werden zurückgesetzt.</small>
+          </div>
         </div>
+      )}
 
-        <div className="card">
-          <h3>Skills</h3>
-          {Object.keys(SKILLS).map((s) => (
-            <button key={s} className="chr-row" onClick={() => roll(s, skillMod(s))}>
-              <span>{expertise.includes(s) ? "◆" : c.skillProficiencies.includes(s) ? "●" : "○"} {s} <small className="muted">{SKILLS[s].toUpperCase()}</small></span>
-              <strong>{fmtMod(skillMod(s))}</strong>
-            </button>
-          ))}
-          {expertiseMax > 0 && (
-            <div className="chr-expertise">
-              <small className="muted">◆ Expertise {expertise.length}/{expertiseMax}</small>
-              {expertise.length < expertiseMax && expertiseOptions.length > 0 && (
-                <select value="" aria-label="Expertise wählen" onChange={(e) => patch({ expertise: [...expertise, e.target.value] })}>
-                  <option value="">+ Expertise wählen</option>
-                  {expertiseOptions.map((s) => <option key={s}>{s}</option>)}
-                </select>
+      {sheet === "manage" && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
+          <div className="sh-sheet tall" role="dialog" aria-label="Zauber verwalten" onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Zauber verwalten</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
+            <div className="sh-limits">
+              {cantripMax > 0 && <span className={cantripCount > cantripMax ? "over" : ""}>Cantrips {cantripCount}/{cantripMax}</span>}
+              {isWizard && <span className={bookCount > bookMax ? "over" : ""}>Spellbook {bookCount}/{bookMax}</span>}
+              <span className={leveledCount > prepMax ? "over" : ""}>Vorbereitet {leveledCount}/{prepMax}</span>
+              <span>bis Grad {maxSpellLevel}</span>
+            </div>
+            <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
+            <div className="sh-picker">
+              {pickLevels.map((l) => {
+                const list = classSpells(c.className, l).filter((s) => !q || s.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+                if (!list.length) return null;
+                return (
+                  <div key={l}>
+                    <h4 className="sh-sub">{l === 0 ? "Cantrips" : `Grad ${l}`}</h4>
+                    {list.map((s) => {
+                      const has = spells.includes(s.name);
+                      const full = l === 0 ? cantripCount >= cantripMax : isWizard ? bookCount >= bookMax : leveledCount >= prepMax;
+                      return (
+                        <div key={s.name} className="sh-pick">
+                          <label className="sh-pick-main">
+                            <input type="checkbox" checked={has} disabled={!has && full} onChange={() => togglePick(s.name, l)} />
+                            <span>{s.name}{s.concentration && <span className="sh-badge">C</span>}{s.ritual && <span className="sh-badge r">R</span>}
+                              <small>{s.school} · {s.castingTime}</small></span>
+                          </label>
+                          {isWizard && l > 0 && has && (
+                            <button className={`sh-toggle sm ${prepared.includes(s.name) ? "on" : ""}`}
+                              disabled={!prepared.includes(s.name) && leveledCount >= prepMax} onClick={() => togglePrepared(s.name)}>
+                              {prepared.includes(s.name) ? "Vorbereitet" : "Vorbereiten"}
+                            </button>
+                          )}
+                          <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => setDetail(s.name)}>ⓘ</button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              {hbSpells.length > 0 && (
+                <div>
+                  <h4 className="sh-sub">Homebrew (von der Kampagne erlaubt)</h4>
+                  {hbSpells.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => (
+                    <div key={e.name} className="sh-pick">
+                      <label className="sh-pick-main">
+                        <input type="checkbox" checked={spells.includes(e.name)} onChange={() => togglePick(e.name, e.level ?? 1)} />
+                        <span>{e.name}<span className="sh-badge hb">HB</span><small>Grad {e.level ?? "?"} · {e.source}</small></span>
+                      </label>
+                    </div>
+                  ))}
+                </div>
               )}
-              {expertise.map((s) => (
-                <button key={s} className="chr-small" aria-label={`Expertise ${s} entfernen`}
-                  onClick={() => patch({ expertise: expertise.filter((x) => x !== s) })}>{s} ×</button>
+              {spells.filter((s) => !info(s)).length > 0 && (
+                <div>
+                  <h4 className="sh-sub">Nicht mehr erlaubt</h4>
+                  {spells.filter((s) => !info(s)).map((s) => (
+                    <div key={s} className="sh-pick">
+                      <span className="sh-pick-main">{s}</span>
+                      <button className="sh-mini" onClick={() => togglePick(s, 1)}>Entfernen</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {castFor && (
+        <div className="sh-sheet-backdrop" onClick={() => setCastFor(undefined)}>
+          <div className="sh-sheet" role="dialog" aria-label={`${castFor} wirken`} onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>{castFor} wirken</h3><button className="sh-x" aria-label="Schließen" onClick={() => setCastFor(undefined)}>×</button></div>
+            <p className="muted">Wähle den Slot-Grad{castInfo?.higherLevels ? " – höherer Grad verstärkt den Zauber:" : ":"}</p>
+            {castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
+            <div className="sh-slotpick">
+              {slots.filter((r) => r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
+                <button key={r.key} disabled={free(r) <= 0} onClick={() => castWith(castFor, r)}>
+                  <strong>Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
+                </button>
               ))}
+              {castInfo?.ritual && <button onClick={() => castWith(castFor)}><strong>Ritual</strong><small>ohne Slot, +10 min</small></button>}
             </div>
-          )}
-        </div>
-
-        <div className="chr-stack">
-          <div className="card">
-            <h3>Spells</h3>
-            {c.spells.length === 0 && <p className="muted">Keine Spells.</p>}
-            {c.spells.map((s) => (
-              <div key={s} className="chr-item">
-                <a href={spellUrl(s)} target="_blank" rel="noreferrer">{s}</a>
-                <button aria-label={`${s} entfernen`} onClick={() => patch({ spells: c.spells.filter((x) => x !== s) })}>×</button>
-              </div>
-            ))}
-            <form className="chr-add" onSubmit={(e) => {
-              e.preventDefault();
-              const s = newSpell.trim();
-              if (s && !c.spells.includes(s)) patch({ spells: [...c.spells, s] });
-              setNewSpell("");
-            }}>
-              <input value={newSpell} placeholder="Spell hinzufügen (englisch)" onChange={(e) => setNewSpell(e.target.value)} />
-              <button type="submit">+</button>
-            </form>
-          </div>
-
-          <div className="card">
-            <h3>Features & Traits</h3>
-            {classFeatures.map((f) => (
-              <details key={`${f.level}-${f.name}`} className="chr-feature">
-                <summary>
-                  <small className="muted">Lv {f.level}</small> {f.name}
-                  {f.subclass && <small className="chr-gold"> Subclass</small>}
-                </summary>
-                <p className="muted">{f.summary}</p>
-              </details>
-            ))}
-            <ul>{otherFeatures.map((f) => <li key={f}>{f}</li>)}</ul>
-          </div>
-
-          <div className="card">
-            <h3>Ausrüstung</h3>
-            {c.equipment.map((item, i) => (
-              <div key={`${item}-${i}`} className="chr-item">
-                <span>{item}</span>
-                <button aria-label={`${item} entfernen`} onClick={() => setEquipment(c.equipment.filter((_, x) => x !== i))}>×</button>
-              </div>
-            ))}
-            <form className="chr-add" onSubmit={(e) => {
-              e.preventDefault();
-              const item = newItem.trim();
-              if (item) setEquipment([...c.equipment, item]);
-              setNewItem("");
-            }}>
-              <input value={newItem} placeholder="Gegenstand hinzufügen" onChange={(e) => setNewItem(e.target.value)} />
-              <button type="submit">+</button>
-            </form>
-          </div>
-
-          <div className="card">
-            <h3>Notizen</h3>
-            <textarea rows={6} value={notes ?? c.notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={() => { if (notes !== undefined && notes !== c.notes) patch({ notes }); }} />
-            <small className="muted">Wird beim Verlassen des Feldes gespeichert.</small>
           </div>
         </div>
-      </div>
+      )}
 
-      {rolls.length > 0 && (
-        <div className="chr-toast" role="status">
-          <button className="chr-close" onClick={() => setRolls([])} aria-label="Schließen">×</button>
-          {rolls.map((r, i) => (
-            <div key={r.key} className={i === 0 ? "latest" : "muted"}>
-              {r.label}: <strong>{r.die + r.bonus}</strong>{" "}
-              <small>(d20 {r.die} {fmtMod(r.bonus)}){r.die === 20 ? " – Natural 20!" : r.die === 1 ? " – Natural 1" : ""}</small>
+      {detail && (
+        <div className="sh-sheet-backdrop" onClick={() => setDetail(undefined)}>
+          <div className="sh-sheet tall" role="dialog" aria-label={detail} onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head">
+              <h3>{detail}</h3>
+              <button className="sh-x" aria-label="Schließen" onClick={() => setDetail(undefined)}>×</button>
             </div>
-          ))}
+            {detailInfo ? (
+              <div className="sh-detail">
+                <div className="sh-detail-sub">
+                  {detailInfo.level === 0 ? `${detailInfo.school} Cantrip` : `Grad ${detailInfo.level} · ${detailInfo.school}`}
+                  {detailInfo.concentration && <span className="sh-badge">C</span>}{detailInfo.ritual && <span className="sh-badge r">R</span>}
+                  {detailInfo.homebrew && <span className="sh-badge hb">HB</span>}
+                </div>
+                <dl className="sh-dl">
+                  <dt>Casting Time</dt><dd>{detailInfo.castingTime || "–"}</dd>
+                  <dt>Range</dt><dd>{detailInfo.range || "–"}</dd>
+                  <dt>Components</dt><dd>{detailInfo.components || "–"}{detailInfo.material ? ` (${detailInfo.material})` : ""}</dd>
+                  <dt>Duration</dt><dd>{detailInfo.duration || "–"}</dd>
+                  {detailInfo.save && <><dt>Save</dt><dd>{detailInfo.save} · DC {spellDc}</dd></>}
+                  {detailInfo.attack && <><dt>Attack</dt><dd>{detailInfo.attack === "melee" ? "Melee" : "Ranged"} Spell Attack {fmtMod(spellAtk)}</dd></>}
+                  {detailInfo.damage && <><dt>Damage</dt><dd>{detailInfo.damage}</dd></>}
+                </dl>
+                <p className="sh-desc">{detailInfo.description}</p>
+                {detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? "Cantrip Upgrade." : "Using a Higher-Level Spell Slot."}</strong> {detailInfo.higherLevels}</p>}
+                {spells.includes(detail) && canCast(detail) && (
+                  <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n); }}>{detailInfo.level === 0 ? "Wirken" : "Cast"}</button>
+                )}
+                <small className="muted">{detailInfo.homebrew ? "Homebrew aus deinem Content Pack." : "System Reference Document 5.2, CC-BY-4.0."}</small>
+              </div>
+            ) : <p className="muted">Für diesen Zauber liegen keine SRD-Daten vor.</p>}
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div key={toast.key} className={`sh-toast ${toast.nat20 ? "nat20" : toast.nat1 ? "nat1" : ""} ${toast.kind ?? ""}`} role="status">
+          <div className="sh-toast-main">
+            <span className="sh-toast-label">{toast.label}</span>
+            <span className="sh-toast-detail">{toast.detail}{toast.nat20 ? " · Natural 20!" : toast.nat1 ? " · Natural 1" : ""}</span>
+          </div>
+          {toast.total !== undefined ? <strong className="sh-toast-total">{toast.total}</strong> : <span className="sh-toast-ico" aria-hidden>✦</span>}
+          <button className="sh-x" aria-label="Schließen" onClick={() => setToast(undefined)}>×</button>
         </div>
       )}
     </div>
