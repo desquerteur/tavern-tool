@@ -34,6 +34,8 @@ export interface CampaignSettings {
   freeEdit: boolean;
   /** Players may add to / take from the group funds (firestore.rules state/inventory). Default off. */
   playersUseFunds?: boolean;
+  /** Players see the other players' rolls in the campaign roll log (firestore.rules rollLog). Default on. */
+  playersSeeRolls?: boolean;
   hpMethod: HpMethod;
   allowHomebrew: boolean;
   allowedClasses?: string[];   // undefined = all SRD classes
@@ -64,6 +66,7 @@ export const DEFAULT_SETTINGS: CampaignSettings = {
   abilityMethods: ["standard", "pointbuy", "roll"],
   freeEdit: false,
   playersUseFunds: false,
+  playersSeeRolls: true,
   hpMethod: "average",
   allowHomebrew: false,
   multiclass: false,
@@ -653,6 +656,9 @@ export const setMapVisible = (id: string, mapId: string, visible: boolean) =>
   updateDoc(doc(db, "campaigns", id, "maps", mapId), { visibleToPlayers: visible });
 
 /** DM: allow homebrew / imported content-pack spells and options (settings.allowHomebrew, mirrored top-level). */
+export const setPlayersSeeRolls = (id: string, on: boolean) =>
+  updateDoc(ref(id), { "settings.playersSeeRolls": on });
+
 export const setAllowHomebrew = (id: string, allow: boolean) =>
   updateDoc(ref(id), { "settings.allowHomebrew": allow, allowHomebrew: allow });
 

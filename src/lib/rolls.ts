@@ -9,6 +9,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { rollDie } from "./dice";
+import { emitRoll } from "./rollEvents";
 
 export interface RollRecord {
   uid: string;
@@ -77,7 +78,7 @@ export const isOpen = (r?: RollRecord | null) => !r || r.reset === true;
  * a reload), the stored result wins and is returned instead. dropLowest: 4d6 drop lowest.
  */
 export async function lockRoll(s: RollScope, key: string, opts: {
-  label: string; sides: number; count: number; dropLowest?: boolean; characterId?: string | null;
+  label: string; sides: number; count: number; dropLowest?: boolean; characterId?: string | null; characterName?: string;
 }): Promise<RollRecord> {
   const ref = rollDoc(s, key);
   const existing = await getRoll(s, key);
@@ -103,6 +104,20 @@ export async function lockRoll(s: RollScope, key: string, opts: {
     if (stored) return stored;
     throw new Error("Wurf konnte nicht gespeichert werden.");
   }
+  // Freshly locked: show it (3D dice) and log it to the campaign (rollLog). Stored rolls returned above are not re-announced.
+  emitRoll({
+    result: {
+      expression: `${opts.count}d${opts.sides}${opts.dropLowest ? `kh${opts.count - 1}` : ""}`, mode: "normal", total, modifier: 0,
+      rolls: dice.map((value, i) => ({ sides: opts.sides, value, kept: i !== drop })),
+      nat20: opts.sides === 20 && opts.count === 1 && dice[0] === 20, nat1: opts.sides === 20 && opts.count === 1 && dice[0] === 1,
+    },
+    label: opts.label,
+    kind: key === "gold" ? "gold" : key.startsWith("ab") ? "builder" : key.includes("_hp") ? "levelup" : "hp",
+    characterId: opts.characterId ?? undefined,
+    characterName: opts.characterName,
+    campaignId: s.kind === "campaign" ? s.campaignId : null,
+    locked: true,
+  });
   return (await getRoll(s, key)) ?? ({ ...data, at: null } as unknown as RollRecord);
 }
 

@@ -1,0 +1,22 @@
+/* DM live roll toasts (style.md › Roll log). Top right on desktop, under the top bar on phones. */
+.roll-toasts {
+  position: fixed; z-index: 60; right: 12px; top: calc(var(--topbar-h) + 8px);
+  display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100vw - 24px));
+  pointer-events: none;
+}
+.roll-toast {
+  pointer-events: auto; display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center;
+  min-height: var(--tap); padding: 8px 12px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+  box-shadow: var(--shadow); color: var(--text); text-decoration: none;
+  animation: roll-toast-in .18s ease-out;
+}
+.roll-toast-who { font-weight: 700; font-size: 14px; }
+.roll-toast-what { grid-column: 1; font-size: 13px; color: var(--muted); }
+.roll-toast-total { grid-row: 1 / span 2; grid-column: 2; font: 700 24px var(--font-head); }
+.roll-toast small { grid-column: 1 / -1; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.roll-toast.nat20 { border-left-color: var(--gold); }
+.roll-toast.nat20 .roll-toast-total { color: var(--gold); }
+.roll-toast.nat1 .roll-toast-total { color: var(--accent-hover); }
+@keyframes roll-toast-in { from { transform: translateY(-6px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .roll-toast { animation: none; } }

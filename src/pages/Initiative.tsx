@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { rollDie } from "../lib/dice";
+import { emitRoll } from "../lib/rollEvents";
 import { fmtMod, type Combatant } from "../lib/types";
 import "./Play.css";
 
@@ -106,7 +107,7 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   return (
     <div className="tracker" ref={root}>
       {error && <p className="error">{error}</p>}
-      <AddForm startOpen={state.combatants.length === 0}
+      <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
       {state.combatants.length === 0 && <p className="card empty">Noch keine Teilnehmer.</p>}
       {state.combatants.map((c, i) => (
@@ -131,7 +132,7 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   );
 }
 
-function AddForm({ startOpen, onAdd }: { startOpen: boolean; onAdd: (c: Combatant) => void }) {
+function AddForm({ startOpen, onAdd, campaignId }: { startOpen: boolean; onAdd: (c: Combatant) => void; campaignId?: string }) {
   const [open, setOpen] = useState(startOpen);
   const [name, setName] = useState("");
   const [init, setInit] = useState("");
@@ -144,7 +145,15 @@ function AddForm({ startOpen, onAdd }: { startOpen: boolean; onAdd: (c: Combatan
     e.preventDefault();
     if (!name.trim()) return;
     // An empty initiative field means: roll d20 + bonus.
-    const initiative = init !== "" ? Number(init) : rollDie(20) + Number(bonus || 0);
+    let initiative = Number(init);
+    if (init === "") {
+      const d = rollDie(20);
+      const b = Number(bonus || 0);
+      initiative = d + b;
+      emitRoll({ result: { expression: `1d20${b ? (b > 0 ? `+${b}` : b) : ""}`, mode: "normal", total: initiative, modifier: b,
+        nat20: d === 20, nat1: d === 1, rolls: [{ sides: 20, value: d, kept: true }] },
+        label: `Initiative ${name.trim()}`, kind: "initiative", characterName: name.trim(), campaignId: campaignId ?? null });
+    }
     onAdd({
       id: crypto.randomUUID(),
       name: name.trim(),

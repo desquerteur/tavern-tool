@@ -10,6 +10,7 @@ import { rollDie } from "../lib/dice";
 import {
   ABILITY_KEYS, lockRoll, parseScopeId, scopeId, scopeOf, watchRolls, type RollRecord, type RollScope,
 } from "../lib/rolls";
+import { emitRoll } from "../lib/rollEvents";
 import {
   LEVEL_UP_KEYS, LOCKED_KEYS, MECHANICAL_KEYS, fmtMod, mod, type Abilities, type Ability, type Character,
 } from "../lib/types";
@@ -401,7 +402,7 @@ export default function Builder() {
   /** One locked roll (Firestore); in the signed-out dev preview a local stand-in. */
   async function rollLocked(key: string, opts: { label: string; sides: number; count: number; dropLowest?: boolean }) {
     if (scope) {
-      const r = await lockRoll(scope, key, { ...opts, characterId: id ?? draftId });
+      const r = await lockRoll(scope, key, { ...opts, characterId: id ?? draftId, characterName: name.trim() || undefined });
       setRollRecs((m) => ({ ...m, [key]: r }));
       return r;
     }
@@ -410,6 +411,12 @@ export default function Builder() {
     const r = { uid: "", key, label: opts.label, sides: opts.sides, dice, drop,
       total: dice.reduce((s, d, i) => (i === drop ? s : s + d), 0) } as RollRecord;
     setLocalRolls((m) => ({ ...m, [key]: r }));
+    // Preview without a login: still show the dice (no log without a campaign).
+    emitRoll({
+      result: { expression: `${opts.count}d${opts.sides}`, mode: "normal", total: r.total, modifier: 0, nat20: false, nat1: false,
+        rolls: dice.map((value, i) => ({ sides: opts.sides, value, kept: i !== drop })) },
+      label: opts.label, kind: key === "gold" ? "gold" : key.startsWith("ab") ? "builder" : "hp", campaignId: null, locked: true,
+    });
     return r;
   }
 

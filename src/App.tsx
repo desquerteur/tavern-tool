@@ -15,6 +15,8 @@ import Content from "./pages/Content";
 import Login from "./pages/Login";
 import Profile from "./pages/Profile";
 import DiceFab from "./components/DiceFab";
+import RollToasts from "./components/RollToasts";
+import { startRollLog } from "./lib/rollLog";
 import "./App.css";
 
 // Bottom tab bar (phone). Desktop top nav shows these plus MORE.
@@ -135,6 +137,7 @@ function Shell() {
       </main>
 
       <DiceFab />
+      <RollToasts />
 
       <nav className="tabbar">
         {NAV.map(n => (
@@ -146,6 +149,8 @@ function Shell() {
     </div>
   );
 }
+
+startRollLog();
 
 export default function App() {
   return <BrowserRouter><Shell /></BrowserRouter>;

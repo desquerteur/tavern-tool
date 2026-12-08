@@ -148,6 +148,31 @@ service cloud.firestore {
             && request.resource.data.resets == resource.data.get('resets', 0) + 1);
       }
 
+      // Roll log: append-only record of every roll made in the campaign. Members create their own entries,
+      // only the DM may roll hidden; nobody edits; the DM deletes (retention). Players read their own entries
+      // and, if "Spieler sehen die Würfe der anderen" is on (default), everyone's non-hidden entries.
+      match /rollLog/{eid} {
+        function seeOthers() { return campaign(cid).get('settings', {}).get('playersSeeRolls', true) != false; }
+        function validLog(d) {
+          return d.keys().hasOnly(['uid', 'playerName', 'characterId', 'characterName', 'label', 'kind', 'expression',
+              'dice', 'modifier', 'total', 'mode', 'nat20', 'nat1', 'locked', 'hidden', 'createdAt'])
+            && d.uid == request.auth.uid
+            && d.label is string && d.label.size() <= 120
+            && d.kind is string && d.kind.size() <= 20
+            && d.expression is string && d.expression.size() <= 80
+            && d.dice is list && d.dice.size() <= 100
+            && d.total is int && d.modifier is int
+            && d.hidden is bool && d.locked is bool
+            && d.createdAt == request.time;
+        }
+        allow read: if isCampaignDM(cid)
+          || (isCampaignMember(cid) && (resource.data.uid == request.auth.uid
+              || (resource.data.hidden == false && seeOthers())));
+        allow create: if isCampaignMember(cid) && validLog(request.resource.data)
+          && (request.resource.data.hidden == false || isCampaignDM(cid));
+        allow delete: if isCampaignDM(cid);
+      }
+
       // Join requests for characters that do not fit the campaign rules (doc id "{uid}__{charId}").
       match /requests/{rq} {
         function ownRequest() { return rq.matches(request.auth.uid + '__.+'); }

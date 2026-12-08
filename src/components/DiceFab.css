@@ -77,3 +77,8 @@ button.dice-roll { min-height: 54px; font-size: 18px; gap: 10px; min-width: 0; }
   .dice-backdrop { justify-content: flex-end; padding: 0 28px; background: rgba(0,0,0,.4); }
   .dice-sheet { width: 400px; max-height: calc(100dvh - 80px); border-radius: 16px 16px 0 0; }
 }
+
+button.dice-mode.hidden-roll[aria-pressed="true"] { background: var(--surface-2); border-color: var(--gold); color: var(--gold); }
+.dice-options { flex-wrap: wrap; }
+.dice-ctx { margin: 0; font-size: 12px; }
+

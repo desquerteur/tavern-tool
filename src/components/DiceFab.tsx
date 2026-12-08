@@ -1,6 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
+import { emitRoll } from "../lib/rollEvents";
+import { getRollContext, subscribeRollContext } from "../lib/rollLog";
 import "./DiceFab.css";
 
 const SIDES = [4, 6, 8, 10, 12, 20, 100];
@@ -33,11 +35,17 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
   // An empty pool rolls a single d20.
   const built = (dice.length ? dice.join("+") : "1d20") + (mod ? signed(mod) : "");
 
+  // Campaign context (last sheet / campaign page): rolls go to its roll log; the DM may roll hidden.
+  const ctx = useSyncExternalStore(subscribeRollContext, getRollContext);
+  const [hidden, setHidden] = useState(false);
+
   const doRoll = (expression: string) => {
     try {
       const r = roll(expression, mode);
       setError("");
       setHistory([{ ...r, id: crypto.randomUUID() }, ...getHistory()]);
+      emitRoll({ result: r, label: hidden && ctx?.isDm ? "Verdeckter Wurf" : `Wurf ${r.expression}${r.mode !== "normal" ? ` ${r.mode}` : ""}`,
+        kind: "tray", hidden: hidden && !!ctx?.isDm });
     } catch (err) {
       setError((err as Error).message);
     }
@@ -99,7 +107,14 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
             {m.toUpperCase()}
           </button>
         ))}
+        {ctx?.isDm && (
+          <button className="dice-mode hidden-roll" aria-pressed={hidden} title="Verdeckt: nur die Spielleitung sieht den Wurf"
+            onClick={() => setHidden(!hidden)}>
+            {hidden ? "🙈 Verdeckt" : "Verdeckt"}
+          </button>
+        )}
       </div>
+      {ctx && <p className="dice-ctx muted">Wird im Würfelprotokoll der Kampagne gespeichert{ctx.characterName ? ` (${ctx.characterName})` : ""}.</p>}
 
       <button className="primary dice-roll" onClick={() => doRoll(built)}>
         Roll <span>{built}{mode !== "normal" && ` ${mode}`}</span>

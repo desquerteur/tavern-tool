@@ -1,0 +1,37 @@
+/* Campaign roll log ("Würfe" tab) – style.md › Roll log */
+.rolls-head p { margin: 0 0 8px; font-size: 14px; }
+.rolls-toggle { display: flex; align-items: center; gap: 10px; min-height: var(--tap); font-size: 14px; cursor: pointer; }
+.rolls-toggle input { width: 22px; height: 22px; accent-color: var(--accent); }
+.rolls-filter { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+.rolls-filter select { min-height: var(--tap); min-width: 0; width: 100%; }
+.rolls-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.roll-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; min-width: 0;
+  padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line);
+  border-radius: var(--radius);
+}
+.roll-row.nat20 { border-left-color: var(--gold); }
+.roll-row.nat1 { border-left-color: var(--accent); }
+.roll-row.hidden { background: repeating-linear-gradient(135deg, var(--surface), var(--surface) 10px, #2a2a31 10px, #2a2a31 20px); }
+.roll-main { min-width: 0; }
+.roll-who { font-size: 14px; overflow-wrap: anywhere; }
+.roll-what { font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; overflow-wrap: anywhere; }
+.roll-dice { font-size: 13px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.roll-die {
+  display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 6px;
+  background: var(--parchment); color: var(--ink); font-weight: 700; font-size: 13px;
+}
+.roll-die.dropped { opacity: .45; text-decoration: line-through; }
+.roll-die.crit { background: var(--gold); }
+.roll-die.fumble { background: var(--accent); color: #fff; }
+.roll-tag { font-size: 11px; font-weight: 700; letter-spacing: .4px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.roll-tag.adv { background: var(--ok); color: #fff; }
+.roll-tag.dis, .roll-tag.fumble { background: var(--accent); color: #fff; }
+.roll-tag.crit { background: var(--gold); color: var(--ink); }
+.roll-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.roll-total { font: 700 26px var(--font-head); line-height: 1; }
+.roll-row.nat20 .roll-total { color: var(--gold); }
+.roll-row.nat1 .roll-total { color: var(--accent-hover); }
+.roll-side small { font-size: 12px; white-space: nowrap; }
+.rolls-note { font-size: 12px; margin-top: 12px; }
+@media (min-width: 900px) { .rolls-filter { grid-template-columns: 240px 240px; } }

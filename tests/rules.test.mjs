@@ -325,3 +325,39 @@ describe("coin purse and group funds", () => {
   no("player changes items via the funds permission", async () => { await usesFunds(true); await update("p1", `${C}/state/inventory`, { items: [1] }); });
   no("outsider uses group funds even when allowed", async () => { await usesFunds(true); await update("p3", `${C}/state/inventory`, purse); });
 });
+
+describe("campaign roll log", () => {
+  const L = `${C}/rollLog`;
+  const entry = (uid, extra = {}) => ({
+    uid, playerName: uid, characterId: null, characterName: null, label: "Perception", kind: "skill", expression: "1d20+3",
+    dice: [{ sides: 20, value: 12, kept: true }], modifier: 3, total: 15, mode: "normal", nat20: false, nat1: false,
+    locked: false, hidden: false, createdAt: serverTimestamp(), ...extra,
+  });
+  const seedLog = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const a = ctx.firestore();
+    await setDoc(doc(a, `${L}/e1`), { ...entry("p1"), createdAt: Timestamp.now() });
+    await setDoc(doc(a, `${L}/e2`), { ...entry("p2"), createdAt: Timestamp.now() });
+    await setDoc(doc(a, `${L}/h1`), { ...entry("dm"), hidden: true, createdAt: Timestamp.now() });
+  });
+  const seeRolls = (on) => env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), C), { settings: { playersSeeRolls: on } }, { merge: true }));
+  ok("player logs own roll", () => set("p1", `${L}/n1`, entry("p1")));
+  no("player logs a roll for someone else", () => set("p1", `${L}/n2`, entry("p2")));
+  no("player logs a hidden roll", () => set("p1", `${L}/n3`, entry("p1", { hidden: true })));
+  ok("DM logs a hidden roll", () => set("dm", `${L}/n4`, entry("dm", { hidden: true })));
+  no("outsider logs a roll", () => set("p3", `${L}/n5`, entry("p3")));
+  no("roll with a forged time", () => set("p1", `${L}/n6`, entry("p1", { createdAt: Timestamp.fromMillis(1) })));
+  no("player edits own roll", async () => { await seedLog(); await update("p1", `${L}/e1`, { total: 20 }); });
+  no("player deletes own roll", async () => { await seedLog(); await remove("p1", `${L}/e1`); });
+  ok("DM deletes a roll (retention)", async () => { await seedLog(); await remove("dm", `${L}/e1`); });
+  no("player reads the DM's hidden roll", async () => { await seedLog(); await read("p1", `${L}/h1`); });
+  ok("player lists non-hidden rolls (setting on by default)", async () => {
+    await seedLog(); await getDocs(query(collection(db("p1"), L), where("hidden", "==", false)));
+  });
+  no("player lists all rolls including hidden", async () => { await seedLog(); await getDocs(collection(db("p1"), L)); });
+  no("player reads another's roll when the setting is off", async () => { await seedLog(); await seeRolls(false); await read("p1", `${L}/e2`); });
+  ok("player lists own rolls when the setting is off", async () => {
+    await seedLog(); await seeRolls(false); await getDocs(query(collection(db("p1"), L), where("uid", "==", "p1")));
+  });
+  ok("DM lists all rolls", async () => { await seedLog(); await getDocs(collection(db("dm"), L)); });
+});

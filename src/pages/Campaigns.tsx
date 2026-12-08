@@ -12,6 +12,8 @@ import {
 import { CharacterPicker, CodeEntry } from "./Join";
 import "./Join.css";
 import { InitiativeTracker } from "./Initiative";
+import CampaignRolls from "./CampaignRolls";
+import { setRollContext } from "../lib/rollLog";
 import { DungeonPreview, worldUrl } from "./CampaignMapView";
 import AzgaarMap from "../components/AzgaarMap";
 import { Banner } from "./CampaignBanner";
@@ -386,7 +388,7 @@ function DemoDetail() {
 
 const TABS = [
   ["uebersicht", "Übersicht"], ["gruppe", "Gruppe"], ["inventar", "Inventar"],
-  ["karten", "Karten"], ["initiative", "Initiative"], ["notizen", "Notizen"],
+  ["karten", "Karten"], ["initiative", "Initiative"], ["wuerfe", "Würfe"], ["notizen", "Notizen"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -418,6 +420,12 @@ function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
   const ctx: Ctx = { d: data, a: actions, isDm, run, toast: toast.show, holderName };
   const players = campaign.members.filter((m) => m !== campaign.ownerId).length;
   const setTab = (t: Tab) => setParams(t === "uebersicht" ? {} : { tab: t }, { replace: true });
+  // Roll context: dice rolled from here (tray, initiative) go to this campaign's roll log.
+  const ownChar = (campaign.characterRefs ?? []).find((r) => r.uid === uid);
+  useEffect(() => {
+    if (data.demo) return;
+    setRollContext({ campaignId: campaign.id, isDm, ...(isDm || !ownChar ? {} : { characterId: ownChar.characterId, characterName: ownChar.name }) });
+  }, [data.demo, campaign.id, isDm, ownChar?.characterId, ownChar?.name]);
   const closeSetup = () => {
     const next = Object.fromEntries(params);
     delete next.setup;
@@ -467,6 +475,7 @@ function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
           <InitiativeTracker campaignId={data.demo ? undefined : campaign.id} />
         </section>
       )}
+      {tab === "wuerfe" && <CampaignRolls campaign={campaign} uid={uid} demo={data.demo} />}
       {tab === "notizen" && <NotesTab ctx={ctx} />}
       {toast.node}
       {isDm && params.get("setup") && (

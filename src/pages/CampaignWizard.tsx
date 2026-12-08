@@ -235,6 +235,8 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                 checked={s.freeEdit ?? false} onChange={(freeEdit) => set({ freeEdit })} />
               <Toggle label="Spieler nutzen die Gruppenkasse" hint="An: Spieler dürfen selbst Geld in die Gruppenkasse einzahlen und entnehmen. Aus: nur du."
                 checked={s.playersUseFunds ?? false} onChange={(playersUseFunds) => set({ playersUseFunds })} />
+              <Toggle label="Spieler sehen die Würfe der anderen" hint="An: alle Spieler sehen das Würfelprotokoll der Gruppe. Aus: jeder sieht nur die eigenen Würfe. Verdeckte Würfe sieht immer nur du."
+                checked={s.playersSeeRolls ?? true} onChange={(playersSeeRolls) => set({ playersSeeRolls })} />
               <Field label="Hit Points beim Levelaufstieg">
                 <Choice value={s.hpMethod} options={["average", "roll", "max"] as const} labels={HP_LABELS} onChange={(hpMethod) => set({ hpMethod })} />
               </Field>

@@ -86,3 +86,11 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - "Letzte Buchungen": last 8 entries, +delta green #7fd49c / −delta red #ff9b9b, note, time; "↶ Rückgängig" undoes the newest.
 - Sheet header: gold pill `.coin-chip` ("🪙 37 GM", border var(--gold), 12 % gold fill) opens the purse tab; the Inventar tab starts with a gold-bordered link row to the purse. Coin entries never show as items.
 - Gruppenkasse (DM): "Gold an Spieler geben" and "Beute aufteilen" toggle an inline form under the purse.
+
+## Roll log (Würfe tab, DM toasts) – 2026-12-08
+- Files: `src/pages/CampaignRolls.tsx/.css`, `src/components/RollToasts.tsx/.css`, data in `src/lib/rollLog.ts`.
+- Row: dark card (`--surface`, 1px `--line`, radius `--radius`) with a 4px left stripe: `--gold` for a natural 20, `--accent` for a natural 1, `--line` otherwise. Hidden DM rolls get a diagonal stripe background.
+- Left: character name bold (player name muted), label with pill tags (ADV green `--ok`, DIS/Natural 1 red `--accent`, Natural 20 gold, 🔒 gesperrt / 🙈 verdeckt grey), dice as small parchment chips (dropped dice 45% opacity + line-through, nat 20 chip gold, nat 1 chip red). Right: total in Roboto Slab 26px, time below (12px muted).
+- Filters: two full-width selects (player, roll type) side by side, 44px tall; 240px each on desktop.
+- DM toast: fixed top right under the top bar, max 3, 7s, red left stripe (gold for nat 20), tap opens the Würfe tab; no animation with prefers-reduced-motion.
+- Dice tray: DM-only "Verdeckt" toggle next to ADV/DIS (gold when on) and a 12px muted line when rolls are logged to a campaign.

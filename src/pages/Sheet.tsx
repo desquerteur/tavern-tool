@@ -10,7 +10,9 @@ import { fmtTime, lockRoll, parseScopeId, resetRolls, scopeOf, watchPlayerRolls,
 import type { HistoryEntry } from "../lib/types";
 import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
-import { roll as rollDice, rollDie } from "../lib/dice";
+import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
+import { emitRoll, type RollKind } from "../lib/rollEvents";
+import { setRollContext } from "../lib/rollLog";
 import { fmtMod, mod, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, BACKGROUNDS, SKILLS, SPECIES, getClass, profBonus } from "../data/srd";
 import { classSpells, getSpell } from "../data/spellDetails";
@@ -148,6 +150,13 @@ export default function Sheet() {
     }, () => setSettings(undefined));
   }, [campaignId, paramUid, isDemo]);
 
+  // Roll context for the dice tray on this and later pages: this character's campaign (or none).
+  const charName = c?.name;
+  useEffect(() => {
+    if (isDemo || !id || charName === undefined) return;
+    setRollContext(campaignId ? { campaignId, characterId: id, characterName: charName, isDm } : null);
+  }, [isDemo, id, charName, campaignId, isDm]);
+
   // DM view: the player's locked campaign rolls; owner and DM: the change history.
   useEffect(() => {
     if (!isDm || !campaignId || !paramUid) { setDmRolls([]); return; }
@@ -265,15 +274,22 @@ export default function Sheet() {
   };
 
   /** d20 test with a bonus; Exhaustion lowers every d20 test by 2 per level (SRD 5.2). */
+  const announce = (r: RollResult, label: string, kind: RollKind) => emitRoll({
+    result: r, label, kind, characterId: isDemo ? undefined : id, characterName: c.name,
+    campaignId: isDemo ? null : c.campaignId ?? null,
+  });
   const d20 = (label: string, bonus: number) => {
     const total = bonus - 2 * exhaustion;
     const r = rollDice(`1d20${total >= 0 ? "+" : ""}${total}`);
+    announce(r, label, /Save$/.test(label) ? "save" : /Check$/.test(label) ? "ability" : label === "Initiative" ? "initiative"
+      : /Spell Attack/.test(label) ? "spell" : /Angriff/.test(label) ? "attack" : "skill");
     showToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
       detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${exhaustion ? ` −${2 * exhaustion} Exhaustion` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
   const rollExpr = (label: string, expr: string, kind?: "heal") => {
     const r = rollDice(expr);
+    announce(r, label, kind ? "hp" : label.includes(" – ") ? "damage" : "spell");
     const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
     const total = Math.max(kind ? 0 : 1, r.total);
     showToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
@@ -299,6 +315,8 @@ export default function Sheet() {
 
   const deathSave = () => {
     const r = rollDie(20);
+    announce({ expression: "1d20", mode: "normal", total: r, modifier: 0, nat20: r === 20, nat1: r === 1,
+      rolls: [{ sides: 20, value: r, kept: true }] }, "Death Saving Throw", "deathsave");
     let { success, fail } = deathSaves;
     if (r === 20) {
       patch({ currentHp: 1, deathSaves: { success: 0, fail: 0 } });
@@ -314,13 +332,19 @@ export default function Sheet() {
 
   /** HP die for a level-up: rolled once and locked (Firestore), reused if it already exists. */
   const levelUpDie = async (level: number) => {
-    if (isDemo || !ownerUid || !id || !user || user.uid !== ownerUid) return rollDie(hitDie); // DM / demo: plain roll
+    const plain = () => { // DM / demo / fallback: plain roll, still shown and logged
+      const v = rollDie(hitDie);
+      announce({ expression: `1d${hitDie}`, mode: "normal", total: v, modifier: 0, nat20: false, nat1: false,
+        rolls: [{ sides: hitDie, value: v, kept: true }] }, `Level Up ${level} – Hit Points (d${hitDie})`, "levelup");
+      return v;
+    };
+    if (isDemo || !ownerUid || !id || !user || user.uid !== ownerUid) return plain();
     const scope = parseScopeId(ownerUid, c.rollScope) ?? scopeOf(ownerUid, c.campaignId, id);
     try {
-      const r = await lockRoll(scope, `${id}_hp${level}`, { label: `Level Up ${level} – Hit Points (d${hitDie})`, sides: hitDie, count: 1, characterId: id });
+      const r = await lockRoll(scope, `${id}_hp${level}`, { label: `Level Up ${level} – Hit Points (d${hitDie})`, sides: hitDie, count: 1, characterId: id, characterName: c.name });
       return Math.min(r.total, hitDie);
     } catch {
-      return rollDie(hitDie);
+      return plain();
     }
   };
 
