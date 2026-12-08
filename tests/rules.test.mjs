@@ -3,7 +3,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import {
-  arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc,
+  arrayRemove, arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc,
   setLogLevel, Timestamp, updateDoc, where,
 } from "firebase/firestore";
 
@@ -386,4 +386,41 @@ describe("party list (characterRefs): players only touch their own refs", () => 
   ok("DM removes any character", () => update("dm", P, { characterRefs: [R1] }));
   ok("DM levels up the whole party", () => update("dm", P, { characterRefs: [{ ...R1, level: 4 }, { ...R2, level: 4 }] }));
   no("outsider changes refs", () => update("p3", P, { characterRefs: [R1] }));
+});
+
+describe("in-app feedback", () => {
+  const ADMIN = "ly7aHqjna7ZoQ4E2SAh5WVvmLve2";
+  const fb = (uid, extra = {}) => ({
+    uid, name: uid, type: "bug", title: "T", text: "Kaputt", context: { path: "/dice", version: "abc" },
+    status: "neu", shotChunks: 0, shotBytes: 0, createdAt: serverTimestamp(), ...extra,
+  });
+  const seedFb = () => env.withSecurityRulesDisabled(async (ctx) => {
+    const a = ctx.firestore();
+    await setDoc(doc(a, "feedback/f1"), { ...fb("p1"), createdAt: Timestamp.now() });
+    await setDoc(doc(a, "feedback/f2"), { ...fb("p2"), createdAt: Timestamp.now() });
+    await setDoc(doc(a, "feedback/f1/shot/0"), { i: 0, uid: "p1", data: Bytes.fromUint8Array(new Uint8Array([1, 2])) });
+  });
+  const bytes = () => ({ i: 0, uid: "p1", data: Bytes.fromUint8Array(new Uint8Array([1, 2, 3])) });
+  ok("user creates own feedback", () => set("p1", "feedback/n1", fb("p1")));
+  no("user creates feedback for someone else", () => set("p1", "feedback/n2", fb("p2")));
+  no("signed-out user creates feedback", () => setDoc(doc(env.unauthenticatedContext().firestore(), "feedback/n3"), fb("p1")));
+  no("feedback with a preset status", () => set("p1", "feedback/n4", fb("p1", { status: "erledigt" })));
+  no("feedback with extra fields", () => set("p1", "feedback/n5", fb("p1", { admin: true })));
+  no("feedback with a forged time", () => set("p1", "feedback/n6", fb("p1", { createdAt: Timestamp.fromMillis(1) })));
+  ok("user reads own feedback", async () => { await seedFb(); await read("p1", "feedback/f1"); });
+  no("user reads someone else's feedback", async () => { await seedFb(); await read("p1", "feedback/f2"); });
+  ok("user lists own feedback", async () => { await seedFb(); await getDocs(query(collection(db("p1"), "feedback"), where("uid", "==", "p1"))); });
+  no("user lists all feedback", async () => { await seedFb(); await getDocs(collection(db("p1"), "feedback")); });
+  no("user changes the status of own feedback", async () => { await seedFb(); await update("p1", "feedback/f1", { status: "erledigt" }); });
+  no("user deletes own feedback", async () => { await seedFb(); await remove("p1", "feedback/f1"); });
+  ok("admin lists all feedback", async () => { await seedFb(); await getDocs(collection(db(ADMIN), "feedback")); });
+  ok("admin sets a status", async () => { await seedFb(); await update(ADMIN, "feedback/f2", { status: "in_arbeit", updatedAt: serverTimestamp() }); });
+  no("admin edits the report text", async () => { await seedFb(); await update(ADMIN, "feedback/f2", { text: "x" }); });
+  ok("user uploads a screenshot chunk before the report", () => set("p1", "feedback/n7/shot/0", bytes()));
+  no("screenshot chunk after the report exists", async () => { await seedFb(); await set("p1", "feedback/f1/shot/1", bytes()); });
+  no("screenshot chunk for someone else", () => set("p1", "feedback/n8/shot/0", { ...bytes(), uid: "p2" }));
+  no("too many screenshot chunks", () => set("p1", "feedback/n9/shot/7", bytes()));
+  ok("user reads own screenshot", async () => { await seedFb(); await read("p1", "feedback/f1/shot/0"); });
+  no("other user reads the screenshot", async () => { await seedFb(); await read("p2", "feedback/f1/shot/0"); });
+  ok("admin reads the screenshot", async () => { await seedFb(); await read(ADMIN, "feedback/f1/shot/0"); });
 });

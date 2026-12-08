@@ -103,3 +103,11 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - 2D fallback (setting "Kurz", no WebGL, reduced motion): 58 px red tiles tumble in (d20 hexagon, d8 diamond, d4 triangle), then the result card.
 - Setting "Würfelanimation An / Kurz / Aus" + 🔊/🔇 (`Dice3DSettings.tsx`, localStorage `tavern.diceAnim`): segmented control, active segment red; shown on the result card and on `/about`. Default "An", or "Kurz" with prefers-reduced-motion.
 - `/about` (Über / Lizenzen): cards per licence; footer links to it and credits dice-box-threejs.
+
+## Feedback (Bug melden / Feature anfragen) – 2026-12-08
+- Entry points: desktop top bar ghost button "💬 Feedback" (SVG speech bubble, 38px tall, 1px `--line` border, left of the avatar); phone: only the hamburger menu entry "💬 Feedback" (drawer-item, same look as the drawer links). Never in the bottom tab bar.
+- Dialog (`src/components/Feedback.tsx`, `Feedback.css`): phone = bottom sheet (full width, max 92dvh, radius 12 on top, `--bg-deep`, sticky header); desktop ≥900px = centred modal 560px (editor 980px). z-index 140 (under the dice overlay 200).
+- Type picker: three equal tiles (🐞 Bug melden / 💡 Feature anfragen / 💬 Sonstiges), 56px tall, active tile red border + inset ring. Fields 44px, textarea ≥110px. Dictation button "🎤 Diktieren" turns red and pulses while listening (no pulse with reduced motion); interim text italic muted under the textarea.
+- Screenshot: checkbox "Screenshot anhängen" (22px, red accent) → captures the page without the dialog → editor. Preview max 260px high on black, actions Bearbeiten / Neu aufnehmen / Entfernen.
+- Editor (`FeedbackEditor.tsx`): toolbar of 44px chips (■ Schwärzen, ✎ Stift, ⬚ Zuschneiden, ⌫ Entfernen; active = gold border/text) + ↶ ↷; canvas on #0b0b0d, max 58dvh; black boxes #000 baked into the pixels, pen #e5322d, crop dims outside with rgba(0,0,0,.55) and a dashed gold frame. Actions: Abbrechen / Neu aufnehmen / Bild hochladen / Übernehmen (primary).
+- `/feedback` page: admin inbox ("Feedback-Eingang") or "Mein Feedback": filter selects (Art, Status), cards with pills (Bug dark red, Feature dark gold, Neu red, In Arbeit blue, Erledigt green), detail card with context list, console errors in monospace on #0b0b0d, screenshot zoom overlay on black.

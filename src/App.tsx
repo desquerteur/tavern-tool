@@ -19,6 +19,9 @@ import Dice3DOverlay from "./components/Dice3DOverlay";
 import About from "./pages/About";
 import RollToasts from "./components/RollToasts";
 import { startRollLog } from "./lib/rollLog";
+import FeedbackHost, { openFeedback } from "./components/Feedback";
+import FeedbackPage from "./pages/FeedbackPage";
+import { installErrorBuffer } from "./lib/feedback";
 import "./App.css";
 
 // Bottom tab bar (phone). Desktop top nav shows these plus MORE.
@@ -77,6 +80,10 @@ function Shell() {
           ))}
         </nav>
         <div className="userbox">
+          <button type="button" className="fb-btn" onClick={openFeedback} aria-label="Feedback geben" title="Feedback geben">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
+            Feedback
+          </button>
           {user ? (
             <NavLink to="/profile" className="btn avatar-btn" title="Profil" aria-label="Profil">
               {user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : (user.displayName ?? "?")[0]}
@@ -99,6 +106,9 @@ function Shell() {
                 <span className="ico">{n.icon}</span>{n.label}
               </NavLink>
             ))}
+            <button type="button" className="drawer-item" onClick={() => { setMenu(false); openFeedback(); }}>
+              <span className="ico">💬</span>Feedback
+            </button>
             <div className="drawer-foot">
               {user ? (
                 <>
@@ -131,6 +141,7 @@ function Shell() {
           <Route path="/login" element={<Login />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/about" element={<About />} />
+          <Route path="/feedback" element={<FeedbackPage />} />
         </Routes>
         <footer className="legal">
           Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus dem System Reference Document 5.2 von Wizards of the Coast LLC,
@@ -143,6 +154,7 @@ function Shell() {
       <DiceFab />
       <Dice3DOverlay />
       <RollToasts />
+      <FeedbackHost />
 
       <nav className="tabbar">
         {NAV.map(n => (
@@ -155,6 +167,7 @@ function Shell() {
   );
 }
 
+installErrorBuffer();
 startRollLog();
 
 export default function App() {

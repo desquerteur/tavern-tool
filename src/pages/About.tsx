@@ -25,6 +25,7 @@ const LIBS = [
   },
   { name: "three.js", by: "three.js authors", license: "MIT", url: "https://github.com/mrdoob/three.js", note: "3D-Darstellung der Würfel." },
   { name: "cannon-es", by: "pmndrs / Stefan Hedman", license: "MIT", url: "https://github.com/pmndrs/cannon-es", note: "Physik der Würfel." },
+  { name: "modern-screenshot", by: "qq15725", license: "MIT", url: "https://github.com/qq15725/modern-screenshot", note: "Screenshots im Feedback-Dialog." },
   { name: "React, React Router, Firebase JS SDK, Vite", by: "jeweilige Autoren", license: "MIT / Apache-2.0", url: "https://github.com/desquerteur/tavern-tool", note: "Grundlage der App." },
 ];
 

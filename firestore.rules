@@ -276,5 +276,41 @@ service cloud.firestore {
       allow create, update: if isCampaignDM(request.resource.data.campaignId);
       allow delete: if isCampaignDM(resource.data.campaignId);
     }
+
+    // In-app feedback (bug reports, feature requests). Authors create their own report and read only
+    // their own; admins (same list as src/lib/feedback.ts) read everything and change the status.
+    // Screenshot chunks (WebP bytes) are written first, only while the report doc does not exist yet.
+    function isFeedbackAdmin() { return signedIn() && request.auth.uid in ['ly7aHqjna7ZoQ4E2SAh5WVvmLve2']; }
+    function feedbackExists(id) { return exists(/databases/$(database)/documents/feedback/$(id)); }
+    match /feedback/{id} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'type', 'title', 'text', 'context', 'status',
+             'shotChunks', 'shotBytes', 'createdAt'])
+        && request.resource.data.type in ['bug', 'feature', 'other']
+        && request.resource.data.status == 'neu'
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && request.resource.data.title is string && request.resource.data.title.size() <= 140
+        && request.resource.data.text is string && request.resource.data.text.size() <= 8000
+        && request.resource.data.context is map
+        && request.resource.data.shotChunks is int && request.resource.data.shotChunks >= 0 && request.resource.data.shotChunks <= 5
+        && request.resource.data.createdAt == request.time;
+      allow get: if isFeedbackAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isFeedbackAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update: if isFeedbackAdmin()
+        && changed().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['neu', 'in_arbeit', 'erledigt', 'abgelehnt'];
+      allow delete: if isFeedbackAdmin();
+
+      match /shot/{n} {
+        allow create: if signedIn() && !feedbackExists(id)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['i', 'uid', 'data'])
+          && request.resource.data.data is bytes
+          && n in ['0', '1', '2', '3', '4'];
+        allow read: if isFeedbackAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+        allow delete: if isFeedbackAdmin();
+      }
+    }
   }
 }

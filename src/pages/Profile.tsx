@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { isFeedbackAdmin } from "../lib/feedback";
 import {
   EmailAuthProvider, GoogleAuthProvider, linkWithCredential, linkWithPopup, reauthenticateWithCredential,
   sendEmailVerification, unlink, updatePassword, updateProfile, verifyBeforeUpdateEmail, type User,
@@ -79,6 +80,14 @@ export default function Profile() {
             <PasswordForm user={user} />
           </Section>
         )}
+
+        <Section title="Mein Feedback">
+          <p className="muted">Deine Fehlermeldungen und Wünsche mit ihrem Status.</p>
+          <div className="row">
+            <Link className="btn" to={isFeedbackAdmin(user.uid) ? "/feedback?mine=1" : "/feedback"}>Mein Feedback</Link>
+            {isFeedbackAdmin(user.uid) && <Link className="btn primary" to="/feedback">Feedback-Eingang</Link>}
+          </div>
+        </Section>
 
         <Section title="Abmelden">
           <button className="danger" onClick={async () => { await logout(); nav("/characters"); }}>Abmelden</button>
