@@ -8,6 +8,7 @@ import Sheet from "./pages/Sheet";
 import Dice from "./pages/Dice";
 import Initiative from "./pages/Initiative";
 import Campaigns from "./pages/Campaigns";
+import Join from "./pages/Join";
 import Maps from "./pages/Maps";
 import Rules from "./pages/Rules";
 import Content from "./pages/Content";
@@ -116,6 +117,8 @@ function Shell() {
           <Route path="/sheet/:uid/:id" element={<Sheet />} />
           <Route path="/campaigns" element={<Campaigns />} />
           <Route path="/campaigns/:id" element={<Campaigns />} />
+          <Route path="/join" element={<Join />} />
+          <Route path="/join/:token" element={<Join />} />
           <Route path="/dice" element={<Dice />} />
           <Route path="/initiative" element={<Initiative />} />
           <Route path="/maps" element={<Maps />} />

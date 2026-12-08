@@ -1,0 +1,38 @@
+/* Invite / join flow and character picker. See style.md (Campaigns → Invite & join). */
+.join { display: flex; flex-direction: column; gap: 16px; }
+.join-code h1 { margin-top: 0; }
+.join-code-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.join-code-form input { flex: 1 1 220px; min-width: 0; }
+.join-closed h2 { margin-top: 0; }
+.join-note { text-align: center; }
+
+.join-picker { display: flex; flex-direction: column; gap: 10px; }
+.join-char { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2, #26262c); }
+.join-char.pre { border-color: var(--gold); }
+.join-char.open { border-color: var(--accent); }
+.join-char-head { display: flex; align-items: center; gap: 12px; padding: 10px 12px; flex-wrap: wrap; }
+.join-char-head .camp-player-text { flex: 1 1 160px; min-width: 0; }
+.join-char-actions { display: flex; gap: 8px; margin-left: auto; }
+.join-char-actions button { min-height: var(--tap); white-space: nowrap; }
+.join-tag { display: block; font-size: 13px; color: var(--muted); }
+.join-tag.warn { color: #ffb4a8; }
+.join-tag.ok { color: var(--ok); }
+.join-diffs { padding: 0 12px 12px; border-top: 1px solid var(--line); }
+.join-diffs p { margin: 10px 0 6px; }
+.join-diffs ul { margin: 0 0 12px; padding-left: 20px; }
+.join-diffs li { margin: 2px 0; }
+.join-diffs .row { flex-wrap: wrap; }
+.join-new { align-self: flex-start; }
+
+/* DM: invite controls and join requests (Gruppe tab) */
+.inv-controls { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.inv-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--tap); }
+.inv-switch input { width: 22px; height: 22px; accent-color: var(--accent); }
+.inv-expiry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inv-expiry input { flex: 1 1 160px; min-width: 0; }
+.inv-off { color: #ffb4a8; font-weight: 700; }
+.req-list { display: flex; flex-direction: column; gap: 10px; }
+.req-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.req-item ul { margin: 6px 0; padding-left: 20px; font-size: 14px; }
+.req-item .row { flex-wrap: wrap; }
+.req-status { font-size: 13px; color: var(--muted); }

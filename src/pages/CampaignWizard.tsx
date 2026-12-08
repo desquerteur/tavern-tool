@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BACKGROUNDS, CLASSES, SPECIES } from "../data/srd";
 import { listPacks, loadEntries } from "../lib/contentPacks";
 import {
-  DEFAULT_SETTINGS, REST_VARIANTS, clampLevel,
+  DEFAULT_SETTINGS, REST_VARIANTS, clampLevel, inviteUrl, readCampaign,
   type AbilityMethod, type CampaignSettings, type HpMethod, type RestVariant,
 } from "../lib/campaigns";
 import { BANNER_MOTIFS, BANNER_PALETTES, Banner } from "./CampaignBanner";
@@ -120,7 +120,8 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
       const id = await onSubmit(result);
       if (mode === "create" && id) {
         setCreatedId(id);
-        setLink(`${location.origin}/campaigns/${id}`);
+        const created = await readCampaign(id);
+        setLink(created?.invite?.token ? inviteUrl(created.invite.token) : `${location.origin}/campaigns/${id}`);
       }
       setStep(6);
     } catch (e) {
@@ -227,9 +228,11 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                   })}
                 </div>
                 {s.abilityMethods.includes("roll") && (
-                  <Toggle label="Neu würfeln erlauben" checked={s.allowRerolls} onChange={(allowRerolls) => set({ allowRerolls })} />
+                  <p className="muted">Jeder Wurf zählt genau einmal – neu würfeln geht nicht. Nur du als DM kannst Würfe eines Spielers zurücksetzen.</p>
                 )}
               </Field>
+              <Toggle label="Freies Bearbeiten" hint="An: Spieler dürfen Klasse, Spezies, Attribute und Zauber ohne deine Freigabe ändern. Aus: solche Änderungen warten auf dich."
+                checked={s.freeEdit ?? false} onChange={(freeEdit) => set({ freeEdit })} />
               <Field label="Hit Points beim Levelaufstieg">
                 <Choice value={s.hpMethod} options={["average", "roll", "max"] as const} labels={HP_LABELS} onChange={(hpMethod) => set({ hpMethod })} />
               </Field>
@@ -291,7 +294,8 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
               <dl>
                 <dt>Startgold</dt><dd>{GOLD_LABELS[s.startGold.mode]}{s.startGold.mode === "fixed" ? ` · ${s.startGold.gp} gp` : ""}</dd>
                 <dt>Ausrüstung</dt><dd>{s.startEquipment === "packages" ? "SRD-Pakete" : "Nur Gold"}</dd>
-                <dt>Attribute</dt><dd>{s.abilityMethods.map((m) => ABILITY_LABELS[m]).join(", ")}{s.allowRerolls ? " · Neu würfeln" : ""}</dd>
+                <dt>Attribute</dt><dd>{s.abilityMethods.map((m) => ABILITY_LABELS[m]).join(", ")}</dd>
+                <dt>Bearbeiten</dt><dd>{s.freeEdit ? "frei" : "mechanische Änderungen nur mit DM-Freigabe"}</dd>
                 <dt>HP pro Level</dt><dd>{HP_LABELS[s.hpMethod]}</dd>
                 <dt>Optionen</dt>
                 <dd>{[s.multiclass && "Multiclassing", s.feats && "Feats", s.encumbrance && "Traglast", s.allowHomebrew && "Homebrew"].filter(Boolean).join(", ") || "Nur Grundregeln"}</dd>
@@ -311,13 +315,15 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
           {step === 6 && (
             <div className="wiz-invite">
               <p>{mode === "create" ? "Deine Kampagne ist bereit. Lade jetzt deine Gruppe ein:" : "Gespeichert. Einladungslink deiner Kampagne:"}</p>
-              <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Einladungslink" />
-              <div className="row">
+              {!link && <p className="muted">Der Einladungslink ist aus oder noch nicht aktiviert – schalte ihn in der Kampagne unter „Gruppe“ ein.</p>}
+              {link && <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Einladungslink" />}
+              {link && <p className="muted">Den Link kannst du jederzeit unter „Gruppe“ ausschalten, erneuern oder befristen.</p>}
+              {link && <div className="row">
                 <button type="button" onClick={() => navigator.clipboard.writeText(link).catch(() => {})}>Link kopieren</button>
                 {typeof navigator.share === "function" && (
                   <button type="button" onClick={() => navigator.share({ title: name, url: link }).catch(() => {})}>Teilen</button>
                 )}
-              </div>
+              </div>}
             </div>
           )}
         </div>

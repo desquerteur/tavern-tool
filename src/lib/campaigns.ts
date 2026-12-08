@@ -1,5 +1,6 @@
 import {
-  addDoc, arrayRemove, arrayUnion, collection, deleteField, doc, getDoc, getDocs, onSnapshot, query, setDoc, updateDoc, where,
+  addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
+  query, runTransaction, setDoc, Timestamp, updateDoc, where,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
@@ -28,7 +29,8 @@ export interface CampaignSettings {
   startGold: { mode: "fixed" | "class" | "rolled"; gp: number };
   startEquipment: "packages" | "gold";
   abilityMethods: AbilityMethod[];
-  allowRerolls: boolean;
+  /** Players may change class/species/abilities/spells without DM approval (firestore.rules editLocked). */
+  freeEdit: boolean;
   hpMethod: HpMethod;
   allowHomebrew: boolean;
   allowedClasses?: string[];   // undefined = all SRD classes
@@ -57,7 +59,7 @@ export const DEFAULT_SETTINGS: CampaignSettings = {
   startGold: { mode: "class", gp: 0 },
   startEquipment: "packages",
   abilityMethods: ["standard", "pointbuy", "roll"],
-  allowRerolls: false,
+  freeEdit: false,
   hpMethod: "average",
   allowHomebrew: false,
   multiclass: false,
@@ -101,7 +103,46 @@ export type CampaignDoc = Omit<Campaign, "characterRefs"> & {
   /** DM toggle: homebrew / imported content allowed for characters here (default false). */
   allowHomebrew?: boolean;
   characterRefs?: CharacterRef[];
+  /** Invite link state (DM-only writes). Joining needs joinToken == invite.token while active and not expired. */
+  invite?: CampaignInvite;
 };
+
+export interface CampaignInvite {
+  active: boolean;
+  token: string;
+  expiresAt?: Timestamp | null;
+}
+
+/** Public invite card at invites/{token}: what a non-member may see before joining. */
+export interface InviteCard {
+  campaignId: string;
+  name: string;
+  description?: string;
+  level?: number;
+  dmName?: string;
+  players?: number;
+  createdAt?: number;
+  active: boolean;
+  expiresAt?: Timestamp | null;
+  banner?: { palette: number; motif: number };
+}
+
+/** Join request for a character that does not fit the campaign rules (campaigns/{cid}/requests/{uid}__{charId}). */
+export interface JoinRequest {
+  id: string;
+  uid: string;
+  playerName: string;
+  characterId: string;
+  characterName: string;
+  level?: number;
+  className?: string;
+  species?: string;
+  diffs: string[];
+  status: "pending" | "approved" | "rejected";
+  createdAt: number;
+  decidedAt?: number;
+  note?: string;
+}
 
 export type ItemHolder = "party" | string; // "party" or a member uid
 
@@ -144,6 +185,7 @@ export const watchCampaign = (id: string, cb: (c: CampaignDoc | null) => void, o
 const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export async function createCampaign(user: User, name: string, description: string, settings: CampaignSettings = DEFAULT_SETTINGS) {
+  const token = newInviteToken();
   const data: Omit<CampaignDoc, "id"> = {
     name,
     description,
@@ -155,30 +197,149 @@ export async function createCampaign(user: User, name: string, description: stri
     level: clampLevel(settings.startLevel),
     settings: clean(settings),
     allowHomebrew: settings.allowHomebrew, // mirror for readers of the top-level flag
+    invite: { active: true, token, expiresAt: null },
   };
-  return (await addDoc(collection(db, "campaigns"), data)).id;
+  const id = (await addDoc(collection(db, "campaigns"), data)).id;
+  await writeInviteCard({ ...data, id });
+  return id;
 }
 
 /** DM: edit name/description/settings later ("Kampagnen-Einstellungen"). The campaign level is not reset. */
-export const saveCampaignSetup = (id: string, name: string, description: string, settings: CampaignSettings) =>
-  updateDoc(ref(id), { name, description, settings: clean(settings), allowHomebrew: settings.allowHomebrew });
+export async function saveCampaignSetup(id: string, name: string, description: string, settings: CampaignSettings) {
+  await updateDoc(ref(id), { name, description, settings: clean(settings), allowHomebrew: settings.allowHomebrew });
+  await syncInviteCard(id);
+}
 
 export const clampLevel = (n: number) => Math.max(1, Math.min(20, Math.round(n) || 1));
 
-// Only members and memberNames may change here (Firestore join rule).
-export const joinCampaign = (id: string, user: User) =>
-  updateDoc(ref(id), { members: arrayUnion(user.uid), [`memberNames.${user.uid}`]: displayName(user) });
+/* ---------- Invite links ---------- */
 
-export function removeMember(c: CampaignDoc, uid: string) {
-  return updateDoc(ref(c.id), {
-    members: arrayRemove(uid),
-    [`memberNames.${uid}`]: deleteField(),
-    characterRefs: (c.characterRefs ?? []).filter((r) => r.uid !== uid),
+const inviteRef = (token: string) => doc(db, "invites", token);
+
+/** 24 url-safe random characters (the rules require at least 16). */
+export function newInviteToken() {
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(bytes, (b) => abc[b & 63]).join("");
+}
+
+export const inviteUrl = (token: string) => `${location.origin}/join/${token}`;
+
+/** Extracts a token from a pasted link ("…/join/<token>") or a bare code. */
+export function parseInviteInput(input: string) {
+  const s = input.trim();
+  const m = /\/join\/([A-Za-z0-9_-]{16,})/.exec(s);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{16,}$/.test(s) ? s : "";
+}
+
+export const inviteExpired = (inv?: { expiresAt?: Timestamp | null }) =>
+  !!inv?.expiresAt && inv.expiresAt.toMillis() <= Date.now();
+
+/** Writes the public card for the campaign's current token (DM only). */
+async function writeInviteCard(c: Omit<CampaignDoc, "id"> & { id: string }) {
+  if (!c.invite?.token) return;
+  const card: InviteCard = {
+    campaignId: c.id,
+    name: c.name,
+    description: c.description ?? "",
+    level: c.level ?? 1,
+    dmName: c.memberNames?.[c.ownerId] ?? "",
+    players: c.members.filter((m) => m !== c.ownerId).length,
+    createdAt: c.createdAt ?? Date.now(),
+    active: c.invite.active === true,
+    expiresAt: c.invite.expiresAt ?? null,
+  };
+  if (c.settings?.banner) card.banner = { palette: c.settings.banner.palette, motif: c.settings.banner.motif };
+  await setDoc(inviteRef(c.invite.token), card); // every field above is defined (Firestore rejects undefined)
+}
+
+/** Re-reads the campaign and refreshes its invite card (name, level, players, active, expiry). */
+export async function syncInviteCard(id: string) {
+  const snap = await getDoc(ref(id));
+  if (!snap.exists()) return;
+  const c = { ...(snap.data() as CampaignDoc), id };
+  await writeInviteCard(c).catch(() => {});
+}
+
+/** DM: switch the link on/off. Old campaigns without a link get a fresh one. */
+export async function setInviteActive(c: CampaignDoc, active: boolean) {
+  const token = c.invite?.token ?? newInviteToken();
+  await updateDoc(ref(c.id), { invite: { active, token, expiresAt: c.invite?.expiresAt ?? null } });
+  await syncInviteCard(c.id);
+}
+
+/** DM: new token – the old link stops working at once. */
+export async function regenerateInvite(c: CampaignDoc) {
+  const old = c.invite?.token;
+  const token = newInviteToken();
+  await updateDoc(ref(c.id), { invite: { active: c.invite?.active ?? true, token, expiresAt: c.invite?.expiresAt ?? null } });
+  await syncInviteCard(c.id);
+  if (old && old !== token) await deleteDoc(inviteRef(old)).catch(() => {});
+  return token;
+}
+
+/** DM: optional expiry (null = never). */
+export async function setInviteExpiry(c: CampaignDoc, date: Date | null) {
+  const token = c.invite?.token ?? newInviteToken();
+  await updateDoc(ref(c.id), {
+    invite: { active: c.invite?.active ?? true, token, expiresAt: date ? Timestamp.fromDate(date) : null },
   });
+  await syncInviteCard(c.id);
+}
+
+export async function getInviteCard(token: string): Promise<InviteCard | null> {
+  const snap = await getDoc(inviteRef(token));
+  return snap.exists() ? (snap.data() as InviteCard) : null;
+}
+
+/** Join with a link token (firestore.rules: only adding yourself, current token, link on, not expired). */
+export async function joinWithToken(token: string, user: User) {
+  const card = await getInviteCard(token);
+  if (!card) throw new Error("Dieser Einladungslink ist ungültig oder wurde ersetzt.");
+  if (!card.active) throw new Error("Der DM hat den Einladungslink ausgeschaltet.");
+  if (inviteExpired(card)) throw new Error("Dieser Einladungslink ist abgelaufen.");
+  try {
+    await updateDoc(ref(card.campaignId), {
+      members: arrayUnion(user.uid), [`memberNames.${user.uid}`]: displayName(user), joinToken: token,
+    });
+  } catch {
+    // Already a member? Then reading works and joining is not needed.
+    const snap = await getDoc(ref(card.campaignId)).catch(() => null);
+    if (!snap?.exists()) throw new Error("Beitritt nicht möglich – der Link ist nicht mehr gültig.");
+  }
+  return card.campaignId;
+}
+
+/** Can the signed-in user read this campaign (= is a member)? */
+export async function readCampaign(id: string): Promise<CampaignDoc | null> {
+  try {
+    const snap = await getDoc(ref(id));
+    return snap.exists() ? { ...(snap.data() as CampaignDoc), id } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** DM removes a player: their characters leave the party list, everyone else's stay (fresh read). */
+export async function removeMember(c: CampaignDoc, uid: string) {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref(c.id));
+    const refs = ((snap.data() as CampaignDoc | undefined)?.characterRefs ?? []) as CharacterRef[];
+    tx.update(ref(c.id), {
+      members: arrayRemove(uid),
+      [`memberNames.${uid}`]: deleteField(),
+      characterRefs: clean(refs.filter((r) => r.uid !== uid)),
+    });
+  });
+  await syncInviteCard(c.id);
 }
 
 /** DM-only in the UI. */
-export const setCampaignLevel = (id: string, level: number) => updateDoc(ref(id), { level: clampLevel(level) });
+export async function setCampaignLevel(id: string, level: number) {
+  await updateDoc(ref(id), { level: clampLevel(level) });
+  await syncInviteCard(id);
+}
 export const setActiveMap = (id: string, mapId: string | null) =>
   updateDoc(ref(id), { activeMapId: mapId ?? deleteField() });
 
@@ -190,14 +351,145 @@ export const refFromCharacter = (uid: string, c: Character & { id: string }): Ch
  * Attach one of the caller's own characters. Also tags the character doc with campaignId,
  * which lets every campaign member (incl. the DM) read that sheet (see firestore.rules).
  */
-export async function attachCharacter(id: string, r: CharacterRef) {
-  await updateDoc(ref(id), { characterRefs: arrayUnion(r) });
-  await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: id });
+/**
+ * Changes the party list from the CURRENT campaign doc (transaction), so a stale snapshot never drops refs
+ * that someone else added meanwhile. A player may have several characters; every change works per characterId.
+ */
+export async function updateRefs(id: string, fn: (refs: CharacterRef[]) => CharacterRef[]) {
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref(id));
+    if (!snap.exists()) throw new Error("Kampagne nicht gefunden.");
+    const refs = ((snap.data() as CampaignDoc).characterRefs ?? []) as CharacterRef[];
+    tx.update(ref(id), { characterRefs: clean(fn(refs)) });
+  });
 }
+
+export async function attachCharacter(id: string, r: CharacterRef) {
+  // Character first: the rules allow campaignId only while it is empty (one campaign at a time).
+  await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: id });
+  await updateRefs(id, (refs) => [...refs.filter((x) => x.characterId !== r.characterId), r]);
+}
+
+/**
+ * DM "Reparieren": characters whose doc says campaignId == this campaign but which are missing from the party
+ * list (e.g. lost through an older leave/detach). Owner uid = users/{uid}/characters/{id}.
+ */
+export async function findOrphanCharacters(c: CampaignDoc): Promise<CharacterRef[]> {
+  const snap = await getDocs(query(collectionGroup(db, "characters"), where("campaignId", "==", c.id)));
+  const fresh = (await readCampaign(c.id)) ?? c;
+  const listed = new Set((fresh.characterRefs ?? []).map((r) => r.characterId));
+  return snap.docs
+    .filter((d) => !listed.has(d.id))
+    .map((d) => {
+      const uid = d.ref.parent.parent?.id ?? "";
+      return refFromCharacter(uid, { ...(d.data() as Character), id: d.id });
+    })
+    .filter((r) => r.uid && fresh.members.includes(r.uid));
+}
+
+/** DM: put the orphaned characters back into the party list. */
+export const repairRefs = (id: string, missing: CharacterRef[]) =>
+  updateRefs(id, (refs) => [...refs.filter((r) => !missing.some((m) => m.characterId === r.characterId)), ...missing]);
+
+/** Clears a character's link to a campaign the owner can no longer read (left, removed or deleted). */
+export const detachStale = (uid: string, characterId: string) =>
+  updateDoc(doc(db, "users", uid, "characters", characterId), { campaignId: deleteField() });
+
+// Play state that a copy starts fresh with.
+const PLAY_STATE = ["campaignId", "pendingEdit", "slotsUsed", "usesUsed", "hitDiceUsed", "spellCasts", "concentration",
+  "deathSaves", "exhaustion", "inspiration", "conditions", "tempHp", "updatedAt"];
+
+/** "Als Kopie hinzufügen": duplicates one of the caller's characters without campaign and play state. */
+export async function copyCharacter(uid: string, c: Character & { id: string }) {
+  const data: Record<string, unknown> = { ...c };
+  delete data.id;
+  for (const k of PLAY_STATE) delete data[k];
+  data.name = `${c.name} (Kopie)`;
+  data.currentHp = c.maxHp;
+  data.tempHp = 0;
+  data.updatedAt = Date.now();
+  data.copiedFrom = c.id;
+  const newRef = await addDoc(collection(db, "users", uid, "characters"), clean(data));
+  return { ...(clean(data) as unknown as Character), id: newRef.id };
+}
+
+/* ---------- Rules check and join requests ---------- */
+
+const METHOD_FROM_CHAR: Record<string, AbilityMethod> = { array: "standard", standard: "standard", pointbuy: "pointbuy", roll: "roll" };
+const METHOD_NAMES: Record<AbilityMethod, string> = { standard: "Standard Array", pointbuy: "Point Buy", roll: "Würfeln" };
+
+/**
+ * Differences between a character and the campaign rules, as German sentences (empty = fits).
+ * srd: the SRD species/background names, so homebrew ones can be spotted.
+ */
+export function checkCharacter(
+  ch: Character & { abilityMethod?: string; classes?: unknown[] },
+  settings: CampaignSettings,
+  campaignLevel: number,
+  srd: { species: string[]; backgrounds: string[] },
+): string[] {
+  const diffs: string[] = [];
+  if (ch.level !== campaignLevel) diffs.push(`Level ${ch.level} statt Kampagnenlevel ${campaignLevel}`);
+  if (settings.allowedClasses?.length && !settings.allowedClasses.includes(ch.className)) {
+    diffs.push(`Klasse ${ch.className} ist in dieser Kampagne nicht erlaubt`);
+  }
+  if (settings.allowedSpecies?.length && !settings.allowedSpecies.includes(ch.species)) {
+    diffs.push(`Spezies ${ch.species} ist nicht erlaubt`);
+  }
+  if (settings.allowedBackgrounds?.length && !settings.allowedBackgrounds.includes(ch.background)) {
+    diffs.push(`Hintergrund ${ch.background} ist nicht erlaubt`);
+  }
+  const method = ch.abilityMethod ? METHOD_FROM_CHAR[ch.abilityMethod] : undefined;
+  if (!method) {
+    diffs.push(ch.abilityMethod === "manual"
+      ? "Attributwerte wurden von Hand eingetragen"
+      : "Attributmethode unbekannt (Charakter aus einer älteren Version)");
+  } else if (settings.abilityMethods?.length && !settings.abilityMethods.includes(method)) {
+    diffs.push(`Attributmethode ${METHOD_NAMES[method]} ist nicht erlaubt`);
+  }
+  if (!settings.allowHomebrew) {
+    if (ch.species && !srd.species.includes(ch.species)) diffs.push(`Spezies ${ch.species} ist kein SRD-Inhalt (Homebrew aus)`);
+    if (ch.background && !srd.backgrounds.includes(ch.background)) diffs.push(`Hintergrund ${ch.background} ist kein SRD-Inhalt (Homebrew aus)`);
+  }
+  if (!settings.multiclass && Array.isArray(ch.classes) && ch.classes.length > 1) diffs.push("Multiclassing ist nicht erlaubt");
+  return diffs;
+}
+
+const requestsCol = (cid: string) => collection(db, "campaigns", cid, "requests");
+
+export async function requestJoin(cid: string, user: User, ch: Character & { id: string }, diffs: string[]) {
+  const data: Omit<JoinRequest, "id"> = {
+    uid: user.uid, playerName: displayName(user), characterId: ch.id, characterName: ch.name,
+    level: ch.level, className: ch.className, species: ch.species, diffs, status: "pending", createdAt: Date.now(),
+  };
+  await setDoc(doc(requestsCol(cid), `${user.uid}__${ch.id}`), clean(data));
+}
+
+/** DM: all requests of the campaign. */
+export const watchRequests = (cid: string, cb: (list: JoinRequest[]) => void, onError?: (e: Error) => void) =>
+  onSnapshot(requestsCol(cid),
+    (s) => cb(s.docs.map((d) => ({ ...(d.data() as Omit<JoinRequest, "id">), id: d.id })).sort((a, b) => b.createdAt - a.createdAt)),
+    (e) => onError?.(e));
+
+/** Player: their own requests, read by id (the rules check the "{uid}__" id prefix, which a query cannot prove). */
+export function watchOwnRequests(cid: string, uid: string, characterIds: string[], cb: (list: JoinRequest[]) => void) {
+  const state: Record<string, JoinRequest> = {};
+  const unsubs = characterIds.map((charId) => onSnapshot(doc(requestsCol(cid), `${uid}__${charId}`), (d) => {
+    if (d.exists()) state[charId] = { ...(d.data() as Omit<JoinRequest, "id">), id: d.id }; else delete state[charId];
+    cb(Object.values(state));
+  }, () => {}));
+  return () => unsubs.forEach((u) => u());
+}
+
+export const decideRequest = (cid: string, id: string, status: "approved" | "rejected", note = "") =>
+  updateDoc(doc(requestsCol(cid), id), { status, decidedAt: Date.now(), note });
+
+export const deleteRequest = (cid: string, id: string) => deleteDoc(doc(requestsCol(cid), id));
 
 /** ownUid: the signed-in user; only their own character doc gets its campaignId cleared. */
 export async function detachCharacter(id: string, r: CharacterRef, ownUid: string) {
-  await updateDoc(ref(id), { characterRefs: arrayRemove(r) });
+  // Only this one character leaves; the player's other characters stay in the party.
+  await updateRefs(id, (refs) => refs.filter((x) => x.characterId !== r.characterId));
   if (r.uid === ownUid) {
     await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: deleteField() }).catch(() => {});
   }
@@ -239,8 +531,9 @@ export const saveDmNotes = (id: string, text: string) => setDoc(dmRef(id, "notes
 
 /** A player leaves: first detach their own characters (member update), then remove themselves (leave rule). */
 export async function leaveCampaign(c: CampaignDoc, uid: string) {
-  const mine = (c.characterRefs ?? []).filter((r) => r.uid === uid);
-  if (mine.length) await updateDoc(ref(c.id), { characterRefs: (c.characterRefs ?? []).filter((r) => r.uid !== uid) });
+  const fresh = await readCampaign(c.id);
+  const mine = (fresh?.characterRefs ?? c.characterRefs ?? []).filter((r) => r.uid === uid);
+  if (mine.length) await updateRefs(c.id, (refs) => refs.filter((r) => r.uid !== uid));
   for (const r of mine) {
     await updateDoc(doc(db, "users", uid, "characters", r.characterId), { campaignId: deleteField() }).catch(() => {});
   }
@@ -261,7 +554,8 @@ export function hpPerLevel(className: string, con: number, method: HpMethod = "a
  */
 export async function levelUpParty(c: CampaignDoc) {
   const failed: string[] = [];
-  const refs = [...(c.characterRefs ?? [])];
+  const refs = [...((await readCampaign(c.id))?.characterRefs ?? c.characterRefs ?? [])];
+  const updated: Record<string, CharacterRef> = {};
   for (let i = 0; i < refs.length; i++) {
     const r = refs[i];
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
@@ -275,15 +569,14 @@ export async function levelUpParty(c: CampaignDoc) {
       await updateDoc(cRef, {
         level, maxHp: ch.maxHp + gain, currentHp: ch.currentHp + gain, updatedAt: Date.now(),
       });
-      refs[i] = { ...r, level, className: ch.className, species: ch.species };
+      updated[r.characterId] = { ...r, level, className: ch.className, species: ch.species };
     } catch {
       failed.push(r.name);
     }
   }
-  await updateDoc(ref(c.id), {
-    level: clampLevel((c.level ?? 1) + 1),
-    characterRefs: JSON.parse(JSON.stringify(refs)),
-  });
+  // Merge into the current list: refs added meanwhile stay, only the levelled ones change.
+  await updateRefs(c.id, (current) => current.map((r) => updated[r.characterId] ?? r));
+  await setCampaignLevel(c.id, (c.level ?? 1) + 1);
   return failed;
 }
 

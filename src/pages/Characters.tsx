@@ -31,6 +31,7 @@ function CharacterCard({ c, demo, onDelete }: { c: Character; demo?: boolean; on
           <div className="mc-line">Level {c.level} · {c.species} · {c.className}</div>
           {c.subclass && <div className="mc-sub">{c.subclass}</div>}
           {demo && <span className="mc-badge">Demo</span>}
+          {!demo && c.campaignId && <span className="mc-badge" style={{ background: "var(--accent)", color: "#fff" }}>In Kampagne</span>}
         </div>
       </Link>
       <div className="mc-card-stats">
@@ -44,6 +45,10 @@ function CharacterCard({ c, demo, onDelete }: { c: Character; demo?: boolean; on
           <button className="ghost" onClick={() => navigate("/builder")}>Eigenen bauen</button>
         ) : (<>
           <button className="ghost" onClick={() => navigate(`/builder/${c.id}`)}>Bearbeiten</button>
+          {c.campaignId
+            ? <button className="ghost" title="Zur Kampagne" onClick={() => navigate(`/campaigns/${c.campaignId}`)}>Kampagne</button>
+            : <button className="ghost" title="Zu Kampagne hinzufügen" aria-label="Zu Kampagne hinzufügen"
+                onClick={() => navigate(`/join?character=${encodeURIComponent(c.id ?? "")}`)}>+ Kampagne</button>}
           <button className="ghost mc-del" onClick={onDelete}>Löschen</button>
         </>)}
       </div>
