@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { login, logout } from "./lib/firebase";
 import { useUser } from "./lib/useUser";
@@ -31,6 +31,28 @@ function Shell() {
   const user = useUser();
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
+
+  // Swipe tabs: drop the right-edge fade once a tab strip is scrolled to its end.
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      const el = e.target as HTMLElement;
+      if (!(el instanceof HTMLElement) || !el.classList.contains("tabs")) return;
+      el.classList.toggle("at-end", el.scrollLeft + el.clientWidth >= el.scrollWidth - 4);
+    };
+    document.addEventListener("scroll", onScroll, true);
+    return () => document.removeEventListener("scroll", onScroll, true);
+  }, []);
+
+  // Keep the active tab of any tab strip in view after a tap.
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement)?.closest?.(".tabs button");
+      if (btn) btn.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
+
   const isActive = (to: string) =>
     loc.pathname.startsWith(to) ||
     (to === "/characters" && (loc.pathname === "/" || loc.pathname.startsWith("/sheet") || loc.pathname.startsWith("/builder")));

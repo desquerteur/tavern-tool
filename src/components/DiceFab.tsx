@@ -138,7 +138,24 @@ export default function DiceFab() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
 
+  const [compact, setCompact] = useState(false);
+
   useEffect(() => setOpen(false), [pathname]);
+
+  // Shrink the button while the page scrolls so it covers less content; restore shortly after.
+  useEffect(() => {
+    let timer: number | undefined;
+    const onScroll = () => {
+      setCompact(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setCompact(false), 900);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -159,7 +176,7 @@ export default function DiceFab() {
 
   return (
     <>
-      <button className="dice-fab" onClick={() => setOpen(true)} aria-label="Würfel öffnen" aria-haspopup="dialog">🎲</button>
+      <button className={compact ? "dice-fab compact" : "dice-fab"} onClick={() => setOpen(true)} aria-label="Würfel öffnen" aria-haspopup="dialog">🎲</button>
       {open && (
         <div className="dice-backdrop" onClick={() => setOpen(false)}>
           <div className="dice-sheet" role="dialog" aria-modal="true" aria-label="Würfel" onClick={(e) => e.stopPropagation()}>

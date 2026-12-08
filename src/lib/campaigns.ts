@@ -378,7 +378,7 @@ export const DEMO_CAMPAIGN: CampaignDoc = {
   description: "Eine Gruppe Abenteurer erkundet die vergessene Zwergenfestung unter dem Schattenfels – Gerüchte sprechen von einem erwachten Drachen.",
   ownerId: DEMO_DM,
   members: [DEMO_DM, "demo-p1", "demo-p2", "demo-p3", "demo-p4"],
-  memberNames: { [DEMO_DM]: "Mira (DM)", "demo-p1": "Jonas", "demo-p2": "Lea", "demo-p3": "Felix", "demo-p4": "Sara" },
+  memberNames: { [DEMO_DM]: "Mira", "demo-p1": "Jonas", "demo-p2": "Lea", "demo-p3": "Felix", "demo-p4": "Sara" },
   characterRefs: [
     { uid: "demo-p1", characterId: "c1", name: "Thorin Eisenfaust", level: 5, className: "Fighter", species: "Dwarf" },
     { uid: "demo-p2", characterId: "c2", name: "Elara Mondlicht", level: 5, className: "Wizard", species: "Elf" },

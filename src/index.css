@@ -69,6 +69,15 @@ label { font-size: 13px; color: var(--muted); font-weight: 500; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .muted { color: var(--muted); }
 .tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 12px; scrollbar-width: none; }
+.tabs { overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { flex: 0 0 auto; white-space: nowrap; scroll-snap-align: start; }
+/* Phone: fade the right edge so it is clear more tabs follow; trailing space lets the last tab scroll clear of the fade. */
+@media (max-width: 899px) {
+  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+  .tabs::after { content: ""; flex: 0 0 32px; }
+  .tabs.at-end { -webkit-mask-image: none; mask-image: none; }
+}
 .tabs button { background: transparent; border: 0; border-radius: 0; color: var(--muted); text-transform: uppercase; font-size: 13px; letter-spacing: .6px; font-weight: 700; }
 .tabs button.active { color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
 .chip { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); font-size: 13px; }

@@ -4,8 +4,13 @@ button.dice-fab {
   bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px + var(--fab-lift, 0px));
   background: var(--accent); border: 2px solid rgba(255,255,255,.18); font-size: 28px; line-height: 1;
   box-shadow: 0 6px 18px rgba(0,0,0,.5);
+  transition: width .18s ease, height .18s ease, font-size .18s ease, opacity .18s ease;
 }
 button.dice-fab:hover { background: var(--accent-hover); }
+/* While scrolling: smaller and translucent so it hides less content. */
+button.dice-fab.compact { width: 44px; height: 44px; font-size: 20px; opacity: .55; }
+/* Reserve room under the last item of every page so the button never covers it. */
+body:has(.dice-fab) .content { padding-bottom: calc(var(--tabbar-h) + 96px + env(safe-area-inset-bottom) + var(--fab-lift, 0px)); }
 /* Pages with their own bottom bar push the button up. */
 body:has(.turn-bar) { --fab-lift: 68px; }
 
