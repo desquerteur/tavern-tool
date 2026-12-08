@@ -3,9 +3,11 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import {
-  arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, setDoc, setLogLevel,
-  updateDoc, where,
+  arrayRemove, arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc,
+  setLogLevel, Timestamp, updateDoc, where,
 } from "firebase/firestore";
+
+const TOKEN = "tok_abcdefghijklmnop";
 
 setLogLevel("silent"); // denied requests are expected
 
@@ -46,8 +48,17 @@ beforeEach(async () => {
     const seed = (path, data) => setDoc(doc(admin, path), data);
     await seed(C, {
       ownerId: "dm", members: ["dm", "p1", "p2"], memberNames: { dm: "DM", p1: "P1", p2: "P2" },
-      name: "X", level: 3, notes: "",
+      name: "X", level: 3, notes: "", invite: { active: true, token: TOKEN },
     });
+    await seed("campaigns/c2", { ownerId: "dm2", members: ["dm2", "p1"], memberNames: {}, name: "Y", invite: { active: false, token: "z".repeat(20) } });
+    await seed("campaigns/free", { ownerId: "dm", members: ["dm", "p1"], memberNames: {}, name: "F", settings: { freeEdit: true } });
+    await seed("users/p1/characters/freech", character("p1", { campaignId: "free", className: "Fighter" }));
+    await seed("users/p1/characters/solo", character("p1", { className: "Fighter" }));
+    await seed(`${C}/rolls/p1__ab0`, { uid: "p1", key: "ab0", dice: [6, 6, 6, 1], drop: 3, total: 18, reset: false, resets: 0 });
+    await seed(`${C}/rolls/p2__ab0`, { uid: "p2", key: "ab0", dice: [1, 1, 1, 1], drop: 0, total: 3, reset: true, resets: 1 });
+    await seed("users/p1/rolls/solo__ab0", { uid: "p1", key: "ab0", dice: [3, 3, 3, 3], total: 9, reset: false });
+    await seed(`${CH1}/history/h1`, { by: "p1", at: 1, changes: ["name"] });
+    await seed("invites/" + TOKEN, { campaignId: "c1", name: "X" });
     await seed(CH1, character("p1", { campaignId: "c1" }));
     await seed(CH2, character("p2", { campaignId: "c1" }));
     await seed(CH3, character("p3"));
@@ -82,11 +93,11 @@ describe("characters", () => {
   no("player updates another player's HP", () => update("p1", CH2, { currentHp: 1 }));
   no("player updates another player's name", () => update("p1", CH2, { name: "Z" }));
   no("player deletes another player's character", () => remove("p1", CH2));
-  no("DM updates character name", () => update("dm", CH1, { name: "Z" }));
-  no("DM updates character ac", () => update("dm", CH1, { ac: 1 }));
-  no("DM updates character notes", () => update("dm", CH1, { notes: "z" }));
-  no("DM updates character spells", () => update("dm", CH1, { spells: ["fireball"] }));
-  no("DM updates character abilities", () => update("dm", CH1, { abilities: { str: 20 } }));
+  // The DM may edit anything on a campaign character (17:22 brief), except owner and campaign link.
+  ok("DM updates character name, ac, notes", () => update("dm", CH1, { name: "Z", ac: 1, notes: "z" }));
+  ok("DM updates character spells and abilities", () => update("dm", CH1, { spells: ["fireball"], abilities: { str: 20 } }));
+  ok("DM approves a pending edit", () => update("dm", CH1, { className: "Wizard", pendingEdit: deleteField() }));
+  no("DM changes character ownerId", () => update("dm", CH1, { ownerId: "dm" }));
   no("DM reads a removed player's character", async () => {
     await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C), { members: ["dm", "p2"] }, { merge: true }));
     await read("dm", CH1);
@@ -99,7 +110,7 @@ describe("characters", () => {
   ok("player stages chunks before writing a new map doc", () => set("p1", `${C}/maps/brandnew/chunks/0`, { d: "y" }));
   no("DM changes character campaignId", () => update("dm", CH1, { campaignId: "c2" }));
   no("DM removes character campaignId", () => update("dm", CH1, { campaignId: deleteField() }));
-  no("DM mixes allowed and forbidden fields", () => update("dm", CH1, { currentHp: 1, name: "Z" }));
+  no("DM mixes allowed and forbidden fields", () => update("dm", CH1, { currentHp: 1, ownerId: "dm" }));
   no("DM deletes a character", () => remove("dm", CH1));
   no("outsider reads a campaign character", () => read("p3", CH1));
   no("DM reads a character outside any campaign", () => read("dm", CH3));
@@ -107,9 +118,35 @@ describe("characters", () => {
 });
 
 describe("campaign document", () => {
-  ok("outsider reads campaign (invite link)", () => read("p3", C));
-  ok("outsider joins, adding only self", () =>
+  ok("member reads campaign", () => read("p1", C));
+  no("outsider reads campaign doc", () => read("p3", C));
+  ok("outsider joins with the current invite token, adding only self", () =>
+    update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: TOKEN }));
+  no("outsider joins without a token", () =>
     update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3" }));
+  no("outsider joins with a wrong token", () =>
+    update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: "x".repeat(20) }));
+  no("outsider joins while the invite link is switched off", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C), { invite: { active: false, token: TOKEN } }, { merge: true }));
+    await update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: TOKEN });
+  });
+  no("outsider joins with the old token after a new link was made", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C), { invite: { active: true, token: "n".repeat(24) } }, { merge: true }));
+    await update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: TOKEN });
+  });
+  no("outsider joins with an expired link", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C),
+      { invite: { active: true, token: TOKEN, expiresAt: Timestamp.fromMillis(Date.now() - 60_000) } }, { merge: true }));
+    await update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: TOKEN });
+  });
+  ok("outsider joins before the expiry date", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C),
+      { invite: { active: true, token: TOKEN, expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000) } }, { merge: true }));
+    await update("p3", C, { members: arrayUnion("p3"), "memberNames.p3": "P3", joinToken: TOKEN });
+  });
+  ok("DM switches the invite link off and makes a new token", () =>
+    update("dm", C, { invite: { active: false, token: "n".repeat(24) } }));
+  no("player switches the invite link on", () => update("p1", C, { invite: { active: true, token: "p".repeat(24) } }));
   ok("player leaves, removing only self", () =>
     update("p1", C, { members: arrayRemove("p1"), "memberNames.p1": deleteField() }));
   ok("DM updates level and activeMapId", () => update("dm", C, { level: 4, activeMapId: "m1" }));
@@ -129,11 +166,11 @@ describe("campaign document", () => {
   no("leaving player renames another player", () =>
     update("p1", C, { members: arrayRemove("p1"), "memberNames.p2": "lol" }));
   no("outsider joins while removing someone", () =>
-    update("p3", C, { members: ["dm", "p1", "p3"], "memberNames.p3": "P3" }));
+    update("p3", C, { members: ["dm", "p1", "p3"], "memberNames.p3": "P3", joinToken: TOKEN }));
   no("outsider joins adding two uids", () =>
-    update("p3", C, { members: arrayUnion("p3", "p4"), "memberNames.p3": "P3" }));
+    update("p3", C, { members: arrayUnion("p3", "p4"), "memberNames.p3": "P3", joinToken: TOKEN }));
   no("outsider joins and renames a member", () =>
-    update("p3", C, { members: arrayUnion("p3"), "memberNames.p1": "lol" }));
+    update("p3", C, { members: arrayUnion("p3"), "memberNames.p1": "lol", joinToken: TOKEN }));
   no("outsider edits notes", () => update("p3", C, { notes: "x" }));
   no("player deletes the campaign", () => remove("p1", C));
 });
@@ -197,4 +234,77 @@ describe("maps, chunks, presets", () => {
   no("player overwrites a chunk", () => set("p1", `${C}/maps/visible/chunks/0`, { d: "y" }));
   no("player deletes a chunk", () => remove("p1", `${C}/maps/own/chunks/0`));
   no("player writes preset", () => set("p1", `${C}/presets/pre2`, { name: "Q" }));
+});
+
+describe("locked rolls", () => {
+  const roll = (uid, key, extra = {}) => ({ uid, key, label: "x", sides: 6, dice: [4, 4, 4, 4], drop: 0, total: 12,
+    at: serverTimestamp(), reset: false, resets: 0, campaignId: "c1", ...extra });
+  ok("player rolls a new campaign roll once", () => set("p1", `${C}/rolls/p1__ab1`, roll("p1", "ab1")));
+  no("player overwrites a locked campaign roll", () => set("p1", `${C}/rolls/p1__ab0`, roll("p1", "ab0")));
+  no("player updates a locked roll total", () => update("p1", `${C}/rolls/p1__ab0`, { total: 18, dice: [6, 6, 6, 6] }));
+  no("player deletes a locked roll", () => remove("p1", `${C}/rolls/p1__ab0`));
+  no("player marks own roll as reset", () => update("p1", `${C}/rolls/p1__ab0`, { reset: true }));
+  no("player writes a roll in another player's name", () => set("p1", `${C}/rolls/p2__ab3`, roll("p2", "ab3")));
+  no("player writes a roll with a client timestamp", () => set("p1", `${C}/rolls/p1__ab2`, roll("p1", "ab2", { at: 5 })));
+  no("player creates a roll already marked reset", () => set("p1", `${C}/rolls/p1__ab2`, roll("p1", "ab2", { reset: true })));
+  ok("player re-rolls once after a DM reset", () =>
+    update("p2", `${C}/rolls/p2__ab0`, { dice: [5, 5, 5, 2], drop: 3, total: 15, at: serverTimestamp(), reset: false }));
+  no("player changes the reset counter while re-rolling", () =>
+    update("p2", `${C}/rolls/p2__ab0`, { dice: [5, 5, 5, 2], total: 15, at: serverTimestamp(), reset: false, resets: 0 }));
+  ok("player reads own roll", () => read("p1", `${C}/rolls/p1__ab0`));
+  no("player reads another player's roll", () => read("p1", `${C}/rolls/p2__ab0`));
+  ok("DM reads a player's rolls", () => getDocs(query(collection(db("dm"), `${C}/rolls`), where("uid", "==", "p1"))));
+  ok("DM resets a roll", () => update("dm", `${C}/rolls/p1__ab0`, { reset: true, resetAt: serverTimestamp(), resets: 1, history: [{ total: 18 }] }));
+  no("DM rewrites a roll result", () => update("dm", `${C}/rolls/p1__ab0`, { total: 3 }));
+  no("outsider writes a campaign roll", () => set("p3", `${C}/rolls/p3__ab0`, roll("p3", "ab0")));
+  ok("solo roll created once", () => set("p1", "users/p1/rolls/new__ab0", roll("p1", "ab0", { campaignId: null })));
+  no("solo roll overwritten", () => set("p1", "users/p1/rolls/solo__ab0", roll("p1", "ab0", { campaignId: null })));
+  no("solo roll deleted", () => remove("p1", "users/p1/rolls/solo__ab0"));
+});
+
+describe("editing characters in a campaign", () => {
+  ok("player edits name, notes, appearance", () => update("p1", CH1, { name: "N", notes: "x", appearance: "tall", backstory: "b" }));
+  ok("player plays (HP, slots, equipment, prepared spells)", () =>
+    update("p1", CH1, { currentHp: 2, slotsUsed: { 1: 1 }, equipment: ["Rope"], preparedSpells: ["Shield"] }));
+  ok("player levels up (level + 1 with new spells and HP)", () => update("p1", CH1, { level: 4, maxHp: 16, spells: ["Fireball"] }));
+  ok("player asks the DM for a mechanical change (pendingEdit)", () => update("p1", CH1, { pendingEdit: { changes: { className: "Wizard" } } }));
+  no("player changes class without approval", () => update("p1", CH1, { className: "Wizard" }));
+  no("player changes abilities without a level-up", () => update("p1", CH1, { abilities: { str: 20 } }));
+  no("player changes spells outside a level-up", () => update("p1", CH1, { spells: ["Wish"] }));
+  no("player jumps two levels", () => update("p1", CH1, { level: 5, abilities: { str: 20 } }));
+  no("player overwrites stored ability rolls", () => update("p1", CH1, { abilityRolls: [{ dice: [6, 6, 6, 6], drop: 0 }] }));
+  no("player changes species during a level-up", () => update("p1", CH1, { level: 4, species: "Elf" }));
+  ok("free editing on: player changes class", () => update("p1", "users/p1/characters/freech", { className: "Wizard" }));
+  ok("outside a campaign: player changes everything", () => update("p1", "users/p1/characters/solo", { className: "Wizard", abilities: { str: 18 } }));
+  ok("player adds a history entry", () => set("p1", `${CH1}/history/h2`, { by: "p1", at: serverTimestamp(), changes: ["name"] }));
+  ok("DM reads the history", () => getDocs(collection(db("dm"), `${CH1}/history`)));
+  ok("DM adds a history entry", () => set("dm", `${CH1}/history/h3`, { by: "dm", at: serverTimestamp(), changes: ["className"] }));
+  no("player edits a history entry", () => update("p1", `${CH1}/history/h1`, { changes: [] }));
+  no("player deletes a history entry", () => remove("p1", `${CH1}/history/h1`));
+  no("history entry in someone else's name", () => set("p1", `${CH1}/history/h4`, { by: "dm", at: serverTimestamp() }));
+  no("other player reads the history", () => getDocs(collection(db("p2"), `${CH1}/history`)));
+});
+
+describe("one campaign per character, invites, join requests", () => {
+  no("character moves straight from one campaign to another", () => update("p1", CH1, { campaignId: "c2" }));
+  ok("character leaves its campaign", () => update("p1", CH1, { campaignId: deleteField() }));
+  ok("free character joins a campaign its owner belongs to", () => update("p1", "users/p1/characters/solo", { campaignId: "c2" }));
+  no("character joins a campaign its owner is not in", () => update("p3", CH3, { campaignId: "c1" }));
+  no("character created directly in a foreign campaign", () => set("p3", "users/p3/characters/x", character("p3", { campaignId: "c1" })));
+  ok("anyone signed in reads an invite card by token", () => read("p3", "invites/" + TOKEN));
+  no("listing invite cards", () => getDocs(collection(db("p3"), "invites")));
+  ok("DM writes an invite card", () => set("dm", "invites/" + "n".repeat(24), { campaignId: "c1", name: "X" }));
+  no("player writes an invite card", () => set("p1", "invites/" + "q".repeat(24), { campaignId: "c1", name: "X" }));
+  ok("DM deletes the old invite card", () => remove("dm", "invites/" + TOKEN));
+  ok("player sends a join request", () => set("p1", `${C}/requests/p1__solo`, { uid: "p1", characterId: "solo", status: "pending" }));
+  no("player approves own request", () => set("p1", `${C}/requests/p1__solo`, { uid: "p1", characterId: "solo", status: "approved" }));
+  no("player files a request for someone else", () => set("p1", `${C}/requests/p2__x`, { uid: "p2", characterId: "x", status: "pending" }));
+  ok("DM approves a request", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), `${C}/requests/p1__solo`), { uid: "p1", characterId: "solo", status: "pending" }));
+    await update("dm", `${C}/requests/p1__solo`, { status: "approved", decidedAt: 1 });
+  });
+  no("other player reads a request", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), `${C}/requests/p1__solo`), { uid: "p1", characterId: "solo", status: "pending" }));
+    await read("p2", `${C}/requests/p1__solo`);
+  });
 });
