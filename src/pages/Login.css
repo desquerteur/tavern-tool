@@ -1,0 +1,41 @@
+/* Login + profile screens. Tokens and rules: style.md › "Login & profile" */
+.login-page { display: flex; justify-content: center; padding: 8px 0 24px; }
+.login-card { width: 100%; max-width: 420px; padding: 24px 20px; }
+.login-card h1 { text-align: center; margin-bottom: 4px; }
+.login-sub { text-align: center; font-size: 14px; margin: 0 0 20px; }
+
+.google-btn {
+  width: 100%; min-height: 48px; background: #fff; color: #1f1f1f; border-color: #fff;
+  font-weight: 600; gap: 10px;
+}
+.google-btn:hover { background: #ececec; border-color: #ececec; }
+.g-icon { flex: 0 0 auto; }
+
+.login-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
+.login-or::before, .login-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.login-methods { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-bottom: 16px; }
+.login-methods button { border: 0; border-radius: 0; background: transparent; color: var(--muted); font-weight: 600; }
+.login-methods button.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
+
+.login-form label { display: flex; flex-direction: column; gap: 6px; }
+.login-form .opt, .login-form .hint { font-weight: 400; font-size: 12px; }
+.login-form .primary { width: 100%; min-height: 48px; margin-top: 4px; }
+.pw-wrap { position: relative; display: flex; }
+.pw-wrap input { padding-right: 96px; }
+.pw-wrap .pw-toggle { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-height: 40px; border: 0; color: var(--muted); font-size: 13px; padding: 0 12px; }
+
+.login-note { margin: 0; font-size: 13px; color: var(--muted); background: rgba(214,167,66,.08); border: 1px solid rgba(214,167,66,.35); border-radius: var(--radius); padding: 10px 12px; }
+.login-err { margin: 0; font-size: 14px; color: #ffb3b3; background: rgba(197,49,49,.14); border: 1px solid #6b2b2b; border-radius: var(--radius); padding: 10px 12px; }
+.login-info { margin: 0; font-size: 14px; color: #bfe8cd; background: rgba(63,155,98,.14); border: 1px solid #2f6b47; border-radius: var(--radius); padding: 10px 12px; }
+
+button.link-btn { background: none; border: 0; color: var(--gold); padding: 0 4px; min-height: var(--tap); font-weight: 500; white-space: normal; }
+button.link-btn:hover { text-decoration: underline; }
+.login-form > .link-btn { align-self: center; }
+.login-switch { text-align: center; margin: 12px 0 0; font-size: 14px; }
+.login-fine { text-align: center; font-size: 12px; margin: 8px 0 0; }
+
+/* App shell hooks for the login entry points (App.tsx userbox + drawer foot) */
+.userbox a.avatar-btn { color: var(--text); }
+.drawer .drawer-foot a.btn { width: 100%; min-height: var(--tap); padding: 0 16px; justify-content: center; color: #fff; }
+.drawer .drawer-foot > a:not(.btn) { padding: 0 4px; margin-bottom: 8px; }

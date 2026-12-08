@@ -1,0 +1,25 @@
+/* Profile screen. Tokens and rules: style.md › "Login & profile" */
+.profile-page { max-width: 960px; margin: 0 auto; }
+.profile-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); align-items: start; }
+.profile-section h2 { margin: 0; }
+.profile-section h3 { margin: 4px 0 0; font-size: 16px; }
+.profile-section .small { font-size: 13px; margin: 0; }
+.profile-section .google-btn { width: 100%; }
+
+.profile-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.profile-avatar {
+  flex: 0 0 56px; width: 56px; height: 56px; border-radius: 50%; overflow: hidden;
+  display: grid; place-items: center; background: var(--accent); color: #fff;
+  font: 700 24px var(--font-head); text-transform: uppercase;
+}
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-id-text { display: flex; flex-direction: column; min-width: 0; }
+.profile-id-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.method-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.method-list li { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 8px 12px; background: #141417; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.method-ico { flex: 0 0 24px; display: grid; place-items: center; font-size: 18px; }
+.method-text { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 14px; }
+.method-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.method-remove { flex: 0 0 auto; font-size: 13px; padding: 0 10px; }
+.add-pw { border-top: 1px solid var(--line); padding-top: 12px; }

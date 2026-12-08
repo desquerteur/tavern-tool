@@ -30,7 +30,8 @@
           "https://dnd-tavern-tool.web.app",
           "https://dnd-tavern-tool.firebaseapp.com"
         ]
-      }
+      },
+      "emailPassword": true
     }
   }
 }

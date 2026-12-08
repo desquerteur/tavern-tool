@@ -43,6 +43,13 @@ Single source of truth for the look. Any design change updates this file first. 
 - Fixed bottom elements on phone (builder Back/Next, dice FAB) sit **above** the tab bar: `bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px)`.
 - Dice FAB: 58 px at rest, shrinks to 44 px at 55 % opacity while the page scrolls; pages with the FAB get extra bottom padding (`--tabbar-h + 96px`) so the last item is never covered.
 
+## Login & profile (`src/pages/Login.tsx`, `Profile.tsx`, `Login.css`, `Profile.css`)
+- **Entry points:** logged out, the top bar shows a red “Anmelden” link to `/login?next=<current path>` (hidden on /login itself); the drawer foot shows the same as a full-width red button. Logged in, the avatar circle links to `/profile`; the drawer foot shows “Profil” (drawer-link style) above “Abmelden”.
+- **Login card:** single centred `.card`, max-width 420 px, 24/20 px padding, heading centred (Roboto Slab). Order like the familiar pattern: white **“Mit Google anmelden”** button (`.google-btn`: white background, #1f1f1f text, official 4-colour G icon, 48 px tall) → divider “ODER” (uppercase 13 px muted, 1 px `--line` rules each side) → segmented control **E-Mail | Telefon** (`.login-methods`: 2-column, 1 px `--line` border, active = `--surface-2` with a 3 px red inset bottom line) → form.
+- **Form:** labels stacked above inputs (gap 6 px), full-width red submit 48 px, password field with an inline ghost “Zeigen/Verbergen” toggle on the right. Register mode adds optional “Anzeigename” and “Passwort bestätigen” (min. 8 chars hint, 12 px). Links (“Passwort vergessen?”, “Registrieren/Anmelden” switch) are `button.link-btn` in `--gold`, 44 px tap height.
+- **Messages:** `.login-err` red tint (rgba(197,49,49,.14), border #6b2b2b, text #ffb3b3); `.login-info` green tint (rgba(63,155,98,.14), border #2f6b47, text #bfe8cd); `.login-note` gold tint (rgba(214,167,66,.08), border rgba(214,167,66,.35), muted text) – used for the “no SMS reset” notice on phone accounts.
+- **Profile:** `.profile-grid` of `.card` sections (auto-fit, min 360 px → 1 column on phone, max page width 960 px): Konto (56 px avatar circle, red fallback with initial; display-name form), Anmeldemethoden (`.method-list` rows on #141417 with icon, label + muted detail, ellipsis on overflow), Wiederherstellung (phone accounts only), Passwort ändern, Abmelden (`.danger`).
+
 ## Components (global classes in `src/index.css`)
 - `button` / `.btn` default (dark), `.primary` (red, uppercase, bold), `.ghost`, `.danger`.
 - `.card` dark card; `.panel-light` parchment panel.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { login, logout } from "./lib/firebase";
+import { logout } from "./lib/firebase";
 import { useUser } from "./lib/useUser";
 import Characters from "./pages/Characters";
 import Builder from "./pages/Builder";
@@ -11,6 +11,8 @@ import Campaigns from "./pages/Campaigns";
 import Maps from "./pages/Maps";
 import Rules from "./pages/Rules";
 import Content from "./pages/Content";
+import Login from "./pages/Login";
+import Profile from "./pages/Profile";
 import DiceFab from "./components/DiceFab";
 import "./App.css";
 
@@ -57,6 +59,8 @@ function Shell() {
     loc.pathname.startsWith(to) ||
     (to === "/characters" && (loc.pathname === "/" || loc.pathname.startsWith("/sheet") || loc.pathname.startsWith("/builder")));
 
+  const loginHref = "/login?next=" + encodeURIComponent(loc.pathname + loc.search);
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -69,10 +73,12 @@ function Shell() {
         </nav>
         <div className="userbox">
           {user ? (
-            <button className="avatar-btn" onClick={logout} title="Abmelden">
+            <NavLink to="/profile" className="btn avatar-btn" title="Profil" aria-label="Profil">
               {user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : (user.displayName ?? "?")[0]}
-            </button>
-          ) : user === null ? <button className="primary login-btn" onClick={login}>Anmelden</button> : null}
+            </NavLink>
+          ) : user === null && !loc.pathname.startsWith("/login") ? (
+            <NavLink to={loginHref} className="btn primary login-btn">Anmelden</NavLink>
+          ) : null}
         </div>
       </header>
 
@@ -89,8 +95,12 @@ function Shell() {
               </NavLink>
             ))}
             <div className="drawer-foot">
-              {user ? <button onClick={() => { logout(); setMenu(false); }}>Abmelden</button>
-                    : <button className="primary" onClick={login}>Mit Google anmelden</button>}
+              {user ? (
+                <>
+                  <NavLink to="/profile" onClick={() => setMenu(false)} className={isActive("/profile") ? "active" : ""}><span className="ico">👤</span>Profil</NavLink>
+                  <button onClick={() => { logout(); setMenu(false); }}>Abmelden</button>
+                </>
+              ) : <NavLink to={loginHref} onClick={() => setMenu(false)} className="btn primary">Anmelden</NavLink>}
             </div>
           </aside>
         </div>
@@ -111,6 +121,8 @@ function Shell() {
           <Route path="/maps" element={<Maps />} />
           <Route path="/rules" element={<Rules />} />
           <Route path="/content" element={<Content />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/profile" element={<Profile />} />
         </Routes>
         <footer className="legal">
           Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus dem System Reference Document 5.2 von Wizards of the Coast LLC,
