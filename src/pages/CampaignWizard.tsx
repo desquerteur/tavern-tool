@@ -233,6 +233,8 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
               </Field>
               <Toggle label="Freies Bearbeiten" hint="An: Spieler dürfen Klasse, Spezies, Attribute und Zauber ohne deine Freigabe ändern. Aus: solche Änderungen warten auf dich."
                 checked={s.freeEdit ?? false} onChange={(freeEdit) => set({ freeEdit })} />
+              <Toggle label="Spieler nutzen die Gruppenkasse" hint="An: Spieler dürfen selbst Geld in die Gruppenkasse einzahlen und entnehmen. Aus: nur du."
+                checked={s.playersUseFunds ?? false} onChange={(playersUseFunds) => set({ playersUseFunds })} />
               <Field label="Hit Points beim Levelaufstieg">
                 <Choice value={s.hpMethod} options={["average", "roll", "max"] as const} labels={HP_LABELS} onChange={(hpMethod) => set({ hpMethod })} />
               </Field>

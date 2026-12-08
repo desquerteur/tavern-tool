@@ -167,6 +167,10 @@ service cloud.firestore {
       match /state/inventory {
         allow read: if isCampaignMember(cid);
         allow write: if isCampaignDM(cid);
+        // Gruppenkasse: players may change only coins and their log, and only if the DM allows it.
+        allow update: if isCampaignMember(cid)
+          && campaign(cid).get('settings', {}).get('playersUseFunds', false) == true
+          && changed().hasOnly(['coins', 'coinLog']);
       }
       match /state/settings {
         allow read: if isCampaignMember(cid);

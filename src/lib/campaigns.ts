@@ -6,6 +6,7 @@ import type { User } from "firebase/auth";
 import { db } from "./firebase";
 import type { Campaign, Character, SavedMap } from "./types";
 import { getClass } from "../data/srd";
+import type { CoinLogEntry } from "./coins";
 
 /**
  * A character attached to a campaign. level/className/species are a snapshot taken when attaching,
@@ -31,6 +32,8 @@ export interface CampaignSettings {
   abilityMethods: AbilityMethod[];
   /** Players may change class/species/abilities/spells without DM approval (firestore.rules editLocked). */
   freeEdit: boolean;
+  /** Players may add to / take from the group funds (firestore.rules state/inventory). Default off. */
+  playersUseFunds?: boolean;
   hpMethod: HpMethod;
   allowHomebrew: boolean;
   allowedClasses?: string[];   // undefined = all SRD classes
@@ -60,6 +63,7 @@ export const DEFAULT_SETTINGS: CampaignSettings = {
   startEquipment: "packages",
   abilityMethods: ["standard", "pointbuy", "roll"],
   freeEdit: false,
+  playersUseFunds: false,
   hpMethod: "average",
   allowHomebrew: false,
   multiclass: false,
@@ -156,7 +160,7 @@ export interface PartyItem {
 }
 
 export type Coins = { cp: number; sp: number; ep: number; gp: number; pp: number };
-export interface PartyInventory { items: PartyItem[]; coins: Coins }
+export interface PartyInventory { items: PartyItem[]; coins: Coins; coinLog?: CoinLogEntry[] }
 export const EMPTY_INVENTORY: PartyInventory = { items: [], coins: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 } };
 
 /** kind "azgaar": self-hosted world map (gzip chunks in maps/{id}/chunks, see azgaarStore). */
@@ -508,11 +512,14 @@ const invRef = (id: string) => doc(db, "campaigns", id, "state", "inventory");
 export const watchInventory = (id: string, cb: (inv: PartyInventory) => void, onError: (e: Error) => void) =>
   onSnapshot(invRef(id), (d) => {
     const data = d.data() as Partial<PartyInventory> | undefined;
-    cb({ items: data?.items ?? [], coins: { ...EMPTY_INVENTORY.coins, ...(data?.coins ?? {}) } });
+    cb({ items: data?.items ?? [], coins: { ...EMPTY_INVENTORY.coins, ...(data?.coins ?? {}) }, coinLog: data?.coinLog ?? [] });
   }, onError);
 
 // Firestore rejects undefined fields, so strip them before writing.
-export const saveInventory = (id: string, inv: PartyInventory) => setDoc(invRef(id), JSON.parse(JSON.stringify(inv)));
+// Items only: coins and their log change through coins.ts changeGroupCoins (transaction), so an item edit
+// never overwrites a coin change made at the same time.
+export const saveInventory = (id: string, inv: PartyInventory) =>
+  setDoc(invRef(id), JSON.parse(JSON.stringify({ items: inv.items })), { merge: true });
 
 // DM-only data (campaigns/{id}/dm/*): hidden items and secret notes.
 const dmRef = (id: string, name: string) => doc(db, "campaigns", id, "dm", name);

@@ -308,3 +308,20 @@ describe("one campaign per character, invites, join requests", () => {
     await read("p2", `${C}/requests/p1__solo`);
   });
 });
+
+describe("coin purse and group funds", () => {
+  const purse = { coins: { cp: 0, sp: 5, ep: 0, gp: 12, pp: 0 }, coinLog: [{ t: 1, delta: { gp: 2 }, note: "Loot" }] };
+  const usesFunds = (on) => env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), C), { settings: { playersUseFunds: on } }, { merge: true }));
+  ok("owner changes own purse", () => update("p1", CH1, purse));
+  ok("owner changes own purse in a locked campaign", () => update("p1", CH1, { coins: { gp: 1 }, equipment: ["Rope"] }));
+  no("player changes another player's purse", () => update("p1", CH2, purse));
+  no("outsider changes a campaign character's purse", () => update("p3", CH1, purse));
+  ok("DM changes a purse in own campaign", () => update("dm", CH1, purse));
+  no("other campaign's DM changes the purse", () => update("dm2", CH1, purse));
+  ok("DM changes the group funds", () => update("dm", `${C}/state/inventory`, purse));
+  no("player takes from group funds when the setting is off", () => update("p1", `${C}/state/inventory`, purse));
+  ok("player uses group funds when the DM allows it", async () => { await usesFunds(true); await update("p1", `${C}/state/inventory`, purse); });
+  no("player changes items via the funds permission", async () => { await usesFunds(true); await update("p1", `${C}/state/inventory`, { items: [1] }); });
+  no("outsider uses group funds even when allowed", async () => { await usesFunds(true); await update("p3", `${C}/state/inventory`, purse); });
+});

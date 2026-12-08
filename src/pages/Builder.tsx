@@ -21,6 +21,7 @@ import { SCHOLAR_SKILLS, SUBCLASS_LEVEL, expertiseCount, spellSlots, subclassOf 
 import { ALL_SPELLS } from "../data/spellDetails";
 import { BACKGROUND_META, SPECIES_META, classMeta } from "../data/classMeta";
 import { armorClass, maxHitPoints } from "../lib/rules";
+import { add as addCoins, normalize as normalizeCoins, splitEquipment } from "../lib/coins";
 import "./Character.css";
 
 type StepId = "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
@@ -571,7 +572,11 @@ export default function Builder() {
       skillProficiencies: proficient,
       savingThrows: cls.saves,
       spells: isCaster ? spells : [],
-      equipment,
+      // Coins go into the purse, not the item list. An edit keeps the existing purse (plus legacy coin items).
+      equipment: splitEquipment(equipment).items,
+      coins: existing
+        ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
+        : splitEquipment(equipment).coins,
       // Unchanged class/species/background/level: keep the stored list (sheet level-ups may have added to it).
       features: existing && existing.className === cls.name && existing.species === species.name
         && existing.background === background.name && existing.level === level ? existing.features : features,
@@ -606,6 +611,8 @@ export default function Builder() {
         return JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
       };
       const skip = new Set(["ownerId", "notes", "tempHp", "currentHp", "campaignId", "updatedAt"]);
+      // The purse is play state: only fold legacy coin items in, never overwrite a newer purse from the sheet.
+      if (splitEquipment(existing.equipment).items.length === (existing.equipment ?? []).length) skip.add("coins");
       const meta = new Set(["abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"]);
       const abilitiesChanged = !same(character.abilities, existing.abilities);
       const changes: Record<string, unknown> = {};

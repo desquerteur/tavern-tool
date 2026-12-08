@@ -44,6 +44,9 @@ export interface Character {
   preparedSpells?: string[];
   /** Mechanical change waiting for the DM (campaign without "freies Bearbeiten"). */
   pendingEdit?: PendingEdit | null;
+  /** Coin purse (Geldbeutel); legacy characters carry coins as "15 GP" items in equipment instead. */
+  coins?: { cp: number; sp: number; ep: number; gp: number; pp: number };
+  coinLog?: { t: number; delta: Partial<Record<"cp" | "sp" | "ep" | "gp" | "pp", number>>; note?: string; by?: string; byName?: string }[];
 }
 
 export interface PendingEdit {

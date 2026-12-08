@@ -23,6 +23,11 @@ import {
   ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, cantripLimit, limitedUses, parseWeapon, preparedLimit,
   type LimitedUse, type SheetCharacter,
 } from "./sheetData";
+import { CoinChip, CoinPurse } from "../components/CoinPurse";
+import {
+  COIN_KEYS, add as addCoins, applyDelta, changeCharacterCoins, fmtGp, normalize as normalizeCoins, splitEquipment, totalGp,
+  type CoinLogEntry, type Coins,
+} from "../lib/coins";
 import "./Sheet.css";
 
 /** All optional play-state fields live directly on the character doc (DM may write them for group rests). */
@@ -32,15 +37,17 @@ type Sheet = SheetCharacter & {
   exhaustion?: number;
   inspiration?: boolean;
   xp?: number;
+  coins?: Coins;
+  coinLog?: CoinLogEntry[];
 };
 
 const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
 // SRD 5.2 character advancement: XP needed for levels 1..20.
 const XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000];
 
-type TabKey = "actions" | "spells" | "inventory" | "features" | "background" | "notes" | "extras";
+type TabKey = "actions" | "spells" | "inventory" | "purse" | "features" | "background" | "notes" | "extras";
 const TABS: [TabKey, string][] = [
-  ["actions", "Aktionen"], ["spells", "Zauber"], ["inventory", "Inventar"], ["features", "Merkmale & Eigenschaften"],
+  ["actions", "Aktionen"], ["spells", "Zauber"], ["inventory", "Inventar"], ["purse", "Geldbeutel"], ["features", "Merkmale & Eigenschaften"],
   ["background", "Hintergrund"], ["notes", "Notizen"], ["extras", "Extras"],
 ];
 
@@ -93,7 +100,11 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
-  const [tab, setTab] = useState<TabKey>("actions");
+  // ?tab=purse etc. opens a tab directly (deep links, screenshots).
+  const [tab, setTab] = useState<TabKey>(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some(([k]) => k === t) ? (t as TabKey) : "actions";
+  });
   const [notes, setNotes] = useState<string>();
   const [newItem, setNewItem] = useState("");
   const [xpAdd, setXpAdd] = useState("");
@@ -181,6 +192,10 @@ export default function Sheet() {
 
   // ---- Derived values (old documents may lack optional or even list fields) ----
   const equipment = c.equipment ?? [];
+  // Purse: coins field plus any legacy coin items still in the equipment list (shown in the purse, not as items).
+  const { coins: equipCoins, items: equipmentItems } = splitEquipment(equipment);
+  const legacyCoins = equipmentItems.length !== equipment.length;
+  const purse = addCoins(normalizeCoins(c.coins), equipCoins);
   const spells = c.spells ?? [];
   const features = c.features ?? [];
   const skillProfs = c.skillProficiencies ?? [];
@@ -416,8 +431,40 @@ export default function Sheet() {
     showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   };
 
-  const setEquipment = (list: string[]) =>
-    patch({ equipment: list, ac: armorClass(list, c.abilities, c.className, c.level, c.subclass) });
+  // Coin entries never live in the item list: legacy "15 GP" items are folded into the purse on this write.
+  const setEquipment = (list: string[]) => {
+    const { coins: typed, items: next } = splitEquipment(list);
+    const fold = legacyCoins || COIN_KEYS.some((k) => typed[k]);
+    patch({
+      equipment: next, ac: armorClass(next, c.abilities, c.className, c.level, c.subclass),
+      ...(fold ? { coins: addCoins(purse, typed) } : {}),
+    } as Partial<Sheet>);
+  };
+
+  // Purse: transaction on the live doc (a DM gift may land at the same time); demo stays local.
+  const me = user ? { uid: user.uid, name: user.displayName ?? undefined } : undefined;
+  const changeCoins = async (delta: Partial<Coins>, note?: string) => {
+    if (isDemo || !ownerUid) {
+      const next = addCoins(purse, delta);
+      if (COIN_KEYS.some((k) => next[k] < 0)) throw new Error("Nicht genug Münzen.");
+      const r = applyDelta(purse, c.coinLog ?? [], delta, note);
+      if ("error" in r) throw new Error(r.error);
+      setC((prev) => (prev ? { ...prev, coins: r.coins, coinLog: r.coinLog, equipment: equipmentItems } : prev));
+      return;
+    }
+    await changeCharacterCoins(ownerUid, id, delta, note, me);
+  };
+  const undoCoins = async () => {
+    if (isDemo || !ownerUid) {
+      const [last, ...rest] = c.coinLog ?? [];
+      if (!last) return;
+      const back = addCoins(purse, last.delta, -1);
+      if (COIN_KEYS.some((k) => back[k] < 0)) throw new Error("Nicht genug Münzen.");
+      setC((prev) => (prev ? { ...prev, coins: back, coinLog: rest } : prev));
+      return;
+    }
+    await changeCharacterCoins(ownerUid, id, {}, undefined, me, true);
+  };
 
   // Ticking a box marks a slot or use as spent; unticking gives it back.
   const toggleSlot = (key: string, index: number) => {
@@ -841,19 +888,22 @@ export default function Sheet() {
   const inventoryPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">Ausrüstung</h4>
-      {equipment.length === 0 && <p className="muted">Keine Gegenstände.</p>}
-      {equipment.map((item, i) => (
+      <button className="sh-purse-link" onClick={() => setTab("purse")}>
+        <span>🪙 Geldbeutel</span><b>{fmtGp(totalGp(purse))} GM</b><span aria-hidden>›</span>
+      </button>
+      {equipmentItems.length === 0 && <p className="muted">Keine Gegenstände.</p>}
+      {equipmentItems.map((item, i) => (
         <div key={`${item}-${i}`} className="sh-item">
-          <span className="sh-item-ico" aria-hidden>{parseWeapon(item) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : /\b\d+\s*(gp|sp|cp|pp|ep)\b/i.test(item) ? "◎" : "•"}</span>
+          <span className="sh-item-ico" aria-hidden>{parseWeapon(item) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : "•"}</span>
           <span className="sh-item-name">{item}</span>
-          {canEdit && <button className="sh-x" aria-label={`${item} entfernen`} onClick={() => setEquipment(equipment.filter((_, x) => x !== i))}>×</button>}
+          {canEdit && <button className="sh-x" aria-label={`${item} entfernen`} onClick={() => setEquipment(equipmentItems.filter((_, x) => x !== i))}>×</button>}
         </div>
       ))}
       {canEdit && (
         <form className="sh-add" onSubmit={(e) => {
           e.preventDefault();
           const item = newItem.trim();
-          if (item) setEquipment([...equipment, item]);
+          if (item) setEquipment([...equipmentItems, item]);
           setNewItem("");
         }}>
           <input value={newItem} placeholder="Gegenstand hinzufügen" onChange={(e) => setNewItem(e.target.value)} />
@@ -861,6 +911,13 @@ export default function Sheet() {
         </form>
       )}
       <small className="muted">Rüstung und Schild werden automatisch in die Armor Class eingerechnet.</small>
+    </div>
+  );
+
+  const pursePanel = (
+    <div className="sh-panel">
+      <CoinPurse title="Geldbeutel" coins={purse} log={c.coinLog ?? []} onChange={changeCoins} onUndo={undoCoins}
+        canAdd={canEdit} canSpend={canEdit} showWeight={!!settings?.encumbrance} />
     </div>
   );
 
@@ -959,7 +1016,7 @@ export default function Sheet() {
   );
 
   const panels: Record<TabKey, ReactNode> = {
-    actions: actionsPanel, spells: spellsPanel, inventory: inventoryPanel, features: featuresPanel,
+    actions: actionsPanel, spells: spellsPanel, inventory: inventoryPanel, purse: pursePanel, features: featuresPanel,
     background: backgroundPanel, notes: notesPanel, extras: extrasPanel,
   };
   // Desktop shows the actions in the middle column; non-casters have no spell tab.
@@ -1008,6 +1065,7 @@ export default function Sheet() {
           <h1 className="sh-name">{c.name}</h1>
           <div className="sh-line">{c.species} {c.className} {c.level}</div>
           {c.subclass && <div className="sh-subline">{c.subclass}</div>}
+          <div className="sh-coins"><CoinChip coins={purse} onClick={() => setTab("purse")} /></div>
           {(conc || c.inspiration || exhaustion > 0) && (
             <div className="sh-flags">
               {conc && (

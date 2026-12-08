@@ -323,3 +323,11 @@ button.sh-stat:hover { border-color: var(--accent); }
   .sh-hp { grid-column: 1 / -1; }
   .sh-area-right { position: sticky; top: calc(var(--topbar-h) + 12px); }
 }
+
+/* Coin purse entry points (style.md: Coin purse) */
+.sh-coins { margin-top: 6px; }
+.sh-purse-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 10px 0 4px; padding: 0 12px;
+  border: 1px solid var(--gold); border-radius: var(--radius); background: rgba(214,167,66,.08); color: var(--text); text-align: left; }
+.sh-purse-link span:first-child { flex: 1; font-weight: 700; }
+.sh-purse-link b { color: var(--gold); font-family: var(--font-head); }
+

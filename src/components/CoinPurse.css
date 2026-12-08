@@ -1,0 +1,49 @@
+/* Coin purse (Geldbeutel / Gruppenkasse) – see style.md "Coin purse". Dark card, one row per coin. */
+.purse { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.purse-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.purse-title { margin: 10px 0 0; font: 700 11px var(--font-body); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.purse-total { font: 700 15px var(--font-head); color: var(--gold); white-space: nowrap; }
+
+.purse-coins { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.purse-coin { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 52px; padding: 4px 8px; }
+.purse-coin + .purse-coin { border-top: 1px solid var(--line); }
+.purse-chip { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font: 700 12px var(--font-body);
+  color: #1b1b1f; box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
+.c-pp .purse-chip { background: #d9dde3; }
+.c-gp .purse-chip { background: var(--gold); }
+.c-ep .purse-chip { background: #b9c7a8; }
+.c-sp .purse-chip { background: #a9adb3; }
+.c-cp .purse-chip { background: #b8743f; }
+.purse-num { font: 700 20px var(--font-head); color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.purse-steps { display: flex; gap: 4px; }
+.purse-steps button { min-width: 44px; height: 44px; padding: 0 6px; font-size: 15px; font-weight: 700; }
+
+.purse-form { display: flex; flex-direction: column; gap: 8px; }
+.purse-row { display: flex; gap: 8px; }
+.purse-row input { flex: 1; min-width: 0; min-height: 44px; }
+.purse-row select { flex: none; width: 84px; min-height: 44px; }
+.purse-row button { flex: 1; min-height: 44px; }
+.purse-note { min-height: 44px; }
+.purse-add { background: var(--ok); border-color: var(--ok); color: #fff; }
+.purse-pay { background: var(--accent); border-color: var(--accent); color: #fff; }
+.purse-err { margin: 0; color: #ff9b9b; font-size: 14px; }
+.purse-hint { margin: 0; font-size: 13px; }
+
+.purse-log { border-top: 1px solid var(--line); padding-top: 6px; }
+.purse-log-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.purse-log-head .sh-label { color: var(--muted); }
+.purse-log ul { list-style: none; margin: 0; padding: 0; }
+.purse-log li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; font-size: 14px;
+  border-bottom: 1px solid var(--line); }
+.purse-delta { font-weight: 700; color: #7fd49c; white-space: nowrap; }
+.purse-delta.neg { color: #ff9b9b; }
+.purse-log-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+
+.coin-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid var(--gold); background: rgba(214,167,66,.12); color: var(--gold); font: 700 13px var(--font-body); }
+
+/* Very narrow phones: steps wrap under the amount. */
+@media (max-width: 360px) {
+  .purse-coin { grid-template-columns: 40px minmax(0, 1fr); }
+  .purse-steps { grid-column: 1 / -1; justify-content: flex-end; }
+}

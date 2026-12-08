@@ -16,6 +16,11 @@ import { DungeonPreview, worldUrl } from "./CampaignMapView";
 import AzgaarMap from "../components/AzgaarMap";
 import { Banner } from "./CampaignBanner";
 import CampaignWizard, { type WizardResult } from "./CampaignWizard";
+import { CoinPurse } from "../components/CoinPurse";
+import {
+  COIN_KEYS, COIN_LABEL, COIN_NAME, add as addCoins, applyDelta, changeCharacterCoins, changeGroupCoins, diff as coinDiff,
+  fmtDelta, negate, normalize as normalizeCoins, pay as payCoins, split as splitCoins, type CoinKey,
+} from "../lib/coins";
 import "./Play.css";
 import "./Campaigns.css";
 
@@ -215,6 +220,11 @@ interface Actions {
   regenerateInvite(): Promise<unknown>;
   setInviteExpiry(date: Date | null): Promise<unknown>;
   decideRequest(id: string, status: "approved" | "rejected"): Promise<unknown>;
+  /** Gruppenkasse: signed delta per denomination (transaction). */
+  groupCoins(delta: Partial<Coins>, note?: string): Promise<unknown>;
+  undoGroupCoins(): Promise<unknown>;
+  /** DM: coins into a character's purse, optionally taken from the group funds. */
+  giveCoins(r: CharacterRef, delta: Partial<Coins>, note: string | undefined, fundsDelta: Partial<Coins> | null): Promise<unknown>;
 }
 
 interface DetailData {
@@ -248,6 +258,7 @@ function LiveDetail({ id, user }: { id: string; user: User }) {
   const isMember = !!campaign?.members.includes(user.uid);
   const isDm = campaign?.ownerId === user.uid;
   const onErr = (e: Error) => setError(e.message);
+  const me = { uid: user.uid, name: user.displayName ?? undefined };
   useEffect(() => (isMember ? api.watchInventory(id, setInventory, onErr) : undefined), [id, isMember]);
   useEffect(() => (isMember ? api.watchCampaignMaps(id, user.uid, isDm, setMaps, onErr) : undefined), [id, isMember, isDm, user.uid]);
   useEffect(() => (isDm ? api.watchHiddenInventory(id, setHidden, onErr) : undefined), [id, isDm]);
@@ -281,6 +292,14 @@ function LiveDetail({ id, user }: { id: string; user: User }) {
     regenerateInvite: () => api.regenerateInvite(campaign),
     setInviteExpiry: (d) => api.setInviteExpiry(campaign, d),
     decideRequest: (rid, status) => api.decideRequest(id, rid, status),
+    groupCoins: (delta, note) => changeGroupCoins(id, delta, note, me),
+    undoGroupCoins: () => changeGroupCoins(id, {}, undefined, me, true),
+    giveCoins: async (r, delta, note, funds) => {
+      // Funds first: if they can't cover it, nothing reaches the character; a failed gift is booked back.
+      if (funds) await changeGroupCoins(id, funds, note ? `${note} → ${r.name}` : `an ${r.name}`, me);
+      try { await changeCharacterCoins(r.uid, r.characterId, delta, note ?? "vom DM", me); }
+      catch (e) { if (funds) await changeGroupCoins(id, negate(funds), `Rückbuchung (${r.name})`, me).catch(() => {}); throw e; }
+    },
   };
   return (
     <>
@@ -335,6 +354,25 @@ function DemoDetail() {
     regenerateInvite: () => ok(setCampaign((c) => ({ ...c, invite: { active: c.invite?.active ?? true, token: api.newInviteToken() } }))),
     setInviteExpiry: () => ok(),
     decideRequest: (rid, status) => ok(setRequests((l) => l.map((r) => (r.id === rid ? { ...r, status } : r)))),
+    groupCoins: async (delta, note) => {
+      const r = applyDelta(normalizeCoins(inventory.coins), inventory.coinLog ?? [], delta, note, { uid: DEMO_DM, name: "Mira" });
+      if ("error" in r) throw new Error(r.error);
+      setInventory((inv) => ({ ...inv, coins: r.coins, coinLog: r.coinLog }));
+    },
+    undoGroupCoins: async () => {
+      const [last, ...rest] = inventory.coinLog ?? [];
+      if (!last) return;
+      const coins = addCoins(inventory.coins, last.delta, -1);
+      if (COIN_KEYS.some((k) => coins[k] < 0)) throw new Error("Nicht genug Münzen in der Gruppenkasse.");
+      setInventory((inv) => ({ ...inv, coins, coinLog: rest }));
+    },
+    giveCoins: async (r, _delta, note, funds) => {
+      if (funds) {
+        const res = applyDelta(normalizeCoins(inventory.coins), inventory.coinLog ?? [], funds, note ? `${note} → ${r.name}` : `an ${r.name}`, { uid: DEMO_DM, name: "Mira" });
+        if ("error" in res) throw new Error("Nicht genug Münzen in der Gruppenkasse.");
+        setInventory((inv) => ({ ...inv, coins: res.coins, coinLog: res.coinLog }));
+      }
+    },
   };
   return (
     <>
@@ -757,7 +795,8 @@ function Inventory({ ctx }: { ctx: Ctx }) {
   const { d, a, isDm, run } = ctx;
   return (
     <div className="stack">
-      <InventoryPanel ctx={ctx} title="Gruppeninventar" inv={d.inventory} editable={isDm}
+      <GroupFunds ctx={ctx} />
+      <InventoryPanel ctx={ctx} title="Gruppeninventar" inv={d.inventory} editable={isDm} noCoins
         save={(inv) => run(a.saveInventory(inv))} />
       {isDm && (
         <InventoryPanel ctx={ctx} title="Versteckt (nur DM)" hidden inv={d.hidden} editable
@@ -773,9 +812,104 @@ function Inventory({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal }: {
+/** Gruppenkasse: DM manages it, gives coins to players and splits loot; players use it only if the DM allows. */
+function GroupFunds({ ctx }: { ctx: Ctx }) {
+  const { d, a, isDm, toast } = ctx;
+  const settings = settingsOf(d.campaign);
+  const playersUse = settings.playersUseFunds === true;
+  const may = isDm || playersUse;
+  const refs = d.campaign.characterRefs ?? [];
+  const [mode, setMode] = useState<"" | "give" | "split">("");
+  const [amount, setAmount] = useState("");
+  const [denom, setDenom] = useState<CoinKey>("gp");
+  const [target, setTarget] = useState("");
+  const [fromFunds, setFromFunds] = useState(true);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const n = Math.max(0, Math.floor(Number(amount) || 0));
+  const reset = () => { setAmount(""); setNote(""); setErr(""); setMode(""); };
+
+  const give = async () => {
+    const r = refs.find((x) => x.characterId === target);
+    if (!r || n <= 0) return;
+    const delta: Partial<Coins> = { [denom]: n };
+    let funds: Partial<Coins> | null = null;
+    if (fromFunds) {
+      // The player receives exactly n coins of the chosen kind; the funds pay it, making change if needed.
+      const funds0 = normalizeCoins(d.inventory.coins);
+      const p = payCoins(funds0, n, denom);
+      if (!p) { setErr("Nicht genug Münzen in der Gruppenkasse."); return; }
+      if (p.changed && !confirm(`Nicht genug ${COIN_NAME[denom]}münzen in der Gruppenkasse – Wechselgeld machen?\n${fmtDelta(coinDiff(funds0, p.coins))}`)) return;
+      funds = coinDiff(funds0, p.coins);
+    }
+    setBusy(true); setErr("");
+    try { await a.giveCoins(r, delta, note.trim() || undefined, funds); toast(`${n} ${COIN_LABEL[denom]} an ${r.name}`); reset(); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const doSplit = async () => {
+    if (n <= 0 || !refs.length) return;
+    const { each, rest } = splitCoins(n, denom, refs.length);
+    if (!confirm(`${n} ${COIN_LABEL[denom]} aufteilen: je ${each[denom]} ${COIN_LABEL[denom]} an ${refs.length} Charaktere, ${rest[denom]} ${COIN_LABEL[denom]} in die Gruppenkasse?`)) return;
+    setBusy(true); setErr("");
+    const label = note.trim() || "Beute";
+    const failed: string[] = [];
+    try {
+      if (each[denom] > 0) for (const r of refs) await a.giveCoins(r, each, label, null).catch(() => failed.push(r.name));
+      if (rest[denom] > 0) await a.groupCoins(rest, `${label} (Rest)`);
+      toast(failed.length ? `Nicht verteilt an: ${failed.join(", ")}` : `Beute verteilt: je ${each[denom]} ${COIN_LABEL[denom]}`);
+      reset();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="card camp-funds">
+      <CoinPurse title="Gruppenkasse" coins={normalizeCoins(d.inventory.coins)} log={d.inventory.coinLog ?? []}
+        onChange={(delta, nt) => a.groupCoins(delta, nt)} onUndo={isDm ? () => a.undoGroupCoins() : undefined}
+        canAdd={may} canSpend={may} showWeight={settings.encumbrance}
+        readOnlyHint="Die Gruppenkasse verwaltet der DM.">
+        {isDm && (
+          <div className="camp-funds-dm">
+            <div className="row">
+              <button className={mode === "give" ? "primary" : ""} onClick={() => setMode(mode === "give" ? "" : "give")} disabled={!refs.length}>Gold an Spieler geben</button>
+              <button className={mode === "split" ? "primary" : ""} onClick={() => setMode(mode === "split" ? "" : "split")} disabled={!refs.length}>Beute aufteilen</button>
+            </div>
+            {mode && (
+              <form className="stack camp-funds-form" onSubmit={(e) => { e.preventDefault(); if (mode === "give") give(); else doSplit(); }}>
+                {mode === "give" && (
+                  <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Charakter" required>
+                    <option value="">Charakter wählen…</option>
+                    {refs.map((r) => <option key={r.characterId} value={r.characterId}>{r.name} ({ctx.holderName(r.uid)})</option>)}
+                  </select>
+                )}
+                <div className="purse-row">
+                  <input type="number" min={1} inputMode="numeric" placeholder="Betrag" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Betrag" />
+                  <select value={denom} onChange={(e) => setDenom(e.target.value as CoinKey)} aria-label="Münzart">
+                    {COIN_KEYS.map((k) => <option key={k} value={k}>{COIN_LABEL[k]}</option>)}
+                  </select>
+                </div>
+                <input placeholder={mode === "split" ? "Notiz, z. B. Loot Goblins" : "Notiz (optional)"} maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz" />
+                {mode === "give" && (
+                  <label className="camp-check"><input type="checkbox" checked={fromFunds} onChange={(e) => setFromFunds(e.target.checked)} /> Aus der Gruppenkasse nehmen</label>
+                )}
+                {mode === "split" && n > 0 && (
+                  <p className="muted">Je {Math.floor(n / refs.length)} {COIN_LABEL[denom]} an {refs.length} Charaktere, Rest {n % refs.length} {COIN_LABEL[denom]} in die Gruppenkasse.</p>
+                )}
+                <button className="primary" disabled={busy || n <= 0 || (mode === "give" && !target)}>{mode === "give" ? "Geben" : "Aufteilen"}</button>
+                {err && <p className="purse-err">{err}</p>}
+              </form>
+            )}
+            <p className="muted purse-hint">Spieler {playersUse ? "dürfen" : "dürfen nicht"} selbst Geld einzahlen oder entnehmen – änderbar in den Kampagnen-Einstellungen.</p>
+          </div>
+        )}
+      </CoinPurse>
+    </section>
+  );
+}
+
+function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal, noCoins }: {
   ctx: Ctx; title: string; inv: PartyInventory; editable: boolean; save: (inv: PartyInventory) => void;
-  hidden?: boolean; reveal?: (item: PartyItem) => void;
+  hidden?: boolean; reveal?: (item: PartyItem) => void; noCoins?: boolean;
 }) {
   const [editing, setEditing] = useState<PartyItem | null>(null);
   const [filter, setFilter] = useState("all");
@@ -795,7 +929,7 @@ function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal }: {
         <h2>{title}</h2>
         {editable && <button className="primary" onClick={() => setEditing({ id: newId(), name: "", qty: 1, notes: "", holder: "party" })}>+ Gegenstand</button>}
       </div>
-      <div className="camp-coins">
+      {!noCoins && <div className="camp-coins">
         {(Object.keys(inv.coins) as (keyof Coins)[]).map((k) => (
           <label key={k} className={`camp-coin ${k}`} title={COIN_NAMES[k]}>
             {editable
@@ -804,7 +938,7 @@ function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal }: {
             <span>{k}</span>
           </label>
         ))}
-      </div>
+      </div>}
       {!hidden && inv.items.length > 0 && (
         <div className="camp-filter tabs">
           <button className={filter === "all" ? "active" : ""} onClick={() => setFilter("all")}>Alle</button>
