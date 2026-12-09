@@ -15,6 +15,9 @@ button.rules-entry-head[aria-expanded="true"], details[open] > .rules-entry-head
 .rules-entry-body { padding: 10px 14px 0; border-top: 1px solid var(--line); }
 .rules-entry-body p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
 
+.monster-stat-block h3 { margin: 12px 0 4px; font-size: 16px; }
+.monster-stat-block p { margin: 0 0 8px; }
+
 .content-page { max-width: 720px; margin: 0 auto; }
 .content-page .card { margin: 0 0 12px; }
 .content-note { border-left: 4px solid var(--gold); font-size: 14px; overflow-wrap: anywhere; }

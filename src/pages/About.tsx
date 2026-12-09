@@ -1,15 +1,23 @@
 // "Über / Lizenzen": attributions required by the licenses we use, plus device settings.
 import { DiceAnimSetting } from "../components/Dice3DSettings";
 import { openFeedback } from "../components/Feedback";
+import sources from "../data/officialSrd/sources.json";
 
 const LIBS = [
-  { name: "System Reference Document 5.1", by: "Wizards of the Coast LLC", license: "CC-BY-4.0", url: "https://creativecommons.org/licenses/by/4.0/legalcode", note: "This work includes material taken from the System Reference Document 5.1 (SRD 5.1) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode. German interface summaries and data formatting are adaptations; SRD 5.1 data is sourced via Open5e and 5e-bits." },
+  { name: "System Reference Document 5.1", by: sources["5e-2014"].publisher, license: sources["5e-2014"].license, url: sources["5e-2014"].pdf, note: sources["5e-2014"].attribution + " German interface summaries, PDF stat-block extraction and data formatting are adaptations. Some older 5.1 data is sourced via Open5e and 5e-bits." },
   {
     name: "System Reference Document 5.2",
     by: "Wizards of the Coast LLC",
     license: "CC-BY-4.0",
     url: "https://creativecommons.org/licenses/by/4.0/legalcode",
     note: "Regeln, Klassen, Spezies, Hintergründe und Zauber. Dieses Werk enthält Material aus dem System Reference Document 5.2 („SRD 5.2“) von Wizards of the Coast LLC, verfügbar unter https://dnd.wizards.com/resources/systems-reference-document. Das SRD 5.2 ist unter der Creative Commons Attribution 4.0 International License lizenziert.",
+  },
+  {
+    name: "System Reference Document 5.2.1",
+    by: sources["5e-2024"].publisher,
+    license: sources["5e-2024"].license,
+    url: sources["5e-2024"].pdf,
+    note: sources["5e-2024"].attribution + " English stat blocks were extracted from the publisher’s PDF and reformatted for the compendium.",
   },
   {
     name: "Azgaar's Fantasy Map Generator",

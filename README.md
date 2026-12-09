@@ -55,6 +55,38 @@ Firebase Hosting serves the real files before the SPA rewrite). `src/components/
 - World maps: [Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator) (MIT License, © Max Haniyeu (Azgaar)), self-hosted under `public/azgaar/` with its license.
 - Tavern Tool is not affiliated with, endorsed or sponsored by Wizards of the Coast or D&D Beyond. "Dungeons & Dragons" and "D&D Beyond" are trademarks of their owners.
 
+### Official monster compendium
+
+**Regeln → Monster** is public, with no sign-in or writes. It loads only the selected edition’s snapshot, separately from
+character/campaign rules and imported homebrew. Search matches English names or classifications. Each entry links to its
+publisher page. The scope is **317** separate stat blocks from the 2014 SRD 5.1 monster section and **330** from the 2024
+SRD 5.2.1 monster section, not all official books, equipment, prose-only variants, or stat blocks elsewhere in the PDF.
+The English stat-block text is extracted and reformatted: the PDF is the authority for layout, glyphs, and context.
+
+The [source registry](src/data/officialSrd/sources.json) includes the exact PDF, version, SHA-256, retrieval date,
+license, attribution, and scope. The 5.1 and 5.2.1 attributions are also displayed under **Über / Lizenzen**. The generated
+datasets are **CC BY 4.0**, not MIT. Open5e is a comparison source only: the API document identity, ruleset, license,
+pagination and row schema are checked, but only text from the hash-pinned publisher PDFs is published.
+The [audit](src/data/officialSrd/audit.json) records data digests and name/core-value differences. For example, the
+Open5e entries for variant swarms and the 2024 Giant Fly do not imply standalone stat blocks in these monster sections.
+
+**Scheduled refresh design (review gate, no unattended release):** Schedule a weekly local Autark check on the lexivers
+checkout of the intended release branch. Use Python 3.13 with PyMuPDF 2.2 (ops-only, not an app dependency) and run
+`python scripts/refresh-official-srd.py`. Do not track a separate copy of the PDFs; the check downloads them, confirms the
+publisher's current release index and the exact PDF bytes, queries Open5e, and compares regenerated snapshots and the audit
+to the checkout. The default check is read-only. Report a nonzero exit to the maintainer; leave published assets in place.
+A new edition, changed PDF checksum, source mismatch or comparison drift requires a review, not a bypass. No reliance on
+GitHub Actions or a write-capable hosting job; registration is separate from build and deployment.
+
+To review a same-source refresh, run `python scripts/refresh-official-srd.py --output .scratch/srd-review` and compare
+the staged files and audit with the live branch; confirm source and textual changes against the PDFs. For a publisher revision,
+review scope, license, attribution, page layout and exact new PDF digest before changing the registry and re-running staging.
+Apply approved bytes without a manual copy using
+`python scripts/refresh-official-srd.py --apply-reviewed <sha256-of-reviewed-audit.json>`. It regenerates and verifies
+the same audit digest (which binds both dataset digests) before writing any tracked snapshots. Then run
+`node --test tests/official-srd.test.mjs`, `npm run build`, and the Playwright smoke with a local preview on port 4189:
+`node scripts/official-srd-e2e.mjs`. Commit and publish through the normal reviewed release path only.
+
 ## License
 Code: MIT (see `LICENSE`).
 

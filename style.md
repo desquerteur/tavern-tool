@@ -143,3 +143,16 @@ The individual Short Rest dialog uses the existing scrollable sheet (88vh).
 Natural Recovery uses a labeled fieldset with the theme border, an 8px radius,
 8px row gaps and 8px/12px padding; slot labels and themed selects share a row
 with a 12px gap and a 4rem minimum select width. The budget and availability use the muted text token.
+
+### Official monster reference (Rules)
+
+- Reuses the existing Rules edition selector, tab strip, fluid search bar, 8 px
+  grid gap, and dark cards. No new palette, images, typefaces, or breakpoints.
+- Source/attribution line uses the muted small text and regular link colors.
+  Creature summaries reuse the 60 px minimum row, 10 × 14 px padding, 16 px
+  heading font, 13 px muted classification/CR, and gold disclosure marker.
+- Expanded cards use the existing red accent inset, divider and pre-wrapped,
+  1.5-line-height body. Text wraps on narrow screens; page links use the
+  standard inline style. Stat-block section headings use 16 px text with
+  12/4 px top/bottom margins; text groups have 8 px bottom spacing. The list
+  initially renders 25 cards.

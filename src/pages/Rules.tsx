@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useUser } from "../lib/useUser";
 import { CONTENT_TYPES, TYPE_LABELS, listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { RULESETS, fitsRuleset, normalizeRuleset, useRules, type RulesEngine, type Ruleset } from "../rules";
+import sources from "../data/officialSrd/sources.json";
+import MonsterReference from "./MonsterReference";
 import "./Rules.css";
 
 const SRD = "https://dnd.wizards.com/resources/systems-reference-document";
@@ -22,13 +24,14 @@ export default function Rules() {
   useEffect(() => {
     tabsRef.current?.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab, mine]);
-  const editionLabel = RULESETS.find((r) => r.id === edition)!.srd;
+  const monsterSource = !mine && tab === "monsters" ? sources[edition] : undefined;
+  const editionLabel = monsterSource ? "SRD " + monsterSource.version : RULESETS.find((r) => r.id === edition)!.srd;
 
   return (
     <div className="page rules-page">
       <div className="rules-bar">
         <label>Regelwerk{" "}
-          <select value={edition} onChange={(e) => {
+          <select aria-label="Regelwerk" value={edition} onChange={(e) => {
             const next = new URLSearchParams(params);
             next.set("edition", e.target.value);
             next.delete("hash");
@@ -37,7 +40,7 @@ export default function Rules() {
             {RULESETS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
-        <a className="rules-open" href={SRD} target="_blank" rel="noreferrer">Offizielles {editionLabel} öffnen ↗</a>
+        <a className="rules-open" href={monsterSource?.pdf ?? SRD} target="_blank" rel="noreferrer">Offizielles {editionLabel} öffnen ↗</a>
       </div>
       <div className="tabs rules-tabs" ref={tabsRef}>
         {TABS.map(([id, label]) => (
@@ -48,7 +51,8 @@ export default function Rules() {
         ))}
         <button className={mine ? "active" : ""} aria-pressed={mine} onClick={() => setParams({ edition, view: "mine" })}>★ Meine Inhalte</button>
       </div>
-      {mine ? <MyContent key={edition} edition={edition} /> : ready
+      {mine ? <MyContent key={edition} edition={edition} /> : tab === "monsters"
+        ? <MonsterReference key={edition} edition={edition} /> : ready
         ? <Reference key={edition + tab} rules={rules} tab={tab} />
         : <p className="muted" role="status">Lädt …</p>}
     </div>

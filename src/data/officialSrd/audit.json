@@ -1,0 +1,41 @@
+{
+  "5e-2014": {
+    "pdfCount": 317,
+    "datasetSha256": "2e9786336decad6ae966825df052d2bd017762d744611ee83178be0bfc7ca989",
+    "open5e": {
+      "count": 325,
+      "normalizedSha256": "903df7d251c9e04da0b72e5453a7170260de490b7b2c048f5f284c7de75fb6fb",
+      "apiOnly": [
+        "Deep Gnome (Svirfneblin)",
+        "Donkey",
+        "Drow",
+        "Giant Rat (Diseased)",
+        "Swarm of Beetles",
+        "Swarm of Centipedes",
+        "Swarm of Spiders",
+        "Swarm of Wasps"
+      ],
+      "pdfOnly": [],
+      "differentCoreValues": [
+        "Chain Devil",
+        "Cult Fanatic",
+        "Elf, Drow",
+        "Giant Elk",
+        "Gnome, Deep (Svirfneblin)"
+      ]
+    }
+  },
+  "5e-2024": {
+    "pdfCount": 330,
+    "datasetSha256": "e1362198beb61fa186964f9b01e54f3e73514b620f07664bfbbea5dc621fb517",
+    "open5e": {
+      "count": 331,
+      "normalizedSha256": "aa5352b70da41325628b7c96f7d3e88cb632f0c819710d6b27dc399e58c754af",
+      "apiOnly": [
+        "Giant Fly"
+      ],
+      "pdfOnly": [],
+      "differentCoreValues": []
+    }
+  }
+}
