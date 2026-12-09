@@ -256,8 +256,8 @@ button.sh-stat:hover { border-color: var(--accent); }
   display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 16px;
   background: var(--bg-deep); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-lg);
   box-shadow: 0 6px 24px rgba(0,0,0,.55); animation: sh-pop .18s ease-out; }
-.sh-toast.nat20 { border-color: var(--gold); border-left-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 6px 24px rgba(214,167,66,.35); }
-.sh-toast.nat20 .sh-toast-total { color: var(--gold); }
+.sh-toast:is(.nat20, .critical) { border-color: var(--gold); border-left-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 6px 24px rgba(214,167,66,.35); }
+.sh-toast:is(.nat20, .critical) .sh-toast-total { color: var(--gold); }
 .sh-toast.nat1 { border-color: #8a2a2a; border-left-color: #ff4d4d; }
 .sh-toast.nat1 .sh-toast-total { color: #ff6b6b; }
 .sh-toast.heal { border-left-color: var(--ok); }
@@ -265,6 +265,7 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-toast-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sh-toast-label { font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-toast-detail { font-size: 12px; color: var(--muted); }
+.sh-crit-damage { min-height: var(--tap); margin-top: 4px; padding: 4px 8px; border-color: var(--gold); }
 .sh-toast-total { font: 800 32px/1 var(--font-head); min-width: 44px; text-align: center; }
 @keyframes sh-pop { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 

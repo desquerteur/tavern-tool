@@ -60,6 +60,23 @@ Implemented edition-specific data and calculations:
   If fewer than two eligible new spells remain on a late subclass selection, revise the ordinary book with the DM first.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
+- Fighter Champion: [SRD 5.1 p. 25](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=25),
+  [p. 95](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=95), and [SRD 5.2.1 p. 49](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=49).
+  Improved/Superior Critical checks the kept attack die (19–20 at Fighter 3,
+  18–20 at Fighter 15). It applies to weapon and unarmed attacks in both editions:
+  in 2014 an unarmed strike is a melee weapon attack, though not a weapon; 2024
+  explicitly lists Unarmed Strike. Spell attacks retain their usual natural-20 critical.
+  Critical hits are shown separately from natural 20s, including in the campaign log.
+  The sheet offers an optional separate critical damage roll for the displayed weapon
+  dice (including versatile dice), doubling dice only. Fixed damage stays fixed;
+  other sources of damage dice and target effects remain table-adjudicated.
+  Legacy Remarkable Athlete adds half the proficiency bonus, rounded up, to
+  otherwise-unproficient Strength, Dexterity and Constitution checks (including
+  initiative) from Fighter 7; revised Champion grants advantage on Initiative
+  and Athletics from Fighter 3. Use character-sheet initiative for these effects;
+  the manual initiative tracker takes raw combatant values, not character sheets.
+  Running long-jump distance, the revised critical-hit movement, additional fighting
+  styles, Heroic Warrior, Survivor, and turn-based effects are not automated.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
 - Guided single-level advancement: locked HP die, subclass, ASI/feat, expertise,
   fighting style, Metamagic/invocation records, spell additions/swap and summary.
@@ -136,6 +153,7 @@ these features.
   `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`,
   `node scripts/druid-land-e2e.mjs <artifact-dir>`, `node scripts/bard-lore-e2e.mjs <artifact-dir>`, and
   `node scripts/evocation-savant-e2e.mjs <artifact-dir>`.
+  Run `node scripts/fighter-champion-e2e.mjs` for signed-in attack, damage, check and initiative rolls.
   Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 

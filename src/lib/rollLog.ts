@@ -63,12 +63,14 @@ export async function writeRoll(cid: string, e: RollEvent) {
   const user = auth.currentUser;
   if (!user || cid.startsWith("demo")) return;
   const r = e.result;
+  // Keep the existing Firestore schema compatible: the human roll label carries critical status.
+  const suffix = r.criticalHit ? " · Kritischer Treffer!" : "";
   await addDoc(logCol(cid), {
     uid: user.uid,
     playerName: user.displayName || user.email?.split("@")[0] || "Spieler",
     characterId: e.characterId ?? null,
     characterName: e.characterName ?? null,
-    label: e.label.slice(0, 120),
+    label: e.label.slice(0, 120 - suffix.length) + suffix,
     kind: e.kind,
     expression: r.expression.slice(0, 80),
     dice: r.rolls.slice(0, 100).map((d) => ({ sides: d.sides, value: d.value, kept: d.kept })),

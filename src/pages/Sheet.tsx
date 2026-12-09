@@ -21,6 +21,7 @@ import type { HistoryEntry } from "../lib/types";
 import { classColor, refreshOwnRef, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, watchPackEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
+import { championRolls, criticalDamageExpression, d20Mode, rollD20, type AttackSource } from "../rules/fighterChampion";
 import { afterRollShown, emitRoll, type RollKind } from "../lib/rollEvents";
 import { rollLabel } from "../lib/labels";
 import { setRollContext } from "../lib/rollLog";
@@ -66,7 +67,11 @@ const TABS: [TabKey, string][] = [
   ["background", "Hintergrund"], ["notes", "Notizen"], ["extras", "Extras"],
 ];
 
-interface Toast { key: number; label: string; total?: number; detail: string; nat20?: boolean; nat1?: boolean; kind?: "heal" | "cast" }
+interface CriticalDamage { label: string; expression: string; hands?: string }
+interface Toast {
+  key: number; label: string; total?: number; detail: string; nat20?: boolean; nat1?: boolean;
+  criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
+}
 interface CastLog { key: number; spell: string; level: string; time: string }
 
 /** Normalised spell info for SRD and homebrew spells. */
@@ -274,11 +279,13 @@ export default function Sheet() {
   const hitDiceUsed = Math.min(c.level, c.hitDiceUsed ?? 0);
   const legacyRules = R.id === "5e-2014";
   const alert = !legacyRules && features.some((f) => f.startsWith("Alert"));
-  const initiative = mod(c.abilities.dex) + (alert ? prof : 0);
+  const champion = championRolls(R.id, c);
+  const abilityMod = (a: Ability) => mod(c.abilities[a]) + champion.checkBonus(a, prof);
+  const initiative = mod(c.abilities.dex) + (alert ? prof : champion.checkBonus("dex", prof));
   const expertise = c.expertise ?? [];
   const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
   const skillMod = (s: string) => mod(c.abilities[SKILLS[s]])
-    + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack);
+    + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack + champion.checkBonus(SKILLS[s], prof, jack > 0));
   const expertiseMax = R.expertiseCount(c.className, c.level);
   const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
@@ -339,13 +346,18 @@ export default function Sheet() {
     result: r, label, kind, characterId: isDemo ? undefined : id, characterName: c.name,
     campaignId: isDemo ? null : c.campaignId ?? null,
   });
-  const d20 = (label: string, bonus: number, kind: RollKind) => {
+  const d20 = (label: string, bonus: number, kind: RollKind, options?: {
+    advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
+  }) => {
     const effect = R.exhaustionD20((kind === "attack" || kind === "spell") ? "attack" : kind === "save" ? "save" : kind === "initiative" ? "initiative" : kind === "deathsave" ? "deathsave" : "skill", exhaustion);
-    const total = bonus + effect.bonus;
-    const r = rollDice(`${effect.disadvantage ? "2d20kl1" : "1d20"}${total >= 0 ? "+" : ""}${total}`, effect.disadvantage ? "dis" : "normal");
+    const mode = d20Mode(!!options?.advantage, effect.disadvantage);
+    const attackSource = options?.attackSource;
+    const r = rollD20(bonus + effect.bonus, mode, attackSource ? champion.criticalThreshold(attackSource) : undefined);
+    const modeNote = mode === "adv" ? " · Vorteil" : "";
     announce(r, label, kind);
-    rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
-      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
+    rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
+      criticalDamage: r.criticalHit ? options?.criticalDamage : undefined,
+      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${modeNote}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
   const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage", min = kind ? 0 : 1) => {
@@ -812,7 +824,9 @@ export default function Sheet() {
   const abilityBoxes = (
     <section className="sh-abilities" aria-label="Attribute">
       {ABILITIES.map((a) => (
-        <button key={a} className="sh-ability" onClick={() => d20(rollLabel.check(a), mod(c.abilities[a]), "ability")}>
+        <button key={a} className="sh-ability"
+          title={champion.checkBonus(a, prof) ? `Attributswurf ${fmtMod(abilityMod(a))} · Remarkable Athlete` : undefined}
+          onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability")}>
           <span className="sh-ability-name">{desk ? ABILITY_NAMES[a] : ABBR[a]}</span>
           <strong className="sh-ability-mod">{fmtMod(mod(c.abilities[a]))}</strong>
           <span className="sh-ability-score">{c.abilities[a]}</span>
@@ -856,7 +870,7 @@ export default function Sheet() {
           const exp = expertise.includes(s);
           const on = exp || skillProfs.includes(s);
           return (
-            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill")}>
+            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill", { advantage: s === "Athletics" && champion.athleticsAdvantage })}>
               <span className={`sh-dot ${exp ? "exp" : on ? "on" : ""}`} aria-label={exp ? "Expertise" : on ? "geübt" : "nicht geübt"} />
               <span className="sh-row-abbr">{ABBR[SKILLS[s]]}</span>
               <span className="sh-row-name">{s}</span>
@@ -917,7 +931,7 @@ export default function Sheet() {
           </button>
         )}
       </div>
-      <button className="sh-stat" onClick={() => d20(rollLabel.initiative(), initiative, "initiative")}>
+      <button className="sh-stat" onClick={() => d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage })}>
         <strong className="sh-stat-val">{fmtMod(initiative)}</strong>
         <span className="sh-label">Initiative</span>
       </button>
@@ -961,6 +975,11 @@ export default function Sheet() {
   });
   const unarmed = legacyRules ? legacyUnarmedAttack(c, martialArts) : { ability: undefined, hit: mod(c.abilities.str) + prof, dmg: String(Math.max(1, 1 + mod(c.abilities.str))) };
 
+  const criticalOption = (label: string, type: string, damage: string | undefined, hands?: string): CriticalDamage[] => {
+    const expression = damage && criticalDamageExpression(damage);
+    return expression ? [{ label: rollLabel.damage(label, type) + " · Kritisch", expression, hands }] : [];
+  };
+
   const actionsPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">Angriffe</h4>
@@ -977,7 +996,10 @@ export default function Sheet() {
               <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range}` : `Nahkampf · ${a.weapon.reach ?? 5} ft`}
                 {a.ability ? ` · ${a.ability}` : ""}{a.weapon.finesse ? " · Finesse" : ""}{a.vers && !legacyRules ? ` · Versatile ${a.vers}` : ""}</small>
             </div>
-            <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack")}>{fmtMod(a.hit)}</button>
+            <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon", criticalDamage: [
+              ...criticalOption(a.label, a.weapon.type, a.dmg),
+              ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, "zweihändig"),
+            ] })}>{fmtMod(a.hit)}</button>
             <div className="sh-attack-damage">
               {a.dmg && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg!, undefined, "damage", legacyRules ? 0 : 1)}>
                 {a.dmg}<small>{a.weapon.type}</small>
@@ -991,7 +1013,8 @@ export default function Sheet() {
         ))}
         <div className="sh-attack">
           <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft{unarmed.ability ? ` · ${unarmed.ability}` : ""}</small></div>
-          <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack")}>{fmtMod(unarmed.hit)}</button>
+          <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack", { attackSource: "unarmed",
+            criticalDamage: criticalOption("Unarmed Strike", "Bludgeoning", unarmed.dmg) })}>{fmtMod(unarmed.hit)}</button>
           <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage("Unarmed Strike", "Bludgeoning"), unarmed.dmg, undefined, "damage", legacyRules ? 0 : 1)}>
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
@@ -1003,7 +1026,7 @@ export default function Sheet() {
             <div key={s} className="sh-attack">
               <div className="sh-attack-name"><strong>{s}</strong><small>Cantrip · {si.range}</small></div>
               {si.attack
-                ? <button className="sh-roll" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell")}>{fmtMod(spellAtk)}</button>
+                ? <button className="sh-roll" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell", { attackSource: "spell" })}>{fmtMod(spellAtk)}</button>
                 : <span className="sh-dc">DC {spellDc}<small>{si.save?.slice(0, 3).toUpperCase()}</small></span>}
               {dmg ? <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}<small>{si.damage?.split(" ").slice(1).join(" ")}</small></button> : <span />}
             </div>
@@ -1063,7 +1086,7 @@ export default function Sheet() {
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
-        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell")}>{fmtMod(spellAtk)}</button>
+        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell", { attackSource: "spell" })}>{fmtMod(spellAtk)}</button>
           : si?.save ? <span className="sh-dc sm">DC {spellDc}<small>{si.save.slice(0, 3).toUpperCase()}</small></span> : <span />}
         {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}</button> : <span />}
       </div>
@@ -1074,7 +1097,7 @@ export default function Sheet() {
     <div className="sh-panel">
       {cls?.caster && (
         <div className="sh-spellstats">
-          <button className="sh-stat" onClick={() => d20(rollLabel.spellAttack(), spellAtk, "spell")}>
+          <button className="sh-stat" onClick={() => d20(rollLabel.spellAttack(), spellAtk, "spell", { attackSource: "spell" })}>
             <strong className="sh-stat-val">{fmtMod(spellAtk)}</strong><span className="sh-label">Spell Attack</span>
           </button>
           <div className="sh-stat"><strong className="sh-stat-val">{spellDc}</strong><span className="sh-label">Save DC</span></div>
@@ -1265,7 +1288,7 @@ export default function Sheet() {
       <h4 className="sh-sub">Würfe</h4>
       {history.length === 0 && <p className="sh-empty-line">Noch keine Würfe.</p>}
       {history.map((h) => (
-        <div key={h.key} className="sh-log"><span className="muted">{h.total ?? "✦"}</span><strong>{h.label}</strong><span className="muted">{h.detail}</span></div>
+        <div key={h.key} className="sh-log"><span className="muted">{h.total ?? "✦"}</span><strong>{h.label}</strong><span className="muted">{h.detail}{h.criticalHit ? " · Kritischer Treffer!" : ""}</span></div>
       ))}
     </div>
   );
@@ -1734,10 +1757,16 @@ export default function Sheet() {
       )}
 
       {toast && (
-        <div key={toast.key} className={`sh-toast ${toast.nat20 ? "nat20" : toast.nat1 ? "nat1" : ""} ${toast.kind ?? ""}`} role="status">
+        <div key={toast.key} className={`sh-toast ${toast.nat20 ? "nat20" : toast.nat1 ? "nat1" : ""} ${toast.criticalHit ? "critical" : ""} ${toast.kind ?? ""}`} role="status">
           <div className="sh-toast-main">
             <span className="sh-toast-label">{toast.label}</span>
-            <span className="sh-toast-detail">{toast.detail}{toast.nat20 ? " · Natural 20!" : toast.nat1 ? " · Natural 1" : ""}</span>
+            <span className="sh-toast-detail">{toast.detail}{toast.nat20 ? " · Natural 20!" : toast.nat1 ? " · Natural 1" : ""}{toast.criticalHit ? " · Kritischer Treffer!" : ""}</span>
+            {toast.criticalDamage?.map(({ label, expression, hands }) => (
+              <button key={label} className="sh-crit-damage" onClick={() => {
+                setToast(undefined);
+                rollExpr(label, expression, undefined, "damage", 0);
+              }}>Kritischen Schaden würfeln{hands ? ` (${hands})` : ""} · {expression}</button>
+            ))}
           </div>
           {toast.total !== undefined ? <strong className="sh-toast-total">{toast.total}</strong> : <span className="sh-toast-ico" aria-hidden>✦</span>}
           <button className="sh-x" aria-label="Schließen" onClick={() => setToast(undefined)}>×</button>

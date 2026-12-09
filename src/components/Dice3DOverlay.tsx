@@ -104,9 +104,10 @@ export default function Dice3DOverlay() {
       <div id="dice3d-scene" className={"d3-scene" + (mode3d && phase !== "idle" ? " show" : "")} />
       {phase === "rolling" && !mode3d && r && <Dice2D dice={r.rolls.slice(0, MAX_3D)} />}
       {phase === "result" && r && ev && (
-        <div className={"d3-result" + (r.nat20 ? " nat20" : r.nat1 ? " nat1" : "")} role="status" aria-live="assertive">
+        <div className={"d3-result" + (r.nat20 ? " nat20" : r.nat1 ? " nat1" : "") + (r.criticalHit ? " critical" : "")} role="status" aria-live="assertive">
           {ev.label && <div className="d3-label">{ev.characterName ? `${ev.characterName} · ` : ""}{ev.label}</div>}
           <div className="d3-total">{r.total}</div>
+          {r.criticalHit && <div className="d3-crit">Kritischer Treffer!</div>}
           {r.nat20 && <div className="d3-crit">Natural 20!</div>}
           {!r.nat20 && r.nat1 && <div className="d3-crit">Natural 1!</div>}
           <div className="d3-chips">

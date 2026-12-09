@@ -91,6 +91,8 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - Sheet header: gold pill `.coin-chip` ("🪙 37 GM", border var(--gold), 12 % gold fill) opens the purse tab; the Inventar tab starts with a gold-bordered link row to the purse. Coin entries never show as items.
 - Gruppenkasse (DM): "Gold an Spieler geben" and "Beute aufteilen" toggle an inline form under the purse.
 
+**Attack criticals:** The sheet toast and dice overlay use the existing gold result frame with a separate “Kritischer Treffer!” label (never a substitute for “Natural 20!”). Optional critical-damage buttons stack inside the sheet toast: standard dark buttons, gold border, `--tap` minimum height, 4 px top spacing and 4 × 8 px padding. Each button shows the expression and, where applicable, the two-handed option. Campaign history shows the critical label without styling it as a natural 20.
+
 ## Roll log (Würfe tab, DM toasts) – 2026-12-08
 - Files: `src/pages/CampaignRolls.tsx/.css`, `src/components/RollToasts.tsx/.css`, data in `src/lib/rollLog.ts`.
 - Row: dark card (`--surface`, 1px `--line`, radius `--radius`) with a 4px left stripe: `--gold` for a natural 20, `--accent` for a natural 1, `--line` otherwise. Hidden DM rolls get a diagonal stripe background.

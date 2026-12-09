@@ -15,11 +15,11 @@
   border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0,0,0,.6);
   text-align: center; animation: d3-pop .22s ease-out;
 }
-.d3-result.nat20 { border-top-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 12px 40px rgba(0,0,0,.6); }
+.d3-result:is(.nat20, .critical) { border-top-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 12px 40px rgba(0,0,0,.6); }
 .d3-result.nat1 { border-top-color: #6b6b75; }
 .d3-label { font: 600 14px var(--font-body); color: var(--muted); overflow-wrap: anywhere; }
 .d3-total { font: 700 64px/1.05 var(--font-head); color: var(--text); margin: 4px 0; }
-.d3-result.nat20 .d3-total, .d3-result.nat20 .d3-crit { color: var(--gold); }
+.d3-result:is(.nat20, .critical) :is(.d3-total, .d3-crit) { color: var(--gold); }
 .d3-result.nat1 .d3-crit { color: #ff8a8a; }
 .d3-crit { font: 700 15px var(--font-head); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 6px; }
 .d3-chips { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 8px 0; }

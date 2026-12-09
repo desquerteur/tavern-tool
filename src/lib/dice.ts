@@ -13,6 +13,8 @@ export interface RollResult {
   total: number;
   rolls: DieRoll[];
   modifier: number;
+  /** Attack-only critical result, independent of the natural face flags. */
+  criticalHit?: boolean;
   nat20: boolean;
   nat1: boolean;
 }
