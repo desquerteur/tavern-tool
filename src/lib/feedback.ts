@@ -53,7 +53,11 @@ export interface Feedback {
 
 const MAX_ERRORS = 20;
 const errors: string[] = [];
+export const redactCredentials = (s: string) => s
+  .replace(/((?:access_token|id_token|refresh_token|oobCode|password|token|code)["'\s]*[:=]["'\s]*)([^&\s"'<>]+)/gi, "$1[redacted]")
+  .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]");
 const push = (s: string) => {
+  s = redactCredentials(s);
   errors.push(`${new Date().toISOString().slice(11, 19)} ${s}`.slice(0, 500));
   if (errors.length > MAX_ERRORS) errors.shift();
 };
@@ -75,9 +79,14 @@ export const recentErrors = () => [...errors];
 
 export function collectContext(includeErrors: boolean): FeedbackContext {
   const ctx = getRollContext();
+  const safeUrl = new URL(location.href);
+  for (const key of [...safeUrl.searchParams.keys()]) {
+    if (/^(oobCode|access_token|id_token|refresh_token|code|password|token)$/i.test(key)) safeUrl.searchParams.delete(key);
+  }
+  safeUrl.hash = "";
   const c: FeedbackContext = {
-    path: location.pathname + location.search,
-    url: location.href,
+    path: safeUrl.pathname + safeUrl.search,
+    url: safeUrl.href,
     version: __APP_VERSION__,
     userAgent: navigator.userAgent,
     viewport: `${window.innerWidth}×${window.innerHeight}`,

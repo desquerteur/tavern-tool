@@ -5,7 +5,7 @@
 //   node ops/pull-feedback.mjs --mark <id> <neu|in_arbeit|erledigt|abgelehnt>
 // Screenshots are saved to ops/feedback/<id>.webp (gitignored – users' data never goes into git).
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,19 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), "feedback");
 const SEEN = join(OUT, "seen.json");
 const STATUSES = ["neu", "in_arbeit", "erledigt", "abgelehnt"];
 const args = process.argv.slice(2);
+
+// Acknowledge only after durable agent handoff. Unacknowledged reports are retried.
+if (args[0] === "--ack") {
+  mkdirSync(OUT, { recursive: true });
+  const seen = new Set(existsSync(SEEN) ? JSON.parse(readFileSync(SEEN, "utf8")) : []);
+  for (const id of args.slice(1)) {
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Invalid report id");
+    seen.add(id);
+  }
+  writeFileSync(SEEN + ".tmp", JSON.stringify([...seen]));
+  renameSync(SEEN + ".tmp", SEEN);
+  process.exit(0);
+}
 
 const tok = await auth.getAccessToken(cfg.tokens.refresh_token, ["https://www.googleapis.com/auth/cloud-platform"]);
 const H = { Authorization: `Bearer ${tok.access_token}`, "Content-Type": "application/json" };
@@ -85,8 +98,7 @@ if (args.includes("--new-json")) {
   const seen = new Set(existsSync(SEEN) ? JSON.parse(readFileSync(SEEN, "utf8")) : []);
   const fresh = all.filter((f) => !seen.has(f.id));
   for (const f of fresh) f.screenshot = await saveShot(f);
-  for (const f of fresh) seen.add(f.id);
-  writeFileSync(SEEN, JSON.stringify([...seen], null, 0));
+  // --ack records delivery only after the receiving task has been persisted.
   console.log(JSON.stringify(fresh, null, 2));
   process.exit(0);
 }

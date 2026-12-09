@@ -52,8 +52,8 @@ async function captureViewport(): Promise<HTMLCanvasElement> {
 function fileToImage(f: File): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
     const img = new Image();
-    img.onload = () => res(img);
-    img.onerror = () => rej(new Error("Bild konnte nicht gelesen werden."));
+    img.onload = () => { URL.revokeObjectURL(img.src); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error("Bild konnte nicht gelesen werden.")); };
     img.src = URL.createObjectURL(f);
   });
 }
@@ -74,6 +74,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [withShot, setWithShot] = useState(false);
   const [phase, setPhase] = useState<"form" | "capturing" | "editing">("form");
   const [raw, setRaw] = useState<HTMLCanvasElement | HTMLImageElement | null>(null);
+  const [imageRevision, setImageRevision] = useState(0);
   const [shot, setShot] = useState<HTMLCanvasElement | null>(null);
   const [shotUrl, setShotUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +95,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
     if (!Speech) return;
     if (listening) { rec.current?.stop(); return; }
     const r = new Speech();
-    r.lang = navigator.language?.toLowerCase().startsWith("de-at") ? "de-AT" : "de-DE";
+    r.lang = "de-AT";
     r.continuous = true;
     r.interimResults = true;
     r.onresult = (e) => {
@@ -122,6 +123,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
       setRaw(await captureViewport());
+      setImageRevision((v) => v + 1);
       setPhase("editing");
     } catch (e) {
       console.warn("screenshot", e);
@@ -131,7 +133,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   };
 
   const upload = async (f: File) => {
-    try { setRaw(await fileToImage(f)); setPhase("editing"); } catch (e) { setErr((e as Error).message); }
+    try { setRaw(await fileToImage(f)); setImageRevision((v) => v + 1); setPhase("editing"); } catch (e) { setErr((e as Error).message); }
   };
 
   const toggleShot = (on: boolean) => {
@@ -162,7 +164,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
       <div className="fb-root fb-backdrop">
         <div className="fb-sheet fb-sheet-wide" role="dialog" aria-modal="true" aria-label="Screenshot bearbeiten">
           <header className="fb-head"><h2>Screenshot bearbeiten</h2></header>
-          <FeedbackEditor image={raw} onCancel={() => { setPhase("form"); if (!shot) setWithShot(false); }}
+          <FeedbackEditor key={imageRevision} image={raw} onCancel={() => { setPhase("form"); if (!shot) setWithShot(false); }}
             onRetake={capture} onUpload={upload}
             onDone={(c) => { setShot(c); setWithShot(true); setPhase("form"); }} />
         </div>

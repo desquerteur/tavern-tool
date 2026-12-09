@@ -42,3 +42,29 @@ Firebase Hosting serves the real files before the SPA rewrite). `src/components/
 
 ## License
 Code: MIT (see `LICENSE`).
+
+## Private in-app feedback
+Desktop entry is next to the profile; mobile entry is in the menu only. Reports are private
+Firestore documents (`feedback/{id}`), readable by their author and the allowlisted admin.
+Only the flattened, redacted/cropped WebP is uploaded, in Firestore Bytes chunks; no Storage,
+public issues, or original screenshot upload. Dictation uses the browser Web Speech API (`de-AT`).
+Browser support and microphone permission are required. Context drops credential query keys
+and URL fragments; common credential-like errors are redacted. Review screenshots before sending.
+
+Local polling uses `node ops/poll-feedback.mjs` with the existing Firebase CLI owner login and
+the running local Autark app. Tokens are read in-process, never printed. Each report creates a
+private agent task with stable `clientId: tavern-feedback-<id>`; only successful durable handoff
+is acknowledged. Failures retry next poll. Screenshots and acknowledgement state live in ignored
+`ops/feedback/` (private data; never commit). `pull-feedback.mjs --new-json` is non-destructive;
+`--ack <id> [...]` records successful delivery; `--mark <id> <status>` triages Firestore status.
+
+After review, from the final production checkout, run `ops/register-feedback-poll.ps1` to
+register **Tavern Tool private feedback poll** every 10 minutes under the current Windows user,
+without elevation. It does not start Autark or poll while the PC is off; pending data is picked
+up when the PC/app returns. Register only once; remove with
+`Unregister-ScheduledTask -TaskName 'Tavern Tool private feedback poll' -Confirm:$false`.
+This registration is deliberately separate from deployment and is not run by the build.
+
+Verification: `npm run build`, `npm run test:rules`, `node --test tests/feedback-poll.test.mjs`.
+UI smoke with Vite on port4181: `node scripts/feedback-smoke.mjs`. It stubs a synthetic user,
+blocks external requests, never submits live data, and checks 390/1440 layouts and redaction.
