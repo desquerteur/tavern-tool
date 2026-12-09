@@ -1,5 +1,6 @@
 // Tables adapted from Wizards of the Coast LLC's SRD 5.1 and SRD 5.2 (CC-BY-4.0).
 // The 2014 Fiend expands its class spell list, whereas the revised patron prepares spells.
+import { landSpells, landTerrains, LEGACY_LAND_CANTRIPS, type LandCantrip, type LandTerrain } from "./druidLand";
 import type { RulesEngine } from "./types";
 
 type Unlocks = Record<number, readonly string[]>;
@@ -43,14 +44,24 @@ function unlocked(rows: Unlocks | undefined, level: number) {
   return Object.entries(rows ?? {}).flatMap(([at, spells]) => +at <= level ? spells : []);
 }
 
-export function subclassSpellBenefits(rules: RulesEngine, className: string, level: number, subclass?: string) {
+export function subclassSpellBenefits(rules: RulesEngine, className: string, level: number, subclass?: string, terrain?: LandTerrain, bonus?: LandCantrip) {
   const valid = !!subclass && subclass === rules.subclassOf(className) && level >= rules.subclassLevel(className);
   const legacy = rules.id === "5e-2014";
+  const circle = valid && legacy && className === "Druid";
+  const terrainSpells = terrain && landTerrains(rules.id, className, level, subclass).includes(terrain)
+    ? landSpells(rules.id, level, terrain) : [];
+  const bonusCantrip = circle && bonus && LEGACY_LAND_CANTRIPS.includes(bonus) ? [bonus] : [];
+  const fixed = valid ? unlocked((legacy ? LEGACY : REVISED)[className], level) : [];
+  const temporary = new Set(legacy ? [] : terrainSpells);
   return {
-    prepared: new Set(valid ? unlocked((legacy ? LEGACY : REVISED)[className], level) : []),
+    prepared: new Set([...fixed, ...terrainSpells, ...bonusCantrip]),
+    temporary,
+    // Preserve normal picks which temporarily overlap a revised terrain grant: they
+    // still reserve their normal pick and remain available after the terrain changes.
+    fixed: new Set([...fixed, ...(legacy ? terrainSpells : []), ...bonusCantrip]),
     expanded: new Set(valid && legacy && className === "Warlock"
       ? unlocked(FIEND_2014, Math.max(0, ...rules.spellSlots(className, level).map(s => s.spellLevel))) : []),
-    bonusCantrips: valid && legacy && className === "Druid" ? 1 : 0,
+    bonusCantrips: circle ? 1 : 0,
   };
 }
 

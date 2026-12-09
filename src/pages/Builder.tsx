@@ -1,3 +1,5 @@
+import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
+import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -141,6 +143,8 @@ export default function Builder() {
   // 2014 custom background (SRD 5.1 has only the Acolyte): own name plus two skills.
   const [spells, setSpells] = useState<string[]>([]);
   const [subclass, setSubclass] = useState("");
+  const [landTerrain, setLandTerrain] = useState<LandTerrain>();
+  const [landCantrip, setLandCantrip] = useState<LandCantrip>();
   const [expertise, setExpertise] = useState<string[]>([]);
   const [pack, setPack] = useState<"keep" | "class" | "gold">("class");
 
@@ -249,6 +253,8 @@ export default function Builder() {
         setSpeciesSkills(extras);
         setSpells(c.spells);
         setSubclass(c.subclass ?? "");
+        setLandTerrain(c.landTerrain);
+        setLandCantrip(c.landBonusCantrip);
         setExpertise(c.expertise ?? []);
         setPack("keep");
       }
@@ -450,9 +456,19 @@ export default function Builder() {
 
   // --- spells: only the class list up to the highest castable level (+ homebrew if allowed) ---
   const highest = Math.max(0, ...R.spellSlots(className, level).map((r) => r.spellLevel));
-  const gains = subclassSpellBenefits(R, className, level, chosenSubclass);
-  const chosenSpells = spells.filter((n) => !gains.prepared.has(n));
-  const maxCantrips = R.cantrips(className, level) + gains.bonusCantrips;
+  const terrains = landTerrains(R.id, className, level, chosenSubclass);
+  const terrainCandidate = landTerrain ?? existing?.landTerrain;
+  const terrain = terrainCandidate && terrains.includes(terrainCandidate) ? terrainCandidate : undefined;
+  const beforeGains = subclassSpellBenefits(R, className, level, chosenSubclass);
+  const bonusChoices = landCantripChoices(spells, R.cantrips(className, level));
+  const bonus = beforeGains.bonusCantrips ? (landCantrip ?? existing?.landBonusCantrip) : undefined;
+  const gains = subclassSpellBenefits(R, className, level, chosenSubclass, terrain, bonus);
+  const chosenSpells = spells.filter((n) => !gains.fixed.has(n));
+  const maxCantrips = R.cantrips(className, level);
+  const landDone = (!terrains.length || !!terrain) && (!gains.bonusCantrips || !!bonus);
+  const dmReview = !!existing?.campaignId && !!user && campaignOwner !== user.uid
+    && campaignMembers.includes(user.uid) && settings.freeEdit !== true;
+  const terrainEditLocked = !!existing?.landTerrain && (R.id !== "5e-2014" || !dmReview);
   const { count: maxPrepared, kind: spellCountKind } = R.spellCount(className, level, abilities);
   const spellPool: SpellCard[] = !isCaster ? [] : [
     ...subclassSpellChoices(R, className, gains).filter((s) => s.level <= highest && (s.level > 0 || maxCantrips > 0)),
@@ -490,6 +506,8 @@ export default function Builder() {
     setClassSkills([]);
     setSpells([]);
     setSubclass("");
+    setLandTerrain(undefined);
+    setLandCantrip(undefined);
     setExpertise([]);
     setPack("class");
   }
@@ -561,6 +579,7 @@ export default function Builder() {
 
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
+    if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
     setSaving(true);
@@ -576,6 +595,9 @@ export default function Builder() {
       name: name.trim(),
       className: cls.name,
       subclass: chosenSubclass,
+      landTerrain: terrain,
+      landBonusCantrip: bonus,
+      ...(existing?.landRestCampaign && !revisedLand({ ruleset: R.id, className, subclass: chosenSubclass, level }) ? { landRestCampaign: null } : {}),
       species: species.name,
       background: background.name, ruleset,
       level,
@@ -612,7 +634,8 @@ export default function Builder() {
     try {
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
-        await logChange(user.uid, savedId, user.uid, byName, ["name"], { summary: "Charakter erstellt" });
+        await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : [])],
+          { summary: ["Charakter erstellt", terrain, bonus].filter(Boolean).join(" · ") });
         if (campaignParam) {
           // Show the new character in the campaign's party (needs membership; ignore if refused).
           await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
@@ -627,6 +650,7 @@ export default function Builder() {
         return JSON.stringify(norm(a) ?? null) === JSON.stringify(norm(b) ?? null);
       };
       const skip = new Set(["ownerId", "notes", "tempHp", "currentHp", "campaignId", "updatedAt"]);
+      if (character.landRestCampaign === undefined) skip.add("landRestCampaign");
       // The purse is play state: only fold legacy coin items in, never overwrite a newer purse from the sheet.
       if (splitEquipment(existing.equipment).items.length === (existing.equipment ?? []).length) skip.add("coins");
       const meta = new Set(["abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"]);
@@ -650,13 +674,15 @@ export default function Builder() {
         && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
       const touchesLocked = keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
       const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
-      const plainLevelUp = !touchesLocked && level === existing.level + 1;
-      const mech = locked && (touchesLocked || (touchesLevelUp && !plainLevelUp))
-        ? keys.filter((k) => MECHANICAL_KEYS.includes(k) || k === "currentHp" || k === "slotsUsed") : [];
+      const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
+      const plainLevelUp = !touchesLocked && !landRevision && level === existing.level + 1;
+      const mech = locked && (touchesLocked || landRevision || (touchesLevelUp && !plainLevelUp))
+        ? keys.filter((k) => MECHANICAL_KEYS.includes(k) || k === "currentHp" || k === "slotsUsed" || k === "landRestCampaign") : [];
       const direct = Object.fromEntries(Object.entries(changes).filter(([k]) => !mech.includes(k)));
       if (mech.length) {
         direct.pendingEdit = {
-          changes: Object.fromEntries(mech.map((k) => [k, changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
+          changes: Object.fromEntries(mech.map((k) => [k,
+            (k === "landTerrain" || k === "landBonusCantrip") && changes[k] === undefined ? null : changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
         };
       }
       await updateCharacterFields(user.uid, id, direct);
@@ -693,10 +719,12 @@ export default function Builder() {
   const missing = [
     !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", !background && "Hintergrund",
     hpRollsMissing && "Hit Points würfeln", pack === "gold" && goldMode === "roll" && !goldRoll && "Startgold würfeln",
+    terrains.length > 0 && !terrain && "Circle-Gelände",
+    gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls), species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
+    rules: rulesReady, class: Boolean(cls) && landDone, species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
     equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -722,6 +750,10 @@ export default function Builder() {
             onClick={() => setSubclass((s) => (s ? "" : R.subclassOf(cls.name)!))}>{R.subclassOf(cls.name)}</button>
         </div>
       </>) : <p className="muted">Subclass ab Level {R.subclassLevel(className)}: {R.subclassOf(cls.name)}</p>}
+      {terrains.length > 0 && <TerrainChoice options={terrains} value={terrain} onChange={setLandTerrain} edition={R.id}
+        level={level} disabled={terrainEditLocked} />}
+      {gains.bonusCantrips > 0 && <LandCantripChoice options={bonusChoices} value={bonus} onChange={setLandCantrip}
+        disabled={!!existing?.landBonusCantrip} />}
       {expertiseMax > 0 && (<>
         <h3>Expertise <span className="bld-count">{chosenExpertise.length}/{expertiseMax}</span></h3>
         {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
@@ -774,7 +806,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSubclass(""); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSubclass(""); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1080,8 +1112,9 @@ export default function Builder() {
           <h2>Zauber wählen</h2>
           <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
           {gains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...gains.prepared].join(", ")}.</p>}
+          {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">Bereits normal gewählte Circle Spells bleiben für einen späteren Landwechsel vorgemerkt.</p>}
           {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
-          {gains.bonusCantrips > 0 && <p className="muted">Die Unterklasse ermöglicht einen zusätzlichen Druid-Cantrip.</p>}
+
         </div>
         <div className="bld-spell-tabs">
           {maxCantrips > 0 && (
@@ -1217,7 +1250,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={step === "class" && !landDone} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

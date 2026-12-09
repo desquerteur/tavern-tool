@@ -1,5 +1,6 @@
+import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc,
+  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import type { Character, HistoryEntry, PendingEdit } from "./types";
@@ -59,8 +60,28 @@ export const watchHistory = (uid: string, id: string, cb: (list: HistoryEntry[])
 
 /** DM: apply a player's pending mechanical change and log it. */
 export async function applyPendingEdit(uid: string, id: string, pending: PendingEdit, dmUid: string, dmName?: string) {
-  await updateCharacterFields(uid, id, { ...pending.changes, pendingEdit: undefined });
-  await logChange(uid, id, dmUid, dmName, Object.keys(pending.changes), { summary: `Freigegeben (Antrag von ${pending.byName || "Spieler"})` });
+  const target = characterRef(uid, id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(target)).data() as Character | undefined;
+    if (!current || current.pendingEdit?.at !== pending.at || current.pendingEdit.by !== pending.by) {
+      throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
+    }
+    const change = current.pendingEdit.changes;
+    const after = { ...current, ...change };
+    const fields: Record<string, unknown> = { ...change, pendingEdit: deleteField(), updatedAt: Date.now() };
+    // A rebuild can invalidate previously selected Land options or a DM-rest
+    // release that was set after the original request. Use the actual sheet state.
+    if (after.landTerrain === null || (current.landTerrain && !landTerrains(after.ruleset, after.className, after.level, after.subclass).length)) {
+      fields.landTerrain = deleteField();
+    }
+    if (after.landBonusCantrip === null || (current.landBonusCantrip
+      && !(after.ruleset === "5e-2014" && after.className === "Druid" && after.subclass === LAND_CIRCLE && after.level >= 2))) {
+      fields.landBonusCantrip = deleteField();
+    }
+    if (current.landRestCampaign && !revisedLand(after)) fields.landRestCampaign = deleteField();
+    tx.update(target, fields);
+  });
+  await logChange(uid, id, dmUid, dmName, Object.keys(pending.changes), { summary: [`Freigegeben (Antrag von ${pending.byName || "Spieler"})`, pending.changes.landTerrain, pending.changes.landBonusCantrip].filter(Boolean).join(" · ") });
 }
 
 /** DM: reject a pending change. */
@@ -70,7 +91,7 @@ export async function rejectPendingEdit(uid: string, id: string, pending: Pendin
 }
 
 export const FIELD_LABELS: Record<string, string> = {
-  name: "Name", className: "Klasse", subclass: "Subklasse", species: "Spezies", background: "Hintergrund",
+  name: "Name", className: "Klasse", subclass: "Subklasse", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",
   maxHp: "Max. HP", currentHp: "HP", ac: "AC", speed: "Speed", skillProficiencies: "Skills", savingThrows: "Saving Throws",

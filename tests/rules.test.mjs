@@ -495,3 +495,87 @@ describe("ruleset isolation", () => {
     await assertSucceeds(update("p1", "users/p1/characters/old", { campaignId: "old" }));
   });
 });
+
+describe("Circle of the Land selection and campaign rest authorization", () => {
+  const classic = { ruleset: "5e-2014", className: "Druid", subclass: "Circle of the Land" };
+  const modern = { className: "Druid", subclass: "Circle of the Land" };
+  const fresh = "users/p1/characters/land";
+  const seed = (path, data) => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), data, { merge: true }));
+  const prep = async (rest, extra = {}) => {
+    await seed(C, { settings: { rest: { playersMayRest: rest } } });
+    await seed(CH1, { ...modern, landTerrain: "Arid", slotsUsed: { 1: 1 }, ...extra });
+  };
+  const long = () => ({ landTerrain: "Polar", landRestAt: serverTimestamp(),
+    slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", currentHp: 10 });
+  ok("legacy terrain and a real legacy Druid cantrip on creation", () =>
+    set("p1", fresh, character("p1", { ...classic, landTerrain: "Swamp", landBonusCantrip: "Resistance" })));
+  no("legacy terrain too early", () => set("p1", fresh, character("p1", { ...classic, level: 2, landTerrain: "Coast" })));
+  no("unknown or non-SRD terrain", () => set("p1", fresh, character("p1", { ...classic, landTerrain: "Underdark" })));
+  no("terrain from another edition", () => set("p1", fresh, character("p1", { ...classic, landTerrain: "Arid" })));
+  no("non-Druid terrain", () => set("p1", fresh, character("p1", { ...modern, className: "Cleric", landTerrain: "Arid" })));
+  no("imported subclass gaining SRD terrain", () => set("p1", fresh, character("p1", { ...modern, subclass: "Other", landTerrain: "Arid" })));
+  no("non-string territory", () => set("p1", fresh, character("p1", { ...modern, landTerrain: ["Arid"] })));
+  no("non-Druid cantrip", () => set("p1", fresh, character("p1", { ...classic, landBonusCantrip: "Fire Bolt" })));
+  no("2024 Druid getting the separate 2014 bonus", () => set("p1", fresh, character("p1", { ...modern, landBonusCantrip: "Guidance" })));
+  no("owner creates a rest grant", () => set("p1", fresh, character("p1", { ...modern, campaignId: "c1", landTerrain: "Arid", landRestCampaign: "c1" })));
+  ok("locked 2014 sheet permits missing-choice repair and normal play; change requires DM", async () => {
+    await seed(C, { settings: { ruleset: "5e-2014" } });
+    await seed(CH1, classic);
+    await update("p1", CH1, { landTerrain: "Coast", landBonusCantrip: "Guidance" });
+    await assertFails(update("p1", CH1, { landTerrain: "Forest" }));
+    await assertFails(update("p1", CH1, { landTerrain: deleteField() }));
+    await assertFails(update("p1", CH1, { landBonusCantrip: "Resistance" }));
+    await assertFails(update("p1", CH1, { className: "Rogue", landTerrain: deleteField(), landBonusCantrip: deleteField() }));
+    await update("p1", CH1, { notes: "kept" });
+    return update("dm", CH1, { landTerrain: "Forest" });
+  });
+  ok("locked old sheet choosing subclass and typed choices together", async () => {
+    await seed(C, { settings: { ruleset: "5e-2014" } });
+    await seed(CH1, { ruleset: "5e-2014", className: "Druid" });
+    return update("p1", CH1, { subclass: classic.subclass, landTerrain: "Forest", landBonusCantrip: "Guidance" });
+  });
+  ok("locked 2024 sheet can set its first choice even if the DM controls rests", async () => {
+    await seed(C, { settings: { rest: { playersMayRest: false } } });
+    await seed(CH1, modern);
+    return update("p1", CH1, { landTerrain: "Arid" });
+  });
+  ok("2024 permitted self-rest can change terrain and reset play state atomically", async () => {
+    await prep(true);
+    await assertFails(update("p1", CH1, { landTerrain: "Polar" }));
+    await assertFails(update("p1", CH1, { ...long(), landRestAt: Timestamp.fromMillis(7) }));
+    await assertFails(update("p1", CH1, { ...long(), slotsUsed: { 1: 1 } }));
+    return update("p1", CH1, long());
+  });
+  no("2024 blocked campaign rest cannot change terrain even with full reset", async () => {
+    await prep(false);
+    return update("p1", CH1, long());
+  });
+  ok("2024 DM rest unlocks one choice, cannot be forged, copied between campaigns or replayed", async () => {
+    await prep(false);
+    await assertFails(update("p1", CH1, { landRestCampaign: "c1" }));
+    await assertFails(update("p2", CH1, { landRestCampaign: "c1" }));
+    await assertFails(update("dm", CH1, { landRestCampaign: "c2" }));
+    await update("dm", CH1, { landRestCampaign: "c1", slotsUsed: {} });
+    await assertFails(update("p1", CH1, { campaignId: deleteField() }));
+    await assertFails(update("p1", CH1, { landTerrain: "Polar", landRestCampaign: null, spells: ["Fireball"] }));
+    await update("p1", CH1, { landTerrain: "Polar", landRestCampaign: null });
+    await assertFails(update("p1", CH1, { landTerrain: "Tropical", landRestCampaign: null }));
+    await update("dm", CH1, { landRestCampaign: "c1" });
+    await update("p1", CH1, { campaignId: deleteField(), landRestCampaign: deleteField() });
+    await update("p1", CH1, { campaignId: "c1" });
+    return assertFails(update("p1", CH1, { landTerrain: "Tropical", landRestCampaign: null }));
+  });
+  ok("approved class rebuild discards obsolete terrain and rest release, not edition or other data", async () => {
+    await prep(false);
+    await update("dm", CH1, { landRestCampaign: "c1" });
+    await update("p1", CH1, { pendingEdit: { changes: { className: "Rogue", subclass: "", landTerrain: null }, by: "p1", at: 1 } });
+    await assertFails(update("dm", CH1, { className: "Rogue", subclass: "" }));
+    await assertFails(update("dm", CH1, { ruleset: "5e-2014", landTerrain: "Forest" }));
+    await update("dm", CH1, { className: "Rogue", subclass: "", landTerrain: deleteField(), landRestCampaign: deleteField(), pendingEdit: deleteField() });
+    const data = (await read("p1", CH1)).data();
+    if (data.className !== "Rogue" || data.campaignId !== "c1" || data.maxHp !== 10 || "landTerrain" in data || "landRestCampaign" in data) {
+      throw new Error("Class rebuild did not preserve the intended character state");
+    }
+  });
+
+});

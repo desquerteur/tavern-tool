@@ -1,3 +1,5 @@
+import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
+import { landCantripChoices, landTerrains, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 // "Stufenaufstieg" – guided level-up wizard opened from the sheet's Level Up button (and "Unterklasse wählen").
 // Shows only the steps that matter at the new level: Hit Points, subclass, Ability Score Improvement / feat,
 // new features with their choices, spells, summary. Everything is written in ONE update (firestore.rules
@@ -62,6 +64,8 @@ export default function LevelUp(p: LevelUpProps) {
   const [rolled, setRolled] = useState<number>();
   const [rolling, setRolling] = useState(false);
   const [subclass, setSubclass] = useState<string>();
+  const [terrain, setTerrain] = useState<LandTerrain | undefined>(c.landTerrain);
+  const [bonus, setBonus] = useState<LandCantrip | undefined>(c.landBonusCantrip);
   const [openSub, setOpenSub] = useState<string>();
   const [asi, setAsi] = useState<AsiState>({ kind: "asi", split: "2" });
   const [style, setStyle] = useState<string>();
@@ -77,10 +81,14 @@ export default function LevelUp(p: LevelUpProps) {
   const [error, setError] = useState("");
 
   const chosenSub = subclass ?? c.subclass;
-  const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub), [R, c.className, next, chosenSub]);
-  const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass);
+  const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub, terrain, bonus), [R, c.className, next, chosenSub, terrain, bonus]);
+  const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip);
+  const terrains = landTerrains(R.id, c.className, next, chosenSub);
+  const needsTerrain = terrains.length > 0 && !c.landTerrain;
+  const needsBonus = gains.bonusCantrips > 0 && !c.landBonusCantrip;
+  const bonusChoices = landCantripChoices(c.spells ?? [], R.cantrips(c.className, c.level));
   const addedPrepared = [...gains.prepared].filter((s) => !prior.prepared.has(s));
-  const spells = (c.spells ?? []).filter((s) => !gains.prepared.has(s));
+  const spells = (c.spells ?? []).filter((s) => !gains.fixed.has(s));
   const subInfo = subOptions.find((o) => o.name === chosenSub);
 
   // ---- new features at this level ----
@@ -154,7 +162,7 @@ export default function LevelUp(p: LevelUpProps) {
   const known = new Set(spells);
   const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
-  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) + gains.bonusCantrips - cantripsNow) : 0;
+  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
   const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? 2 : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
   const pool = useMemo(() => {
     if (!isCaster) return [];
@@ -171,7 +179,7 @@ export default function LevelUp(p: LevelUpProps) {
   const pickedLeveled = newSpells.filter((n) => levelOf(n) > 0);
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
-  const canSwap = mode === "level" && isCaster && !isWizard && leveledNow > 0;
+  const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0 && !gains.temporary.has(n));
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap);
 
   // ---- steps ----
@@ -194,7 +202,7 @@ export default function LevelUp(p: LevelUpProps) {
         if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
         return !!asi.feat && (!pickedFeat?.asi || !!asi.featAbility);
       case "features":
-        return (!styleFeature || !!style || styleOptions.length === 0)
+        return (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
           && invocations.filter((v) => v.trim()).length >= invNeed;
@@ -225,6 +233,8 @@ export default function LevelUp(p: LevelUpProps) {
     const out: string[] = [];
     if (mode === "level") out.push(`Stufe ${c.level} → ${next}`);
     if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}, gesperrt)` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
+    if (needsTerrain && terrain) out.push("Gelände: " + terrain);
+    if (needsBonus && bonus) out.push("Bonus-Cantrip: " + bonus);
     if (subclass) out.push(`Unterklasse: ${subclass}`);
     if (asiStep) {
       const diffs = ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => `${ABBR[a]} +${newAbilities[a] - c.abilities[a]}`);
@@ -250,12 +260,14 @@ export default function LevelUp(p: LevelUpProps) {
     };
     if (mode === "level") patch.level = next;
     if (subclass) patch.subclass = subclass;
+    if (needsTerrain && terrain) patch.landTerrain = terrain;
+    if (needsBonus && bonus) patch.landBonusCantrip = bonus;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
     if (mode === "level" && (newSpells.length || swapped || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
       if (!isWizard && c.preparedSpells) {
-        patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out && !gains.prepared.has(s)), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
+        patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out && !gains.fixed.has(s)), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
       }
     }
     if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
@@ -270,7 +282,7 @@ export default function LevelUp(p: LevelUpProps) {
     }
   };
 
-  const touched = rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
+  const touched = terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -525,7 +537,7 @@ export default function LevelUp(p: LevelUpProps) {
           <div className="bld-label">Optional: einen Zauber tauschen</div>
           <select value={swapOut ?? ""} onChange={(e) => { setSwapOut(e.target.value || undefined); setSwapIn(undefined); }} aria-label="Zauber ersetzen">
             <option value="">– kein Tausch –</option>
-            {spells.filter((s) => levelOf(s) > 0).map((s) => <option key={s} value={s}>{s}</option>)}
+            {spells.filter((s) => levelOf(s) > 0 && !gains.temporary.has(s)).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           {swapOut && (
             <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label="Neuer Zauber">
@@ -617,7 +629,12 @@ export default function LevelUp(p: LevelUpProps) {
         {step === "hp" && renderHp()}
         {step === "subclass" && renderSubclass()}
         {step === "asi" && renderAsi()}
-        {step === "features" && renderFeatures()}
+        {step === "features" && <>
+          {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}
+            edition={R.id} level={next} />}
+          {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}
+          {renderFeatures()}
+        </>}
         {step === "spells" && renderSpells()}
         {step === "summary" && renderSummary()}
       </div>

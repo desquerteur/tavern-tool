@@ -1,3 +1,4 @@
+import { revisedLand } from "../rules/druidLand";
 import { getRuleset } from "../rules";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
@@ -424,11 +425,11 @@ export const repairRefs = (id: string, missing: CharacterRef[]) =>
 
 /** Clears a character's link to a campaign the owner can no longer read (left, removed or deleted). */
 export const detachStale = (uid: string, characterId: string) =>
-  updateDoc(doc(db, "users", uid, "characters", characterId), { campaignId: deleteField() });
+  updateDoc(doc(db, "users", uid, "characters", characterId), { campaignId: deleteField(), landRestCampaign: deleteField() });
 
 // Play state that a copy starts fresh with.
 const PLAY_STATE = ["campaignId", "pendingEdit", "slotsUsed", "usesUsed", "hitDiceUsed", "spellCasts", "concentration",
-  "deathSaves", "exhaustion", "inspiration", "conditions", "tempHp", "updatedAt"];
+  "deathSaves", "exhaustion", "inspiration", "conditions", "tempHp", "updatedAt", "landRestCampaign", "landRestAt"];
 
 /** "Als Kopie hinzufügen": duplicates one of the caller's characters without campaign and play state. */
 export async function copyCharacter(uid: string, c: Character & { id: string }) {
@@ -523,7 +524,7 @@ export async function detachCharacter(id: string, r: CharacterRef, ownUid: strin
   // Only this one character leaves; the player's other characters stay in the party.
   await updateRefs(id, (refs) => refs.filter((x) => x.characterId !== r.characterId));
   if (r.uid === ownUid) {
-    await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: deleteField() }).catch(() => {});
+    await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: deleteField(), landRestCampaign: deleteField() }).catch(() => {});
   }
 }
 
@@ -570,7 +571,7 @@ export async function leaveCampaign(c: CampaignDoc, uid: string) {
   const mine = (fresh?.characterRefs ?? c.characterRefs ?? []).filter((r) => r.uid === uid);
   if (mine.length) await updateRefs(c.id, (refs) => refs.filter((r) => r.uid !== uid));
   for (const r of mine) {
-    await updateDoc(doc(db, "users", uid, "characters", r.characterId), { campaignId: deleteField() }).catch(() => {});
+    await updateDoc(doc(db, "users", uid, "characters", r.characterId), { campaignId: deleteField(), landRestCampaign: deleteField() }).catch(() => {});
   }
   const campaignRef = ref(c.id);
   const removal = { members: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() };
@@ -656,6 +657,7 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
         patch.currentHp = s.rest.longRestHp === "all"
           ? ch.maxHp
           : Math.min(ch.maxHp, ch.currentHp + Math.ceil(ch.maxHp / 2));
+        if (revisedLand(ch)) patch.landRestCampaign = c.id;
         patch.slotsUsed = {};
         if (tracksClassUses) patch.usesUsed = {};
         patch.spellCasts = {};

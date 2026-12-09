@@ -16,8 +16,19 @@ Implemented edition-specific data and calculations:
   (Life Domain, Oath of Devotion) and [SRD 5.2](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.pdf)
   (Life Domain, Oath of Devotion, Draconic Sorcery, Fiend Patron). These are
   derived from edition, subclass and level, never stored as selected spells.
-  The 2014 Fiend instead expands the list of counted choices; 2014 Circle of
-  the Land allows one additional chosen Druid cantrip.
+  The 2014 Fiend instead expands the list of counted choices.
+- Circle of the Land: [SRD 5.1 p. 22](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=22) grants a
+  bonus Druid cantrip at Druid 2 and a permanent choice of seven SRD terrains at Druid 3.
+  [SRD 5.2 p. 46](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.pdf#page=46) grants four land options
+  at Druid 3, renewable after each long rest, and one slot-free leveled Circle Spell per
+  long rest from Druid 6 (Natural Recovery). Circle grants are derived and shown once;
+  previously selected ordinary spells overlapping a temporary grant are preserved for
+  later land changes. Old sheets can select missing choices without a migration.
+  A legacy choice does not change while the character remains a Land Druid except via
+  the campaign DM. An eligible revised character can choose as part of a permitted
+  self-rest or use a one-time choice released by a DM party rest. The server timestamp
+  records the self-rest write, not proof of game-world time; general play state and
+  casting remain client-adjudicated.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
@@ -31,9 +42,10 @@ This is a guided single-class SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
 effects. Feat and invocation effects, class-specific limited-use resources,
 weapon mastery choices, and every class/subclass choice are not automatically
-enforced. Terrain-specific Circle spells, elective additional spells (e.g.
-Lore and Evoker), and class/species/feat spells and free cast uses are not derived
-by the subclass spell workflow. Invocations are free-text
+enforced. The slot recovery portion of Natural Recovery, Land's Aid,
+Nature's Ward and Nature's Sanctuary are not automated. Elective additional spells
+(e.g. Lore and Evoker) and most class/species/feat spell grants and free uses are
+not derived by this workflow. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
 are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
@@ -56,7 +68,8 @@ Only SRD data is bundled, with attribution on the About page.
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
   Start Vite on port 8080 with `VITE_USE_EMULATOR=1`, then run
-  `node scripts/ruleset-e2e.mjs <artifact-dir>`. Never point this script at production.
+  `node scripts/ruleset-e2e.mjs <artifact-dir>` and
+  `node scripts/druid-land-e2e.mjs <artifact-dir>`. Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 
 Pages now load as separate route chunks. The 2014 catalog is a separate production

@@ -123,3 +123,11 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - The sheet header links to its edition-specific SRD reference using the existing secondary text style.
 - Level-up uses the existing builder step pills inside a full-screen mobile overlay and a centred desktop dialog. HP rolls show the locked die; summary precedes the single commit. ASI, subclass, spells and class choices use the same cards/chips as the builder. Layout: src/pages/LevelUp.css.
 - This is a guided SRD single-class workflow, not an automatic implementation of every feature. Choice records and SRD feature descriptions remain visible for manual adjudication.
+
+### Circle of the Land choices
+
+The builder class step, guided advancement feature step, and character-sheet
+rest/repair dialogs reuse the same labeled native select and muted spell preview.
+Controls use the existing color/type tokens, a 44 px minimum target, and a
+single-column layout with wrapping text on narrow screens. Sheet prompts reuse
+the existing banner and bottom-sheet dialog styles.

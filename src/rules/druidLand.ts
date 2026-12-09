@@ -1,0 +1,46 @@
+// Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
+import type { Character } from "../lib/types";
+
+const LEGACY = {
+  Arctic: [["Hold Person", "Spike Growth"], ["Sleet Storm", "Slow"], ["Freedom of Movement", "Ice Storm"], ["Commune with Nature", "Cone of Cold"]],
+  Coast: [["Mirror Image", "Misty Step"], ["Water Breathing", "Water Walk"], ["Control Water", "Freedom of Movement"], ["Conjure Elemental", "Scrying"]],
+  Desert: [["Blur", "Silence"], ["Create Food and Water", "Protection from Energy"], ["Blight", "Hallucinatory Terrain"], ["Insect Plague", "Wall of Stone"]],
+  Forest: [["Barkskin", "Spider Climb"], ["Call Lightning", "Plant Growth"], ["Divination", "Freedom of Movement"], ["Commune with Nature", "Tree Stride"]],
+  Grassland: [["Invisibility", "Pass without Trace"], ["Daylight", "Haste"], ["Divination", "Freedom of Movement"], ["Dream", "Insect Plague"]],
+  Mountain: [["Spider Climb", "Spike Growth"], ["Lightning Bolt", "Meld into Stone"], ["Stone Shape", "Stoneskin"], ["Passwall", "Wall of Stone"]],
+  Swamp: [["Acid Arrow", "Darkness"], ["Water Walk", "Stinking Cloud"], ["Freedom of Movement", "Locate Creature"], ["Insect Plague", "Scrying"]],
+} as const;
+
+const REVISED = {
+  Arid: [["Blur", "Burning Hands", "Fire Bolt"], ["Fireball"], ["Blight"], ["Wall of Stone"]],
+  Polar: [["Fog Cloud", "Hold Person", "Ray of Frost"], ["Sleet Storm"], ["Ice Storm"], ["Cone of Cold"]],
+  Temperate: [["Misty Step", "Shocking Grasp", "Sleep"], ["Lightning Bolt"], ["Freedom of Movement"], ["Tree Stride"]],
+  Tropical: [["Acid Splash", "Ray of Sickness", "Web"], ["Stinking Cloud"], ["Polymorph"], ["Insect Plague"]],
+} as const;
+
+export type LandTerrain = keyof typeof LEGACY | keyof typeof REVISED;
+export const LAND_CIRCLE = "Circle of the Land";
+export const LAND_RECOVERY = "lr:circle-spell";
+export const LEGACY_LAND_CANTRIPS = ["Druidcraft", "Guidance", "Mending", "Poison Spray", "Produce Flame", "Resistance", "Shillelagh"] as const;
+export type LandCantrip = typeof LEGACY_LAND_CANTRIPS[number];
+
+export function landTerrains(edition: Character["ruleset"], className: string, level: number, subclass?: string): LandTerrain[] {
+  return className === "Druid" && subclass === LAND_CIRCLE && level >= 3
+    ? Object.keys(edition === "5e-2014" ? LEGACY : REVISED) as LandTerrain[] : [];
+}
+
+export function landSpells(edition: Character["ruleset"], level: number, terrain: LandTerrain | undefined) {
+  const table: Partial<Record<LandTerrain, readonly (readonly string[])[]>> = edition === "5e-2014" ? LEGACY : REVISED;
+  return level >= 3 && terrain && Object.hasOwn(table, terrain) ? (table[terrain] ?? []).slice(0, Math.floor((level - 1) / 2)).flat() : [];
+}
+
+export function landCantripChoices(current: readonly string[], normalLimit: number): readonly LandCantrip[] {
+  const picked = LEGACY_LAND_CANTRIPS.filter(n => current.includes(n));
+  // Existing sheets may have already filled the legacy bonus slot. Identify one of those
+  // picks instead of silently granting another cantrip or deleting an existing selection.
+  return picked.length > normalLimit ? picked : LEGACY_LAND_CANTRIPS;
+}
+
+export function revisedLand(c: Pick<Character, "ruleset" | "className" | "subclass" | "level">) {
+  return c.ruleset !== "5e-2014" && landTerrains(c.ruleset, c.className, c.level, c.subclass).length > 0;
+}

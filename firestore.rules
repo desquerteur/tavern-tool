@@ -83,8 +83,71 @@ service cloud.firestore {
       return !changed().hasAny(['pendingLevelUp']) || request.resource.data.get('pendingLevelUp', false) == false;
     }
 
+    function landDruid(d, minLevel) {
+      return d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of the Land'
+        && d.get('level', 0) is int && d.level >= minLevel && d.level <= 20;
+    }
+    function revisedLand(d) { return edition(d) == '5e-2024' && landDruid(d, 3); }
+    function validLandTerrain(d) {
+      let terrain = d.get('landTerrain', null);
+      return landDruid(d, 3) && ((edition(d) == '5e-2014'
+        && terrain in ['Arctic', 'Coast', 'Desert', 'Forest', 'Grassland', 'Mountain', 'Swamp'])
+        || (edition(d) == '5e-2024' && terrain in ['Arid', 'Polar', 'Temperate', 'Tropical']));
+    }
+    function validLandBonus(d) {
+      return landDruid(d, 2) && edition(d) == '5e-2014'
+        && d.get('landBonusCantrip', null) in ['Druidcraft', 'Guidance', 'Mending', 'Poison Spray',
+          'Produce Flame', 'Resistance', 'Shillelagh'];
+    }
+    function validLandState(d) {
+      let release = d.get('landRestCampaign', null);
+      return (!('landTerrain' in d) || validLandTerrain(d))
+        && (!('landBonusCantrip' in d) || validLandBonus(d))
+        && (release == null || (revisedLand(d) && release is string && release == d.get('campaignId', null)));
+    }
+    // Older characters may lack all choice fields; validate new choices and their dependencies.
+    function landStateUpdateOk() {
+      return !changed().hasAny(['landTerrain', 'landBonusCantrip', 'landRestCampaign', 'campaignId', 'className', 'subclass', 'level'])
+        || validLandState(request.resource.data);
+    }
+    function maySelfRest(uid, cid) {
+      return cid == null || (cid is string && campaignExists(cid) && uid in campaign(cid).members
+        && (campaign(cid).ownerId == uid
+          || campaign(cid).get('settings', {}).get('rest', {}).get('playersMayRest', true) == true));
+    }
+    // A server-time marker identifies this operation, not evidence that real time elapsed.
+    // Self-rest is a client-declared game action, available only under the campaign's rest policy.
+    function landLongRest(uid, before, after) {
+      return revisedLand(before) && revisedLand(after)
+        && before.get('campaignId', null) == after.get('campaignId', null)
+        && maySelfRest(uid, before.get('campaignId', null))
+        && changed().hasAny(['landRestAt']) && after.get('landRestAt', null) == request.time
+        && changed().hasOnly(['landTerrain', 'landRestCampaign', 'landRestAt', 'currentHp', 'tempHp',
+          'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion', 'updatedAt'])
+        && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+        && after.get('spellCasts', null) == {} && after.get('concentration', null) == '';
+    }
+    function landChoiceAfterDMRest(before, after) {
+      let cid = before.get('campaignId', null);
+      return cid is string && cid == after.get('campaignId', null) && isCampaignMember(cid)
+        && before.get('landRestCampaign', null) == cid && after.get('landRestCampaign', null) == null
+        && changed().hasOnly(['landTerrain', 'landRestCampaign', 'updatedAt']);
+    }
+    function ownerLandUpdateOk() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return landStateUpdateOk()
+        && (!changed().hasAny(['landRestCampaign']) || after.get('landRestCampaign', null) == null)
+        && !changed().hasAny(['landRestAt'])
+        && (!changed().hasAny(['landBonusCantrip']) || !validLandBonus(before) || !landDruid(after, 2))
+        && (!changed().hasAny(['landTerrain']) || !validLandTerrain(before) || !landDruid(after, 3)
+          || (revisedLand(after) && landChoiceAfterDMRest(before, after)));
+    }
+
     match /users/{uid}/characters/{charId} {
-      allow create: if isOwner(uid) && (request.resource.data.get('campaignId', null) == null
+      allow create: if isOwner(uid) && validLandState(request.resource.data)
+        && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
+        && (request.resource.data.get('campaignId', null) == null
         || (campaignExists(request.resource.data.campaignId)
             && uid in campaign(request.resource.data.campaignId).members && editionMatches(request.resource.data, request.resource.data.campaignId)));
       allow delete: if isOwner(uid);
@@ -93,9 +156,14 @@ service cloud.firestore {
         || (signedIn() && resource.data.campaignId is string
           && isCampaignMember(resource.data.campaignId)
           && uid in campaign(resource.data.campaignId).members);
+      // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
+      // other than the revised terrain. DM-only rests issue a separate one-use choice.
+      allow update: if isOwner(uid) && changed().hasAny(['landRestAt'])
+        && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
+        && landLongRest(uid, resource.data, request.resource.data);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && (
+      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && (
         !editLocked(uid)
         || (!changed().hasAny(lockedKeys())
             && (!changed().hasAny(levelUpKeys())
@@ -106,7 +174,9 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
-        && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data);
+        && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
+        && landStateUpdateOk() && (!changed().hasAny(['landRestAt'])
+          || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.
       match /history/{hid} {

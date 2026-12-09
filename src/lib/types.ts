@@ -1,3 +1,5 @@
+import type { LandCantrip, LandTerrain } from "../rules/druidLand";
+
 // Shared data model. Firestore paths:
 //   users/{uid}/characters/{id}  -> Character
 //   users/{uid}/content/{id}     -> ContentPack (user-imported, private)
@@ -15,6 +17,12 @@ export interface Character {
   ruleset?: "5e-2014" | "5e-2024";
   className: string;      // e.g. "Fighter"
   subclass?: string;
+  /** SRD 5.1 permanent terrain or the currently prepared SRD 5.2 land. */
+  landTerrain?: LandTerrain;
+  /** SRD 5.1 level 2 selection; derived onto the sheet, not stored a second time in spells. */
+  landBonusCantrip?: LandCantrip;
+  /** Campaign ID authorizing one SRD 5.2 land choice after a DM-started long rest. */
+  landRestCampaign?: string | null;
   species: string;        // SRD 5.2 "species" (race)
   background: string;
   backgroundSkills?: string[];
@@ -75,7 +83,7 @@ export interface HistoryEntry {
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "abilities", "spells", "expertise", "features", "maxHp"] as const;
-export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS];
+export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip"];
 
 export interface Campaign {
   id?: string;

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rules2014 } from "../src/rules/2014";
 import { rules2024 } from "../src/rules/2024";
+import { landCantripChoices, landTerrains, LEGACY_LAND_CANTRIPS } from "../src/rules/druidLand";
 import { subclassSpellBenefits as benefits, subclassSpellChoices as choices } from "../src/rules/subclassSpells";
 
 test("Life Domain and Devotion use their own level thresholds and class lists", () => {
@@ -41,4 +42,44 @@ test("every fixed subclass spell resolves in its own SRD catalog", () => {
       }
     }
   }
+});
+
+test("every terrain grant resolves at the correct spell level and edition threshold", () => {
+  const sub = "Circle of the Land";
+  for (const [r, count] of [[rules2014, 7], [rules2024, 4]] as const) {
+    const terrains = landTerrains(r.id, "Druid", 3, sub);
+    assert.equal(terrains.length, count);
+    assert.deepEqual(landTerrains(r.id, "Druid", 2, sub), []);
+    for (const t of terrains) {
+      assert.equal(benefits(r, "Druid", 2, sub, t).prepared.size, 0);
+      assert.equal(benefits(r, "Druid", 20, "Imported Circle", t).prepared.size, 0);
+      assert.equal(benefits(r, "Fighter", 20, sub, t).prepared.size, 0);
+      for (const level of [3, 5, 7, 9]) {
+        const g = benefits(r, "Druid", level, sub, t);
+        assert.equal(g.prepared.size, r === rules2014 ? level - 1 : (level + 3) / 2);
+        for (const n of g.prepared) {
+          const spell = r.getSpell(n);
+          assert(spell, `${r.srd} ${t}: ${n}`);
+          assert(spell.level <= Math.ceil(level / 2));
+          assert(!choices(r, "Druid", g).some(s => s.name === n));
+        }
+      }
+    }
+  }
+  assert.deepEqual([...benefits(rules2014, "Druid", 3, sub, "Coast").prepared], ["Mirror Image", "Misty Step"]);
+  assert.deepEqual([...benefits(rules2024, "Druid", 5, sub, "Arid").prepared], ["Blur", "Burning Hands", "Fire Bolt", "Fireball"]);
+  assert.equal(benefits(rules2024, "Druid", 9, sub, "Forest").prepared.size, 0);
+  assert.equal(benefits(rules2014, "Druid", 9, sub, "Arid").prepared.size, 0);
+});
+
+test("legacy bonus cantrip grants never duplicate the normal spell picker", () => {
+  const normal = ["Guidance", "Mending", "Produce Flame"];
+  assert.deepEqual(landCantripChoices(normal, 2), normal);
+  assert.deepEqual(landCantripChoices(normal.slice(0, 2), 2), LEGACY_LAND_CANTRIPS);
+  assert.deepEqual([...LEGACY_LAND_CANTRIPS].sort(),
+    rules2014.spells.filter(s => s.level === 0 && s.classes.includes("Druid")).map(s => s.name).sort());
+  const g = benefits(rules2014, "Druid", 2, "Circle of the Land", undefined, "Guidance");
+  assert(g.prepared.has("Guidance"));
+  assert(g.fixed.has("Guidance"));
+  assert(!choices(rules2014, "Druid", g).some(s => s.name === "Guidance"));
 });
