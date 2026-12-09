@@ -1,3 +1,4 @@
+import { checkInitiateEdit } from "./magicInitiatePlay";
 import { runTransaction } from "firebase/firestore";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validDiscoveryReplacement, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
@@ -24,6 +25,7 @@ export async function commitLoreSpells(uid: string, id: string, expected: Charac
         || !validDiscoveryReplacement(current.loreSpells, picks)))) {
       throw new Error("Diese Lore-Zauberauswahl ist nicht gültig.");
     }
+    checkInitiateEdit(current, expected, patch);
     tx.update(ref, { ...patch, updatedAt: Date.now() });
   });
 }

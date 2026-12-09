@@ -149,6 +149,75 @@ service cloud.firestore {
         && hunterRestChoices(after);
     }
 
+    // BEGIN GENERATED MAGIC INITIATE CATALOG
+    // Regenerate with node scripts/gen-initiate-rules.mjs after changing the SRD data.
+    function initiateOptions(background) {
+      return background == 'Acolyte'
+        ? ["^(Guidance|Light|Mending|Resistance|Sacred Flame|Spare the Dying|Thaumaturgy)$", "^(Bane|Bless|Command|Create or Destroy Water|Cure Wounds|Detect Evil and Good|Detect Magic|Detect Poison and Disease|Guiding Bolt|Healing Word|Inflict Wounds|Protection from Evil and Good|Purify Food and Drink|Sanctuary|Shield of Faith)$"]
+        : ["^(Acid Splash|Chill Touch|Dancing Lights|Elementalism|Fire Bolt|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Ray of Frost|Shocking Grasp|True Strike)$", "^(Alarm|Burning Hands|Charm Person|Chromatic Orb|Color Spray|Comprehend Languages|Detect Magic|Disguise Self|Expeditious Retreat|False Life|Feather Fall|Find Familiar|Floating Disk|Fog Cloud|Grease|Hideous Laughter|Ice Knife|Identify|Illusory Script|Jump|Longstrider|Mage Armor|Magic Missile|Protection from Evil and Good|Ray of Sickness|Shield|Silent Image|Sleep|Thunderwave|Unseen Servant)$"];
+    }
+    // END GENERATED MAGIC INITIATE CATALOG
+    function initiateBackground(d) {
+      return edition(d) == '5e-2024' && d.get('background', '') in ['Acolyte', 'Sage'];
+    }
+    function validInitiate(d) {
+      let m = d.magicInitiate;
+      let pools = initiateOptions(d.get('background', ''));
+      return initiateBackground(d) && m is map
+        && m.keys().hasOnly(['ability', 'cantrip1', 'cantrip2', 'spell'])
+        && m.ability in ['int', 'wis', 'cha'] && m.cantrip1 != m.cantrip2
+        && m.cantrip1 is string && m.cantrip1.matches(pools[0])
+        && m.cantrip2 is string && m.cantrip2.matches(pools[0])
+        && m.spell is string && m.spell.matches(pools[1]);
+    }
+    // On the same background the existing picks were validated already; check only the replacement.
+    function initiateReplacement(before, after) {
+      let m = after.magicInitiate;
+      let old = before.magicInitiate;
+      let fields = m.diff(old).affectedKeys();
+      let pools = initiateOptions(after.background);
+      return after.level == before.level + 1 && after.level <= 20 && fields.size() == 1
+        && (fields.hasOnly(['spell']) ? m.spell is string && m.spell.matches(pools[1])
+          : (m.cantrip1 != m.cantrip2 && (fields.hasOnly(['cantrip1'])
+            ? m.cantrip1 is string && m.cantrip1.matches(pools[0])
+            : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
+    }
+    function initiateChoiceOk(before, after) {
+      return !changed().hasAny(['magicInitiate', 'background'])
+        || (!('magicInitiate' in after)
+          ? (!('magicInitiate' in before) || !initiateBackground(after))
+          : ('magicInitiate' in before && before.background == after.background
+            ? initiateReplacement(before, after)
+            : validInitiate(after)));
+    }
+    function initiateSpent(d) {
+      return d.get('usesUsed', {}).get('Magic Initiate', 0);
+    }
+    function initiateClaim(before, after) {
+      let spell = before.magicInitiate.spell;
+      let casts = after.get('spellCasts', {});
+      let oldCasts = before.get('spellCasts', {});
+      return changed().hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
+        && validInitiate(before)
+        && after.usesUsed.diff(before.get('usesUsed', {})).affectedKeys().hasOnly(['Magic Initiate'])
+        && casts.diff(oldCasts).affectedKeys().hasOnly([spell])
+        && casts.get(spell, 0) == oldCasts.get(spell, 0) + 1
+        && (!changed().hasAny(['concentration']) || after.get('concentration', '') == spell);
+    }
+    // Self-rest is a client-declared game action, not proof that real time elapsed.
+    function initiateReset(before, after) {
+      return changed().hasOnly(['currentHp', 'tempHp', 'slotsUsed', 'usesUsed', 'spellCasts',
+          'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign'])
+        && after.get('usesUsed', null) == {} && after.get('slotsUsed', null) == {}
+        && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
+    }
+    function initiateUseOk(uid, before, after, dm) {
+      return !changed().hasAny(['usesUsed']) || initiateSpent(after) == initiateSpent(before)
+        || (initiateSpent(after) == 1 && initiateSpent(before) == 0 && initiateClaim(before, after))
+        || (initiateSpent(after) == 0 && initiateSpent(before) == 1 && initiateReset(before, after)
+          && (dm || maySelfRest(uid, before.get('campaignId', null))));
+    }
+
     function landDruid(d, minLevel) {
       return d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of the Land'
         && d.get('level', 0) is int && d.level >= minLevel && d.level <= 20;
@@ -295,18 +364,17 @@ service cloud.firestore {
 
       // BEGIN GENERATED SAVANT CATALOG
       // Regenerate with node scripts/gen-savant-rules.mjs when the SRD data changes.
-      function savantSpellGrades() {
-        return {
-          "Burning Hands": 1, "Chromatic Orb": 1, "Magic Missile": 1, "Thunderwave": 1,
-          "Acid Arrow": 2, "Continual Flame": 2, "Darkness": 2, "Gust of Wind": 2, "Scorching Ray": 2, "Shatter": 2,
-          "Fireball": 3, "Lightning Bolt": 3, "Tiny Hut": 3,
-          "Fire Shield": 4, "Ice Storm": 4, "Vitriolic Sphere": 4, "Wall of Fire": 4,
-          "Arcane Hand": 5, "Cone of Cold": 5, "Wall of Force": 5, "Wall of Stone": 5,
-          "Chain Lightning": 6, "Freezing Sphere": 6, "Sunbeam": 6, "Wall of Ice": 6,
-          "Arcane Sword": 7, "Delayed Blast Fireball": 7, "Forcecage": 7, "Prismatic Spray": 7,
-          "Sunburst": 8,
-          "Meteor Swarm": 9
-        };
+      function savantSpellFits(spell, grade) {
+        return spell.matches([
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire|Arcane Hand|Cone of Cold|Wall of Force|Wall of Stone)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire|Arcane Hand|Cone of Cold|Wall of Force|Wall of Stone|Chain Lightning|Freezing Sphere|Sunbeam|Wall of Ice)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire|Arcane Hand|Cone of Cold|Wall of Force|Wall of Stone|Chain Lightning|Freezing Sphere|Sunbeam|Wall of Ice|Arcane Sword|Delayed Blast Fireball|Forcecage|Prismatic Spray)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire|Arcane Hand|Cone of Cold|Wall of Force|Wall of Stone|Chain Lightning|Freezing Sphere|Sunbeam|Wall of Ice|Arcane Sword|Delayed Blast Fireball|Forcecage|Prismatic Spray|Sunburst)$",
+          "^(Burning Hands|Chromatic Orb|Magic Missile|Thunderwave|Acid Arrow|Continual Flame|Darkness|Gust of Wind|Scorching Ray|Shatter|Fireball|Lightning Bolt|Tiny Hut|Fire Shield|Ice Storm|Vitriolic Sphere|Wall of Fire|Arcane Hand|Cone of Cold|Wall of Force|Wall of Stone|Chain Lightning|Freezing Sphere|Sunbeam|Wall of Ice|Arcane Sword|Delayed Blast Fireball|Forcecage|Prismatic Spray|Sunburst|Meteor Swarm)$"
+        ][grade - 2]);
       }
       // END GENERATED SAVANT CATALOG
 
@@ -315,27 +383,26 @@ service cloud.firestore {
           && d.get('subclass', '') == 'Evoker' && d.get('level', 0) is int
           && d.level >= 3 && d.level <= 20;
       }
-      function savantPickFits(choices, key, grade, grades) {
-        return !(key in choices) || (choices[key] is string && grades.get(choices[key], 10) <= grade);
+      function savantPickFits(choices, key, grade) {
+        return !(key in choices) || (choices[key] is string && savantSpellFits(choices[key], grade));
       }
       function validSavantState(d) {
         return !('savantSpells' in d) || (savantEvoker(d) && d.savantSpells is map && validSavantBook(d));
       }
       function validSavantBook(d) {
         let c = d.savantSpells;
-        let grades = savantSpellGrades();
         return c.size() > 0 && c.keys().hasOnly(['first', 'second', '5', '7', '9', '11', '13', '15', '17'])
           && ('first' in c) == ('second' in c)
           && c.values().toSet().size() == c.size()
           && !c.values().hasAny(d.get('spells', []))
-          && savantPickFits(c, 'first', 2, grades) && savantPickFits(c, 'second', 2, grades)
-          && (!('5' in c) || (d.level >= 5 && savantPickFits(c, '5', 3, grades)))
-          && (!('7' in c) || (d.level >= 7 && savantPickFits(c, '7', 4, grades)))
-          && (!('9' in c) || (d.level >= 9 && savantPickFits(c, '9', 5, grades)))
-          && (!('11' in c) || (d.level >= 11 && savantPickFits(c, '11', 6, grades)))
-          && (!('13' in c) || (d.level >= 13 && savantPickFits(c, '13', 7, grades)))
-          && (!('15' in c) || (d.level >= 15 && savantPickFits(c, '15', 8, grades)))
-          && (!('17' in c) || (d.level >= 17 && savantPickFits(c, '17', 9, grades)));
+          && savantPickFits(c, 'first', 2) && savantPickFits(c, 'second', 2)
+          && (!('5' in c) || (d.level >= 5 && savantPickFits(c, '5', 3)))
+          && (!('7' in c) || (d.level >= 7 && savantPickFits(c, '7', 4)))
+          && (!('9' in c) || (d.level >= 9 && savantPickFits(c, '9', 5)))
+          && (!('11' in c) || (d.level >= 11 && savantPickFits(c, '11', 6)))
+          && (!('13' in c) || (d.level >= 13 && savantPickFits(c, '13', 7)))
+          && (!('15' in c) || (d.level >= 15 && savantPickFits(c, '15', 8)))
+          && (!('17' in c) || (d.level >= 17 && savantPickFits(c, '17', 9)));
       }
       function savantUpdateOk() {
         let before = resource.data;
@@ -347,10 +414,9 @@ service cloud.firestore {
       }
       function savantInitialUpdate(after) {
         let c = after.get('savantSpells', {});
-        let grades = savantSpellGrades();
         return c is map && c.keys().hasOnly(['first', 'second']) && c.size() == 2
           && c.first != c.second && !c.values().hasAny(after.get('spells', []))
-          && savantPickFits(c, 'first', 2, grades) && savantPickFits(c, 'second', 2, grades);
+          && savantPickFits(c, 'first', 2) && savantPickFits(c, 'second', 2);
       }
       function savantExistingUpdate(before, after) {
         let old = before.get('savantSpells', {});
@@ -370,11 +436,13 @@ service cloud.firestore {
           && keys.addedKeys().hasOnly([key]) && keys.addedKeys().size() == 1
           && keys.removedKeys().size() == 0 && keys.changedKeys().size() == 0
           && next.values().toSet().size() == next.size()
-          && savantPickFits(next, key, (after.level + 1) / 2, savantSpellGrades());
+          && savantPickFits(next, key, (after.level + 1) / 2);
       }
 
       allow create: if isOwner(uid) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
+        && (!('magicInitiate' in request.resource.data) || validInitiate(request.resource.data))
+        && initiateSpent(request.resource.data) == 0
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
         && !('hunterRestAt' in request.resource.data)
         && ((!('hunterChoices' in request.resource.data) && hunterLevel(request.resource.data) < 3)
@@ -403,13 +471,17 @@ service cloud.firestore {
               && (!changed().hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && hunterProgressOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk();
+        && hunterProgressOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && initiateChoiceOk(resource.data, request.resource.data)
+        && initiateUseOk(uid, resource.data, request.resource.data, false);
       // The campaign DM may edit anything except owner and campaign link.
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && hunterProgressOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && (!changed().hasAny(['landRestAt'])
+        && hunterProgressOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && initiateChoiceOk(resource.data, request.resource.data)
+        && initiateUseOk(request.auth.uid, resource.data, request.resource.data, true) && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.

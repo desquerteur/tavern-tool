@@ -1,3 +1,6 @@
+import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
+import { initiateList, MAGIC_INITIATE, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
+import { claimMagicInitiate, commitInitiateChoice } from "../lib/magicInitiatePlay";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasEvocationSavant } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
@@ -150,6 +153,11 @@ export default function Sheet() {
   const [notes, setNotes] = useState<string>();
   const [newItem, setNewItem] = useState("");
   const [xpAdd, setXpAdd] = useState("");
+  const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>();
+  const [initiateBusy, setInitiateBusy] = useState(false);
+  const [initiateError, setInitiateError] = useState("");
+  const [detailFeat, setDetailFeat] = useState(false);
+  const [castFeat, setCastFeat] = useState(false);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
   const recoveryBusy = useRef(false);
@@ -277,6 +285,10 @@ export default function Sheet() {
   const loreSpells: readonly string[] = hasLore ? c.loreSpells ?? [] : [];
   const needsLore = hasLore && !c.loreSpells;
   const lorePool = needsLore && loreDraft ? loreSpellOptions(R, LORE_LEVEL, spells) : [];
+  const originList = initiateList(c);
+  const initiate = validInitiate(originList, c.magicInitiate) ? c.magicInitiate : undefined;
+  const initiateSpells = initiate ? [initiate.cantrip1, initiate.cantrip2, initiate.spell] : [];
+  const needsInitiate = !!originList && !c.magicInitiate && (isDemo || !!user);
   const features = c.features ?? [];
   const skillProfs = c.skillProficiencies ?? [];
   const saves = c.savingThrows ?? [];
@@ -314,6 +326,8 @@ export default function Sheet() {
   const casterMod = cls?.caster ? mod(c.abilities[cls.caster]) : 0;
   const spellAtk = casterMod + prof;
   const spellDc = 8 + casterMod + prof;
+  const initiateAtk = initiate ? mod(c.abilities[initiate.ability]) + prof : 0;
+  const initiateDc = 8 + initiateAtk;
   const uses = legacyRules ? [] : limitedUses(c);
   const usesUsed = c.usesUsed ?? {};
   const spellCasts = c.spellCasts ?? {};
@@ -456,9 +470,23 @@ export default function Sheet() {
   const commitLevelUp = async (p: Partial<Character>, summary: string) => {
     if (isDemo || !ownerUid || !id) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
     if (p.loreSpells) await commitLoreSpells(ownerUid, id, c, p, R);
+    else if (p.magicInitiate) await commitInitiateChoice(characterRef(ownerUid, id), c, p);
     else await patchCharacter(ownerUid, id, p);
     if (user) logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
     if (c.campaignId && (p.level || p.subclass)) refreshOwnRef(c.campaignId, id, { level: p.level ?? c.level }).catch(() => {});
+  };
+  const fillInitiate = async () => {
+    if (!needsInitiate || !validInitiate(originList, initiateDraft) || initiateBusy) return;
+    setInitiateBusy(true);
+    setInitiateError("");
+    try {
+      await commitLevelUp({ magicInitiate: initiateDraft }, `Magic Initiate: ${initiateDraft.cantrip1}, ${initiateDraft.cantrip2}, ${initiateDraft.spell}`);
+      setInitiateDraft(undefined);
+    } catch (e) {
+      setInitiateError((e as Error).message);
+    } finally {
+      setInitiateBusy(false);
+    }
   };
   const fillLore = async () => {
     if (!needsLore || !validLoreSpells(loreDraft, lorePool) || loreBusy) return;
@@ -773,7 +801,7 @@ export default function Sheet() {
   const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
   const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
   const bookCount = spells.filter((s) => levelOf(s) > 0).length;
-  const isCaster = !!cls?.caster || spells.length > 0;
+  const isCaster = !!cls?.caster || spells.length > 0 || !!originList;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
   const pLevel = lvlDraft?.level ?? c.level;
   const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
@@ -798,9 +826,14 @@ export default function Sheet() {
   };
   const mayRecoverCast = (name: string) => revisedTerrain && c.level >= 6 && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
+  const mayInitiateCast = (name: string) => initiate?.spell === name && !usesUsed[MAGIC_INITIATE];
   /** Spends the selected resource, counts the cast and handles Concentration. */
-  const castWith = async (name: string, row?: SlotRow, recovery = false) => {
-    if (!canEdit || recoveryBusy.current || !castable.includes(name) || (recovery && !mayRecoverCast(name))) return;
+  const castWith = async (name: string, row?: SlotRow, source: "class" | "feat" = "class", spend?: "recovery" | "initiate") => {
+    const feat = source === "feat";
+    if (!canEdit || recoveryBusy.current || !(feat ? initiateSpells : castable).includes(name)
+      || (spend === "recovery" && (feat || !mayRecoverCast(name)))
+      || (spend === "initiate" && (!feat || !mayInitiateCast(name)))) return;
+    const freeCast = spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? MAGIC_INITIATE : undefined;
     const s = info(name);
     const lvl = s?.level ?? 1;
     const p: Partial<Sheet> = {};
@@ -809,16 +842,19 @@ export default function Sheet() {
     let previousConcentration = conc;
     if (isDemo || !ownerUid) {
       p.spellCasts = { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 };
-      if (recovery) p.usesUsed = { ...usesUsed, [LAND_RECOVERY]: 1 };
+      if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : MAGIC_INITIATE]: 1 };
       patch(p);
-    } else if (recovery) {
+    } else if (freeCast) {
       recoveryBusy.current = true;
       setClaimingRecovery(true);
       setCastError("");
       try {
-        previousConcentration = (await claimNaturalRecovery(characterRef(ownerUid, id), name, lvl, !!s?.concentration)) ?? "";
+        const ref = characterRef(ownerUid, id);
+        previousConcentration = (spend === "recovery"
+          ? await claimNaturalRecovery(ref, name, lvl, !!s?.concentration)
+          : await claimMagicInitiate(ref, name, !!s?.concentration)) ?? "";
       } catch (e) {
-        setCastError((e as Error).message || "Natural Recovery konnte nicht gespeichert werden.");
+        setCastError((e as Error).message || `${freeCast} konnte nicht gespeichert werden.`);
         return;
       } finally {
         recoveryBusy.current = false;
@@ -831,21 +867,24 @@ export default function Sheet() {
     }
     const note = s?.concentration && previousConcentration && previousConcentration !== name
       ? ` · Konzentration auf ${previousConcentration} endet` : "";
-    const label = lvl === 0 ? `${name} gewirkt (Cantrip)` : row ? `${name} gewirkt (Grad ${row.spellLevel})` : recovery ? `${name} gewirkt (Natural Recovery)` : `${name} als Ritual gewirkt`;
-    showToast({ label, kind: "cast", detail: `${s?.castingTime ?? ""}${s?.range ? ` · ${s.range}` : ""}${note}` });
-    setCastLog((log) => [{ key: Date.now(), spell: name, level: lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : recovery ? "Natural Recovery" : "Ritual",
+    const label = lvl === 0 ? `${name} gewirkt (Cantrip)` : row ? `${name} gewirkt (Grad ${row.spellLevel})` : freeCast ? `${name} gewirkt (${freeCast})` : `${name} als Ritual gewirkt`;
+    showToast({ label: feat && !freeCast ? `${label} · Magic Initiate` : label, kind: "cast", detail: `${s?.castingTime ?? ""}${s?.range ? ` · ${s.range}` : ""}${note}` });
+    setCastLog((log) => [{ key: Date.now(), spell: name, level: lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : freeCast ?? "Ritual",
       time: new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) }, ...log].slice(0, 50));
     setCastFor(undefined);
   };
-  const cast = (name: string) => {
+  const cast = (name: string, feat = false) => {
     if (!canEdit) return;
     const s = info(name);
-    if ((s?.level ?? 1) === 0) { castWith(name); return; }
+    const source = feat ? "feat" : "class";
+    if ((s?.level ?? 1) === 0) { void castWith(name, undefined, source); return; }
     const opts = slotOptions(name);
-    if (opts.length === 1 && !s?.ritual && !mayRecoverCast(name)) { castWith(name, opts[0]); return; }
-    if (opts.length || s?.ritual || mayRecoverCast(name)) { setCastError(""); setCastFor(name); }
+    const freeCast = feat ? mayInitiateCast(name) : mayRecoverCast(name);
+    if (opts.length === 1 && !s?.ritual && !freeCast) { void castWith(name, opts[0], source); return; }
+    if (opts.length || s?.ritual || freeCast) { setCastError(""); setCastFeat(feat); setCastFor(name); }
   };
-  const canCast = (name: string) => canEdit && (levelOf(name) === 0 || slotOptions(name).length > 0 || !!info(name)?.ritual || mayRecoverCast(name));
+  const canCast = (name: string, feat = false) => canEdit && (levelOf(name) === 0 || slotOptions(name).length > 0
+    || !!info(name)?.ritual || (feat ? mayInitiateCast(name) : mayRecoverCast(name)));
 
   const damageExpr = (s: SpellInfo) => {
     const m = /^(\d+)d(\d+)/.exec(s.damage ?? "");
@@ -1071,15 +1110,18 @@ export default function Sheet() {
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
         </div>
-        {cls?.caster && castable.filter((s) => info(s)?.attack || info(s)?.save).filter((s) => levelOf(s) === 0).map((s) => {
+        {[...(cls?.caster ? castable.map(name => ({ name, feat: false })) : []),
+          ...initiateSpells.map(name => ({ name, feat: true }))].filter(({ name }) => (info(name)?.attack || info(name)?.save) && levelOf(name) === 0).map(({ name: s, feat }) => {
           const si = info(s)!;
+          const atk = feat ? initiateAtk : spellAtk;
+          const dc = feat ? initiateDc : spellDc;
           const dmg = damageExpr(si);
           return (
-            <div key={s} className="sh-attack">
-              <div className="sh-attack-name"><strong>{s}</strong><small>Cantrip · {si.range}</small></div>
+            <div key={`${feat}-${s}`} className="sh-attack">
+              <div className="sh-attack-name"><strong>{s}</strong><small>Cantrip · {si.range}{feat && " · Magic Initiate"}</small></div>
               {si.attack
-                ? <button className="sh-roll" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell", { attackSource: "spell" })}>{fmtMod(spellAtk)}</button>
-                : <span className="sh-dc">DC {spellDc}<small>{si.save?.slice(0, 3).toUpperCase()}</small></span>}
+                ? <button className="sh-roll" onClick={() => d20(rollLabel.spellAttack(feat ? `${s} (Magic Initiate)` : s), atk, "spell", { attackSource: "spell" })}>{fmtMod(atk)}</button>
+                : <span className="sh-dc">DC {dc}<small>{si.save?.slice(0, 3).toUpperCase()}</small></span>}
               {dmg ? <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}<small>{si.damage?.split(" ").slice(1).join(" ")}</small></button> : <span />}
             </div>
           );
@@ -1118,28 +1160,30 @@ export default function Sheet() {
   }
   const pact = slots.find((r) => r.key === "pact");
 
-  const spellRow = (s: string) => {
+  const spellRow = (s: string, feat = false) => {
+    const atk = feat ? initiateAtk : spellAtk;
+    const dc = feat ? initiateDc : spellDc;
     const si = info(s);
     const dmg = si ? damageExpr(si) : undefined;
     const n = spellCasts[s] ?? 0;
     return (
-      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`}>
-        <button className="sh-cast" disabled={!canCast(s)} onClick={() => cast(s)}>
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={feat ? "magic-initiate" : undefined}>
+        <button className="sh-cast" disabled={!canCast(s, feat)} onClick={() => cast(s, feat)}>
           {levelOf(s) === 0 ? "Wirken" : "Cast"}
         </button>
-        <button className="sh-spell-main" onClick={() => setDetail(s)}>
+        <button className="sh-spell-main" onClick={() => { setDetailFeat(feat); setDetail(s); }}>
           <span className="sh-spell-name">{s}
             {si?.concentration && <span className="sh-badge" title="Concentration">C</span>}
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
-            {gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
-            {savantSpells.includes(s) && <span className="sh-badge" title="Evocation Savant · normal vorbereitet">Savant</span>}
-            {loreSpells.includes(s) && <span className="sh-badge" title={`${loreFeature(R)} · ${R.id === "5e-2024" ? "Immer vorbereitet" : "Zusätzlich bekannt"} · zählt nicht zum Limit`}>Lore</span>}
+            {!feat && gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
+            {!feat && savantSpells.includes(s) && <span className="sh-badge" title="Evocation Savant · normal vorbereitet">Savant</span>}
+            {!feat && loreSpells.includes(s) && <span className="sh-badge" title={`${loreFeature(R)} · ${R.id === "5e-2024" ? "Immer vorbereitet" : "Zusätzlich bekannt"} · zählt nicht zum Limit`}>Lore</span>}
           </span>
-          <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
+          <small>{feat && (si?.level === 0 ? "Feat-Cantrip · " : "Immer vorbereitet · ")}{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
-        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(s), spellAtk, "spell", { attackSource: "spell" })}>{fmtMod(spellAtk)}</button>
-          : si?.save ? <span className="sh-dc sm">DC {spellDc}<small>{si.save.slice(0, 3).toUpperCase()}</small></span> : <span />}
+        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(feat ? `${s} (Magic Initiate)` : s), atk, "spell", { attackSource: "spell" })}>{fmtMod(atk)}</button>
+          : si?.save ? <span className="sh-dc sm">DC {dc}<small>{si.save.slice(0, 3).toUpperCase()}</small></span> : <span />}
         {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell")}>{dmg}</button> : <span />}
       </div>
     );
@@ -1173,7 +1217,17 @@ export default function Sheet() {
           </div>
         </div>
         : <button className="sh-mini" onClick={() => { setLoreError(""); setLoreDraft([]); }}>{loreFeature(R)} wählen</button>)}
-      {!cls?.caster && spells.length === 0 && <p className="muted">{c.className} wirkt keine Zauber.</p>}
+      {originList && needsInitiate && (initiateDraft
+        ? <div className="stack">
+          <MagicInitiateChoice list={originList} value={initiateDraft} onChange={setInitiateDraft} disabled={initiateBusy} />
+          {initiateError && <p className="sh-error" role="alert">{initiateError}</p>}
+          <div className="sh-manage-row">
+            <button className="sh-mini" disabled={initiateBusy} onClick={() => setInitiateDraft(undefined)}>Abbrechen</button>
+            <button className="primary" disabled={initiateBusy || !validInitiate(originList, initiateDraft)} onClick={() => void fillInitiate()}>Magic Initiate speichern</button>
+          </div>
+        </div>
+        : <button className="sh-mini" onClick={() => { setInitiateError(""); setInitiateDraft({}); }}>Magic Initiate wählen</button>)}
+      {!cls?.caster && spells.length === 0 && !originList && <p className="muted">{c.className} wirkt keine Zauber.</p>}
       {conc && (
         <div className="sh-concbar">
           <span><span className="sh-badge">C</span> Konzentration: <strong>{conc}</strong></span>
@@ -1188,6 +1242,14 @@ export default function Sheet() {
           </span>
           <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
         </div>
+      )}
+      {initiate && (
+        <section aria-label="Magic Initiate">
+          <h4 className="sh-sub">Magic Initiate ({originList})</h4>
+          <p className="muted">{ABILITY_NAMES[initiate.ability]} · Spell Attack {fmtMod(initiateAtk)} · Save DC {initiateDc}
+            {" · "}{mayInitiateCast(initiate.spell) ? "1× ohne Slot verfügbar" : "Slot-freie Nutzung verbraucht"}</p>
+          {initiateSpells.map(s => spellRow(s, true))}
+        </section>
       )}
       {pact && (
         <div className="sh-level-head">
@@ -1205,7 +1267,7 @@ export default function Sheet() {
               {row && boxes(row.total, c.slotsUsed?.[row.key] ?? 0, (i) => toggleSlot(row.key, i), `Slot Grad ${l}`)}
             </div>
             {list.length === 0 && <p className="sh-empty-line">Keine Zauber dieses Grades vorbereitet.</p>}
-            {list.map(spellRow)}
+            {list.map(s => spellRow(s))}
           </div>
         );
       })}
@@ -1703,7 +1765,7 @@ export default function Sheet() {
                               {pPrepared.includes(s.name) ? "Vorbereitet" : "Vorbereiten"}
                             </button>
                           )}
-                          <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => setDetail(s.name)}>ⓘ</button>
+                          <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => { setDetailFeat(false); setDetail(s.name); }}>ⓘ</button>
                         </div>
                       );
                     })}
@@ -1780,18 +1842,20 @@ export default function Sheet() {
       {castFor && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>
           <div className="sh-sheet" role="dialog" aria-label={`${castFor} wirken`} onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>{castFor} wirken</h3><button className="sh-x" aria-label="Schließen" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
-            <p className="muted">Wähle den Slot-Grad{castInfo?.higherLevels ? " – höherer Grad verstärkt den Zauber:" : ":"}</p>
+            <div className="sh-sheet-head"><h3>{castFor} wirken{castFeat && " · Magic Initiate"}</h3><button className="sh-x" aria-label="Schließen" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
+            <p className="muted">{castFeat ? "Wähle eine Art zu wirken" : "Wähle den Slot-Grad"}{castInfo?.higherLevels ? " – höherer Grad verstärkt den Zauber:" : ":"}</p>
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             {castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
             <div className="sh-slotpick">
               {slots.filter((r) => r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
-                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => castWith(castFor, r)}>
+                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => castWith(castFor, r, castFeat ? "feat" : "class")}>
                   <strong>Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
                 </button>
               ))}
-              {mayRecoverCast(castFor) && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, true)}><strong>Natural Recovery</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
-              {castInfo?.ritual && <button disabled={claimingRecovery} onClick={() => castWith(castFor)}><strong>Ritual</strong><small>ohne Slot, +10 min</small></button>}
+              {!castFeat && mayRecoverCast(castFor) && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, "class", "recovery")}><strong>Natural Recovery</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
+              {castFeat && mayInitiateCast(castFor) && <button disabled={claimingRecovery}
+                onClick={() => castWith(castFor, undefined, "feat", "initiate")}><strong>Magic Initiate</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
+              {castInfo?.ritual && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, castFeat ? "feat" : "class")}><strong>Ritual</strong><small>ohne Slot, +10 min</small></button>}
             </div>
           </div>
         </div>
@@ -1801,7 +1865,7 @@ export default function Sheet() {
         <div className="sh-sheet-backdrop" onClick={() => setDetail(undefined)}>
           <div className="sh-sheet tall" role="dialog" aria-label={detail} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head">
-              <h3>{detail}</h3>
+              <h3>{detail}{detailFeat && " · Magic Initiate"}</h3>
               <button className="sh-x" aria-label="Schließen" onClick={() => setDetail(undefined)}>×</button>
             </div>
             {detailInfo ? (
@@ -1816,14 +1880,14 @@ export default function Sheet() {
                   <dt>Range</dt><dd>{detailInfo.range || "–"}</dd>
                   <dt>Components</dt><dd>{detailInfo.components || "–"}{detailInfo.material ? ` (${detailInfo.material})` : ""}</dd>
                   <dt>Duration</dt><dd>{detailInfo.duration || "–"}</dd>
-                  {detailInfo.save && <><dt>Save</dt><dd>{detailInfo.save} · DC {spellDc}</dd></>}
-                  {detailInfo.attack && <><dt>Attack</dt><dd>{detailInfo.attack === "melee" ? "Melee" : "Ranged"} Spell Attack {fmtMod(spellAtk)}</dd></>}
+                  {detailInfo.save && <><dt>Save</dt><dd>{detailInfo.save} · DC {detailFeat ? initiateDc : spellDc}</dd></>}
+                  {detailInfo.attack && <><dt>Attack</dt><dd>{detailInfo.attack === "melee" ? "Melee" : "Ranged"} Spell Attack {fmtMod(detailFeat ? initiateAtk : spellAtk)}</dd></>}
                   {detailInfo.damage && <><dt>Damage</dt><dd>{detailInfo.damage}</dd></>}
                 </dl>
                 <p className="sh-desc">{detailInfo.description}</p>
                 {detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? "Cantrip Upgrade." : "Using a Higher-Level Spell Slot."}</strong> {detailInfo.higherLevels}</p>}
-                {castable.includes(detail) && canCast(detail) && (
-                  <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n); }}>{detailInfo.level === 0 ? "Wirken" : "Cast"}</button>
+                {(detailFeat ? initiateSpells : castable).includes(detail) && canCast(detail, detailFeat) && (
+                  <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n, detailFeat); }}>{detailInfo.level === 0 ? "Wirken" : "Cast"}</button>
                 )}
                 <small className="muted">{detailInfo.homebrew ? "Homebrew aus deinem Content Pack." : `${R.srd}, CC-BY-4.0.`}</small>
               </div>

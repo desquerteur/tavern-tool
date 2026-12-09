@@ -1,3 +1,5 @@
+import { MagicInitiateReplacement } from "../components/MagicInitiateChoice";
+import { initiateList, MAGIC_INITIATE, sameInitiate, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, savantPicks, validSavantTransition, type SavantSpells } from "../rules/evocationSavant";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
@@ -82,6 +84,7 @@ export default function LevelUp(p: LevelUpProps) {
   const [invocations, setInvocations] = useState<string[]>([]);
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
+  const [initiateDraft, setInitiateDraft] = useState<MagicInitiate>();
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [swapOut, setSwapOut] = useState<string>();
   const [swapIn, setSwapIn] = useState<string>();
@@ -149,7 +152,7 @@ export default function LevelUp(p: LevelUpProps) {
     && (!f.ability13 || f.ability13.some((a) => c.abilities[a] >= 13))
     && (f.category !== "epic-boon" || hasEpicBoons(p.ruleset))
     && (f.category !== "fighting-style" || hasStyleFeature);
-  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general" })).filter(featOk) : FEATS.filter(featOk);
+  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general" })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
   const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !takenFeats.includes(e.name)) : [];
   const pickedFeat = featOptions.find((f) => f.name === asi.feat);
 
@@ -214,6 +217,9 @@ export default function LevelUp(p: LevelUpProps) {
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
   const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
+  const originList = initiateList(c);
+  const oldInitiate = mode === "level" && validInitiate(originList, c.magicInitiate) ? c.magicInitiate : undefined;
+  const changedInitiate = initiateDraft && oldInitiate && !sameInitiate(oldInitiate, initiateDraft) ? initiateDraft : undefined;
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
   // ---- steps ----
@@ -282,6 +288,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
     if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
     if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
+    if (changedInitiate) out.push(`Magic Initiate: ${changedInitiate.cantrip1}, ${changedInitiate.cantrip2}, ${changedInitiate.spell}`);
     if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
     if (newSavant.length) out.push("Evocation Savant · im Spellbook: " + newSavant.join(", "));
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
@@ -304,6 +311,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (needsTerrain && terrain) patch.landTerrain = terrain;
     if (needsBonus && bonus) patch.landBonusCantrip = bonus;
     if (newSavant.length) patch.savantSpells = savantBook;
+    if (changedInitiate) patch.magicInitiate = changedInitiate;
     if (loreChanged && validLoreSpells(lorePicks, lorePool)) patch.loreSpells = lorePicks;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
@@ -685,6 +693,8 @@ export default function LevelUp(p: LevelUpProps) {
             original={mayReplaceLore ? oldLore : undefined} />}
         {savantChoices.length > 0 && step === (mode === "subclass" ? "features" : "spells") &&
           <SavantSpellChoice rules={R} picks={savantChoices} value={savantBook} book={finalSpells} onChange={setSavantDraft} />}
+        {step === "features" && originList && oldInitiate &&
+          <MagicInitiateReplacement list={originList} before={oldInitiate} value={initiateDraft ?? oldInitiate} onChange={setInitiateDraft} />}
         {step === "spells" && renderSpells()}
         {step === "summary" && renderSummary()}
       </div>

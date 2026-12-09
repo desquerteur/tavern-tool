@@ -1,5 +1,7 @@
 import { HunterChoice } from "../components/HunterChoice";
 import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
+import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
+import { initiateList, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
@@ -141,6 +143,7 @@ export default function Builder() {
   const [level, setLevel] = useState(() => (params.get("level") && !id ? clampLevel(Number(params.get("level"))) : 1));
   const [className, setClassName] = useState(() => (preview ? params.get("cls") ?? "" : ""));
   const [speciesName, setSpeciesName] = useState("");
+  const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
   const [backgroundName, setBackgroundName] = useState("");
   const [plus2, setPlus2] = useState<Ability | "">("");
   const [plus1, setPlus1] = useState<Ability | "">("");
@@ -335,6 +338,12 @@ export default function Builder() {
     ? { name: hbSpecies.name, speed: Number(/\d+/.exec(hbSpecies.info.Speed ?? "")?.[0] ?? 30), traits: [] as string[] }
     : undefined);
   const srdBackground = R.backgrounds.find((b) => b.name === backgroundName);
+  const originList = srdBackground && initiateList({ background: backgroundName, ruleset: R.id });
+  const savedInitiate = existing?.background === backgroundName && validInitiate(originList, existing.magicInitiate)
+    ? existing.magicInitiate : undefined;
+  const initiatePicks = savedInitiate ?? initiateDraft;
+  const initiateDone = !originList || validInitiate(originList, initiatePicks)
+    || (existing?.background === backgroundName && Object.keys(initiateDraft).length === 0);
   const hbBackground = homebrewBackgrounds.find((e) => e.name === backgroundName);
   const background = srdBackground ?? (hbBackground
     ? { name: hbBackground.name, abilities: [...ABILITIES], skills: [] as string[], feat: "" }
@@ -561,6 +570,7 @@ export default function Builder() {
     setBrowse(false);
     setOpenCard("");
     if (next === backgroundName) return;
+    setInitiateDraft({});
     const skills = R.backgrounds.find((b) => b.name === next)?.skills ?? [];
     setBackgroundName(next);
     setPlus2("");
@@ -620,6 +630,7 @@ export default function Builder() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
+    if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
     if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
@@ -647,6 +658,7 @@ export default function Builder() {
       ...(existing?.landRestCampaign && !revisedLand({ ruleset: R.id, className, subclass: chosenSubclass, level }) ? { landRestCampaign: null } : {}),
       species: species.name,
       background: background.name, ruleset,
+      magicInitiate: validInitiate(originList, initiatePicks) ? initiatePicks : undefined,
       level,
       abilities,
       maxHp,
@@ -770,11 +782,12 @@ export default function Builder() {
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     !loreDone && loreFeature(R),
+    !initiateDone && "Magic Initiate",
     !savantDone && "Evocation Savant",
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
+    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone,
     equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -1112,6 +1125,7 @@ export default function Builder() {
             ))}
           </div>
         )}
+        {originList && !browse && <MagicInitiateChoice list={originList} value={initiatePicks} onChange={setInitiateDraft} disabled={!!savedInitiate} />}
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
             <h3>Attributsboni</h3>
@@ -1322,7 +1336,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && !initiateDone) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

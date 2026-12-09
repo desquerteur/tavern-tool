@@ -121,3 +121,17 @@ test("Hunter rebuilds fill only unlocked groups and cannot overwrite a pick made
   const missing = makeRequest({ level: 7 });
   assert.throws(() => pendingEditFields({ ...ranger, pendingEdit: missing }, missing, "player", rules2024));
 });
+
+test("Magic Initiate pending edits preserve overlap and cannot overwrite a freshly selected choice", () => {
+  const magicInitiate = { ability: "wis", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" } as const;
+  const choose = makeRequest({ magicInitiate });
+  const sheet = makeSheet(choose, { spells: ["Light", "Shield"] });
+  assert.deepEqual(pendingEditFields(sheet, choose, "player"), { magicInitiate });
+  assert.throws(() => pendingEditFields({
+    ...sheet, magicInitiate: { ...magicInitiate, cantrip1: "Ray of Frost" },
+  }, choose, "player"), /ungültige Felder/);
+  const leave = makeRequest({ background: "Soldier" });
+  assert.deepEqual(pendingEditFields({ ...sheet, pendingEdit: leave, magicInitiate }, leave, "player"), {
+    background: "Soldier", magicInitiate: undefined,
+  });
+});

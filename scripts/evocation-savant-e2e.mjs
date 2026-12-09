@@ -96,6 +96,10 @@ async function build(p, a) {
   await p.getByRole("tab", { name: "Point Buy" }).click();
   await next();
   await select("Acolyte", "Hintergrund wählen");
+  await p.getByLabel("Zauberattribut").selectOption("wis");
+  await p.getByLabel("Erster Cantrip").selectOption("Sacred Flame");
+  await p.getByLabel("Zweiter Cantrip").selectOption("Thaumaturgy");
+  await p.getByLabel("Zauber Grad 1").selectOption("Shield of Faith");
   await b(p.locator(".bld-bonus-row").nth(0), "Intelligence").click();
   await b(p.locator(".bld-bonus-row").nth(1), "Wisdom").click();
   await next();

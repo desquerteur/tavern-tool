@@ -172,3 +172,13 @@ sheet uses the standard `.sh-badge` for a prepared Savant spell and the normal p
 No new colors, images, fonts or spacing tokens.
 
 - **Hunter options**: Builder, level-up and sheet use the same stacked labeled selects as Land (`.land-choice`: 0.4 rem gap, 0.65 rem vertical margin, 44 px minimum select height, 24 rem max width). Rest and repair dialogs group them inside a fieldset using the shared rest spacing (8 px gap, 8 × 12 px padding, 8 px radius, `--line` border) with a 0.35 rem inset legend. Uses existing fonts, palette, breakpoints and modal surfaces; no images or new color tokens.
+
+### Magic Initiate (2024)
+
+The background picker, signed-in sheet completion and level-up replacement use one
+single-column native fieldset: theme line color, .65rem radius, .8rem padding,
+.75rem gaps and outer margin, .25rem label-to-control gap, full-width selects and
+44px minimum select height. The legend uses inherited type, weight 700 and .35rem
+inline padding. Instructions use the existing muted text and wrap naturally. The
+sheet uses a separate labeled section with standard spell rows, compact action
+buttons, and the shared cast dialog. No new palette, images or fonts.

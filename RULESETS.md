@@ -140,12 +140,33 @@ Fungal Infestation uses and summoned creatures, Spreading Spores zones, and Fung
 and critical-hit exceptions are adjudicated at the table. The app does not alter combat state for
 these features.
 
+## Magic Initiate (2024 Origin Feat)
+
+The [SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf)
+(pp. 83, 87; Wizards of the Coast LLC, CC-BY-4.0) gives Acolyte the Cleric list and Sage the
+Wizard list. In the background step choose Intelligence, Wisdom or Charisma, two distinct
+cantrips, and one 1st-level spell from that list. Existing 2024 sheets can choose in the Spells
+tab without losing regular spells or sending an edit request. No choices are made automatically.
+
+The feat has a dedicated spell section even for characters with no spellcasting class. Its
+1st-level spell is always prepared and can be cast once without a slot per long rest, or via
+a spell slot when available. Short rests do not restore the use. Individual rests respect the
+campaign's rest permissions; the DM's party long rest also restores it. A spell may appear
+under both sources: each row uses that source's own attack modifier and save DC, and the feat
+does not consume class spell picks, spellbook entries, or preparation slots. Guided level-up
+can replace one feat spell with a different spell from its list of the same level.
+
+This implementation covers only the fixed SRD background grants, not additional acquisitions
+(such as a Human's bonus Origin feat or as a feat at a later level), multiple lists or repeatability.
+The 2014 rules are unchanged.
+
 ## Verification
 
 - `npx tsc -b` / `npm run build`
 - `node --import ./tests/ts-hooks.mjs --test tests/*.test.ts`
-- The SRD spell generators refresh the Firestore Lore and Savant catalogs. Check them with
-  `node scripts/gen-lore-rules.mjs --check` and `node scripts/gen-savant-rules.mjs --check`.
+- The SRD spell generators refresh the Firestore Lore, Savant and Magic Initiate catalogs. Check them with
+  `node scripts/gen-lore-rules.mjs --check`, `node scripts/gen-savant-rules.mjs --check`, and
+  `node scripts/gen-initiate-rules.mjs --check`.
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
@@ -153,7 +174,8 @@ these features.
   `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`,
   `node scripts/druid-land-e2e.mjs <artifact-dir>`, `node scripts/bard-lore-e2e.mjs <artifact-dir>`, and
   `node scripts/evocation-savant-e2e.mjs <artifact-dir>`.
-  Run `node scripts/fighter-champion-e2e.mjs` for signed-in attack, damage, check and initiative rolls.
+  Run `node scripts/fighter-champion-e2e.mjs` for signed-in attack, damage, check and initiative rolls;
+  run `node scripts/magic-initiate-e2e.mjs <artifact-dir>` for 390px/1440px feat flows.
   Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 

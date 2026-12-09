@@ -1,3 +1,4 @@
+import { initiateList, validInitiateTransition } from "../rules/magicInitiate";
 import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
@@ -25,7 +26,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells"];
+const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -67,6 +68,13 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     if (Object.hasOwn(request.changes, "sporesPackId")) throw invalidEdit();
     fields.sporesPackId = undefined;
   }
+  // A queued rebuild cannot overwrite a choice made on the sheet after submission.
+  if (!initiateList(after) && current.magicInitiate && !Object.hasOwn(fields, "magicInitiate")) {
+    fields.magicInitiate = undefined;
+    after.magicInitiate = undefined;
+  }
+  if (initiateList(current) !== initiateList(after) && !Object.hasOwn(fields, "magicInitiate") && current.magicInitiate) throw invalidEdit();
+  if (!validInitiateTransition(current, after)) throw invalidEdit();
   // A queued rebuild must not overwrite a Lore pair since selected on the sheet.
   if (!hasLoreSpells(after.className, after.level, after.subclass)) {
     if (after.loreSpells && Object.hasOwn(fields, "loreSpells")) throw invalidEdit();

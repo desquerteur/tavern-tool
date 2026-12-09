@@ -1,0 +1,15 @@
+.mi-choice {
+  display: grid;
+  gap: .75rem;
+  min-inline-size: 0;
+  margin: .75rem 0;
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+}
+
+.mi-choice legend { padding-inline: .35rem; font-weight: 700; }
+.mi-choice p { margin: 0; }
+.mi-choice label { display: grid; gap: .25rem; min-inline-size: 0; }
+.mi-choice select { width: 100%; min-height: 44px; }
+.mi-choice button { justify-self: start; }

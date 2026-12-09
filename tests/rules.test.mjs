@@ -878,3 +878,93 @@ describe("Ranger Hunter choice transitions", () => {
     assert.deepEqual((await read("p1", HUNT)).data().hunterChoices, choices);
   });
 });
+
+describe("2024 background Magic Initiate", () => {
+  const cleric = { ability: "cha", cantrip1: "Sacred Flame", cantrip2: "Light", spell: "Bless" };
+  const wizard = { ability: "wis", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" };
+  const spent = { "Magic Initiate": 1 };
+  const reset = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", currentHp: 10 };
+  const choice = (magicInitiate = cleric) => ({ magicInitiate });
+
+  test("validates the background, edition, exact shape, distinct cantrips and same-list spell grades", async () => {
+    const build = (extra = {}) => character("p1", { className: "Fighter", background: "Acolyte", ruleset: "5e-2024", ...extra });
+    for (const [i, extra] of [
+      { background: "Soldier" }, { ruleset: "5e-2014" }, { magicInitiate: wizard },
+      choice({ ...cleric, ability: "str" }), choice({ ...cleric, cantrip2: cleric.cantrip1 }),
+      choice({ ...cleric, spell: "Light" }), choice({ ...cleric, cantrip1: "Fire Bolt" }),
+      choice({ ...cleric, extra: "field" }), choice(null), { usesUsed: spent },
+    ].entries()) await assertFails(set("p1", `users/p1/characters/invalid-mi-${i}`, build({ ...choice(), ...extra })));
+    await assertSucceeds(set("p1", "users/p1/characters/cleric-mi", build(choice())));
+    await assertSucceeds(set("p1", "users/p1/characters/wizard-mi", build({ background: "Sage", ...choice(wizard) })));
+    await assertSucceeds(set("p1", "users/p1/characters/legacy-mi", build()));
+  });
+
+  test("can fill an old locked sheet, but replaces only one spell at a permitted level-up", async () => {
+    await assertSucceeds(update("dm", CH1, { background: "Acolyte", spells: ["Light", "Bless"] }));
+    await assertFails(update("p1", CH1, { ...choice(), spells: ["Light"] }));
+    await assertSucceeds(update("p1", CH1, choice()));
+    assert.deepEqual((await read("p1", CH1)).data().spells, ["Light", "Bless"]);
+    const changed = { ...cleric, cantrip1: "Guidance" };
+    await assertFails(update("p1", CH1, choice(changed)));
+    await assertFails(update("p1", CH1, { level: 4, ...choice(changed) }));
+    await assertSucceeds(update("dm", CH1, { pendingLevelUp: true }));
+    const advance = { level: 4, pendingLevelUp: false };
+    await assertFails(update("p1", CH1, { ...advance, ...choice({ ...changed, spell: "Bane" }) }));
+    await assertFails(update("p1", CH1, { ...advance, ...choice({ ...changed, ability: "wis" }) }));
+    await assertFails(update("p1", CH1, { ...advance, magicInitiate: deleteField() }));
+    await assertSucceeds(update("p1", CH1, { ...advance, ...choice(changed) }));
+  });
+
+  test("a combined locked Evoker/Sage level-up fits the Firestore evaluation budget", async () => {
+    const pair = { first: "Magic Missile", second: "Thunderwave" };
+    await assertSucceeds(update("dm", CH1, {
+      ruleset: "5e-2024", className: "Wizard", background: "Sage", level: 4, subclass: "Evoker",
+      savantSpells: pair, pendingLevelUp: true, ...choice(wizard),
+    })).catch(e => assert.fail("DM assignment: " + e.message));
+    await assertSucceeds(update("p1", CH1, {
+      level: 5, pendingLevelUp: false, savantSpells: { ...pair, 5: "Fireball" },
+      ...choice({ ...wizard, cantrip1: "Ray of Frost" }),
+    })).catch(e => assert.fail("Combined owner level-up: " + e.message));
+  });
+
+  test("claims atomically, preserves other counters and requires a permitted long-rest reset", async () => {
+    const { claimMagicInitiate } = await import("../src/lib/magicInitiatePlay.ts");
+    await assertSucceeds(update("dm", CH1, { background: "Acolyte", ...choice(), usesUsed: { "sr:Other": 2 } }));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: false } } }));
+    await assertFails(update("p1", CH1, { usesUsed: spent, spellCasts: { Bless: 1 } }));
+    await assertFails(update("p1", CH1, { usesUsed: { "sr:Other": 2, ...spent }, spellCasts: { Bane: 1 } }));
+    const results = await Promise.allSettled([0, 1].map(() => claimMagicInitiate(at("p1", CH1), "Bless", true)));
+    assert.equal(results.filter(x => x.status === "fulfilled").length, 1);
+    const sheet = (await read("p1", CH1)).data();
+    assert.deepEqual(sheet.usesUsed, { "sr:Other": 2, ...spent });
+    assert.equal(sheet.spellCasts.Bless, 1);
+    assert.equal(sheet.concentration, "Bless");
+
+    await assertFails(update("p1", CH1, reset));
+    await assertFails(update("dm", CH1, { usesUsed: { "sr:Other": 0 } }));
+    await assertSucceeds(update("dm", CH1, { usesUsed: { "sr:Other": 0, ...spent } }));
+    await assertSucceeds(update("dm", CH1, { ...reset, concentration: deleteField() }));
+    await assertSucceeds(claimMagicInitiate(at("p1", CH1), "Bless", true));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: true } } }));
+    await assertFails(update("p1", CH1, { ...reset, magicInitiate: deleteField() }));
+    await assertSucceeds(update("p1", CH1, reset));
+    await assertSucceeds(claimMagicInitiate(at("p1", CH1), "Bless", true));
+  });
+});
+
+test("locked Hunter advances with an Acolyte replacement and only a long rest refreshes it", async () => {
+  const ref = "users/p1/characters/acolyte-hunter-combined";
+  const feat = { ability: "wis", cantrip1: "Sacred Flame", cantrip2: "Light", spell: "Bless" };
+  const prey = { prey: "Colossus Slayer" };
+  await assertSucceeds(set("p1", ref, character("p1", {
+    ruleset: "5e-2024", className: "Ranger", background: "Acolyte", campaignId: "c1", level: 2, magicInitiate: feat,
+  })));
+  await assertSucceeds(update("p1", ref, {
+    level: 3, subclass: "Hunter", hunterChoices: prey, magicInitiate: { ...feat, cantrip1: "Guidance" },
+  }));
+  await assertSucceeds(claimMagicInitiate(at("p1", ref), "Bless", true));
+  const rest = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" }, usesUsed: {} };
+  await assertFails(update("p1", ref, rest));
+  await assertSucceeds(update("p1", ref, { ...rest, slotsUsed: {}, spellCasts: {}, concentration: "" }));
+  await assertSucceeds(claimMagicInitiate(at("p1", ref), "Bless", true));
+});

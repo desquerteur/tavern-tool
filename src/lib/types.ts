@@ -1,4 +1,5 @@
 import type { HunterChoices } from "../rules/rangerHunter";
+import type { MagicInitiate } from "../rules/magicInitiate";
 import type { Timestamp } from "firebase/firestore";
 import type { SavantSpells } from "../rules/evocationSavant";
 import type { LandCantrip, LandTerrain } from "../rules/druidLand";
@@ -38,6 +39,8 @@ export interface Character {
   landRestCampaign?: string | null;
   /** Server commit time of the latest revised Land rest, including DM grant issuance. */
   landRestAt?: Timestamp;
+  /** Background-granted 2024 Magic Initiate picks, independent of class spells. */
+  magicInitiate?: MagicInitiate;
   species: string;        // SRD 5.2 "species" (race)
   background: string;
   backgroundSkills?: string[];
@@ -98,7 +101,7 @@ export interface HistoryEntry {
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp"] as const;
-export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices"];
+export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices", "magicInitiate"];
 
 export interface Campaign {
   id?: string;
