@@ -28,5 +28,8 @@
     "playwright": "1.59",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7"
   }
 }
