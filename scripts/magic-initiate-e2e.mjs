@@ -55,10 +55,13 @@ async function account(kind, width) {
 }
 async function shot(p, name) {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+  await p.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await p.screenshot({ path: `${out}/${name}.png`, fullPage: true });
 }
 const feat = p => p.getByRole("region", { name: "Magic Initiate", exact: true });
-const row = (p, name, fromFeat = false) => p.locator(fromFeat ? ".sh-spell[data-spell-source=magic-initiate]" : ".sh-spell").filter({ has: p.getByText(name, { exact: true }) });
+const row = (p, name, fromFeat = false) => p.locator(fromFeat ? ".sh-spell[data-spell-source=magic-initiate]" : ".sh-spell").filter({
+  has: p.locator(".sh-spell-name").filter({ hasText: new RegExp("^" + name) }),
+});
 const doc = (account, id) => `users/${account.localId}/characters/${id}`;
 const map = (d, key) => d[key]?.mapValue?.fields ?? {};
 const uses = d => Number(map(d, "usesUsed")["Magic Initiate"]?.integerValue ?? 0);
