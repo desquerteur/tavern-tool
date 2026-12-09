@@ -2,6 +2,7 @@
 // Shows only the steps that matter at the new level: Hit Points, subclass, Ability Score Improvement / feat,
 // new features with their choices, spells, summary. Everything is written in ONE update (firestore.rules
 // allows level-up keys only together with level + 1, or a first subclass on its own).
+import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { useEffect, useMemo, useState } from "react";
 import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
@@ -52,7 +53,6 @@ export default function LevelUp(p: LevelUpProps) {
   const next = mode === "level" ? c.level + 1 : c.level;
   const method: HpMethod = p.hpMethod ?? "average";
   const features = c.features ?? [];
-  const spells = c.spells ?? [];
 
   const subOptions = useMemo(() => subclassOptions(c.className, p.imported, p.allowImported, R.id), [c.className, p.imported, p.allowImported, R]);
   const subLevel = subclassLevelFor(c.className, p.ruleset);
@@ -77,6 +77,10 @@ export default function LevelUp(p: LevelUpProps) {
   const [error, setError] = useState("");
 
   const chosenSub = subclass ?? c.subclass;
+  const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub), [R, c.className, next, chosenSub]);
+  const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass);
+  const addedPrepared = [...gains.prepared].filter((s) => !prior.prepared.has(s));
+  const spells = (c.spells ?? []).filter((s) => !gains.prepared.has(s));
   const subInfo = subOptions.find((o) => o.name === chosenSub);
 
   // ---- new features at this level ----
@@ -150,17 +154,17 @@ export default function LevelUp(p: LevelUpProps) {
   const known = new Set(spells);
   const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
-  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
+  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) + gains.bonusCantrips - cantripsNow) : 0;
   const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? 2 : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
   const pool = useMemo(() => {
     if (!isCaster) return [];
-    const srd = R.classSpells(c.className).filter((s) => s.level <= maxSpell).map((s) => ({
+    const srd = subclassSpellChoices(R, c.className, gains).filter((s) => s.level <= maxSpell).map((s) => ({
       name: s.name, level: s.level, meta: `${s.school} · ${s.castingTime}`, desc: s.description, conc: s.concentration, ritual: s.ritual, hb: false,
     }));
-    const hb = p.homebrewSpells.filter((h) => h.level <= maxSpell && !srd.some((s) => s.name === h.name))
+    const hb = p.homebrewSpells.filter((h) => h.level <= maxSpell && !gains.prepared.has(h.name) && !srd.some((s) => s.name === h.name))
       .map((h) => ({ name: h.name, level: h.level, meta: "Homebrew", desc: "", conc: false, ritual: false, hb: true }));
     return [...srd, ...hb];
-  }, [isCaster, c.className, maxSpell, p.homebrewSpells, R]);
+  }, [isCaster, c.className, maxSpell, p.homebrewSpells, R, gains]);
   const availableCantrips = pool.filter((s) => s.level === 0 && !known.has(s.name));
   const availableLeveled = pool.filter((s) => s.level > 0 && !known.has(s.name));
   const pickedCantrips = newSpells.filter((n) => levelOf(n) === 0);
@@ -207,7 +211,7 @@ export default function LevelUp(p: LevelUpProps) {
   const newMaxHp = Math.max(1, c.maxHp + gain);
   const newAc = R.armorClass(c.equipment ?? [], newAbilities, c.className, next, chosenSub);
   const swapped = swapOut && swapIn ? { out: swapOut, in: swapIn } : undefined;
-  const finalSpells = [...spells.filter((s) => s !== swapped?.out), ...newSpells, ...(swapped ? [swapped.in] : [])];
+  const finalSpells = [...new Set([...spells.filter((s) => s !== swapped?.out), ...newSpells, ...(swapped ? [swapped.in] : [])])];
 
   const addedFeatures: string[] = [
     ...(subInfo && !subInfo.srd ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
@@ -230,6 +234,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
     if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
     if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
+    if (addedPrepared.length) out.push(`Immer vorbereitet: ${addedPrepared.join(", ")}`);
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
     if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
     return out;
@@ -247,10 +252,10 @@ export default function LevelUp(p: LevelUpProps) {
     if (subclass) patch.subclass = subclass;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
-    if (newSpells.length || swapped) {
+    if (mode === "level" && (newSpells.length || swapped || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
       if (!isWizard && c.preparedSpells) {
-        patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
+        patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out && !gains.prepared.has(s)), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
       }
     }
     if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
@@ -342,7 +347,7 @@ export default function LevelUp(p: LevelUpProps) {
                     ))}
                     {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => setSubclass(o.name)}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclass(o.name); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
                 </div>
               )}
             </div>
@@ -498,7 +503,7 @@ export default function LevelUp(p: LevelUpProps) {
   );
 
   const shown = pool
-    .filter((s) => !known.has(s.name) || newSpells.includes(s.name))
+    .filter((s) => s.name !== swapIn && (!known.has(s.name) || newSpells.includes(s.name)))
     .filter((s) => (lvlFilter === "all" ? true : s.level === lvlFilter))
     .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
   const renderSpells = () => (
@@ -509,6 +514,7 @@ export default function LevelUp(p: LevelUpProps) {
           {isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
           {" "}Höchster Zaubergrad: {maxSpell}.
         </p>
+        {addedPrepared.length > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {addedPrepared.join(", ")}.</p>}
       </div>
       <div className="bld-spell-tabs">
         <div className={`bld-spell-tab${pickedCantrips.length >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{pickedCantrips.length}/{cantripTarget}</strong></div>

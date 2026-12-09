@@ -1,3 +1,4 @@
+import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -227,7 +228,8 @@ export default function Sheet() {
   const { coins: equipCoins, items: equipmentItems } = splitEquipment(equipment);
   const legacyCoins = equipmentItems.length !== equipment.length;
   const purse = addCoins(normalizeCoins(c.coins), equipCoins);
-  const spells = c.spells ?? [];
+  const gains = subclassSpellBenefits(R, c.className, c.level, c.subclass);
+  const spells = (c.spells ?? []).filter((s) => !gains.prepared.has(s));
   const features = c.features ?? [];
   const skillProfs = c.skillProficiencies ?? [];
   const saves = c.savingThrows ?? [];
@@ -557,9 +559,10 @@ export default function Sheet() {
   const maxSpellLevel = slots.reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = c.className === "Wizard";
   const prepared = c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0);
-  const castable = spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s));
-  const cantripMax = R.cantrips(c.className, c.level);
-  const prepMax = R.spellCount(c.className, c.level, c.abilities).count;
+  const castable = [...spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared];
+  const cantripMax = R.cantrips(c.className, c.level) + gains.bonusCantrips;
+  const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, c.abilities);
+  const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
   const bookMax = 6 + 2 * (c.level - 1);
   const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
   const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
@@ -567,10 +570,11 @@ export default function Sheet() {
   const isCaster = !!cls?.caster || spells.length > 0;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
   const pLevel = lvlDraft?.level ?? c.level;
-  const pSpells = lvlDraft?.spells ?? spells;
+  const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass);
+  const pSpells = (lvlDraft?.spells ?? spells).filter((s) => !pGains.prepared.has(s));
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
   const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
-  const pCantripMax = R.cantrips(c.className, pLevel);
+  const pCantripMax = R.cantrips(c.className, pLevel) + pGains.bonusCantrips;
   const pPrepMax = R.spellCount(c.className, pLevel, c.abilities).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
   const pCantripCount = pSpells.filter((s) => levelOf(s) === 0).length;
@@ -578,6 +582,8 @@ export default function Sheet() {
   const pLeveledCount = isWizard ? pPrepared.length : pBookCount;
   // Adding/removing spells outside a level-up is locked for players in a DM-controlled campaign.
   const spellsLocked = editLocked && !lvlDraft;
+  const spellPickFull = (level: number) => level === 0 ? pCantripCount >= pCantripMax
+    : isWizard ? pBookCount >= pBookMax : pLeveledCount >= pPrepMax;
 
   const free = (r: SlotRow) => r.total - (c.slotsUsed?.[r.key] ?? 0);
   const slotOptions = (name: string) => {
@@ -621,8 +627,9 @@ export default function Sheet() {
 
   // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
   const togglePick = (name: string, lvl: number) => {
-    void lvl;
+    if (pGains.prepared.has(name)) return;
     const has = pSpells.includes(name);
+    if (!has && spellPickFull(lvl)) return;
     const next: Partial<Sheet> = has
       ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
       : { spells: [...pSpells, name] };
@@ -884,6 +891,7 @@ export default function Sheet() {
             {si?.concentration && <span className="sh-badge" title="Concentration">C</span>}
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
+            {gains.prepared.has(s) && <span className="sh-badge" title="Immer vorbereitet · zählt nicht zum Limit">UP</span>}
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
@@ -916,7 +924,7 @@ export default function Sheet() {
         <div className="sh-manage-row">
           <span className="muted">
             {cantripMax > 0 && <>Cantrips {cantripCount}/{cantripMax} · </>}
-            {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>Vorbereitet {leveledCount}/{prepMax}</>}
+            {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>{spellCountLabel} {leveledCount}/{prepMax}</>}
           </span>
           <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
         </div>
@@ -1106,7 +1114,8 @@ export default function Sheet() {
   // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
   const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLowerCase();
-  const hbSpells = homebrew.filter((e) => (e.level ?? 1) <= pMaxSpellLevel
+  const pickable = subclassSpellChoices(R, c.className, pGains);
+  const hbSpells = homebrew.filter((e) => !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
 
   return (
@@ -1339,20 +1348,21 @@ export default function Sheet() {
             <div className="sh-limits">
               {pCantripMax > 0 && <span className={pCantripCount > pCantripMax ? "over" : ""}>Cantrips {pCantripCount}/{pCantripMax}</span>}
               {isWizard && <span className={pBookCount > pBookMax ? "over" : ""}>Spellbook {pBookCount}/{pBookMax}</span>}
-              <span className={pLeveledCount > pPrepMax ? "over" : ""}>Vorbereitet {pLeveledCount}/{pPrepMax}</span>
+              <span className={pLeveledCount > pPrepMax ? "over" : ""}>{spellCountLabel} {pLeveledCount}/{pPrepMax}</span>
               <span>bis Grad {pMaxSpellLevel}</span>
             </div>
+            {pGains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...pGains.prepared].join(", ")}.</p>}
             <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
             <div className="sh-picker">
               {pickLevels.map((l) => {
-                const list = R.classSpells(c.className, l).filter((s) => !q || s.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+                const list = pickable.filter((s) => s.level === l && (!q || s.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
                 if (!list.length) return null;
                 return (
                   <div key={l}>
                     <h4 className="sh-sub">{l === 0 ? "Cantrips" : `Grad ${l}`}</h4>
                     {list.map((s) => {
                       const has = pSpells.includes(s.name);
-                      const full = l === 0 ? pCantripCount >= pCantripMax : isWizard ? pBookCount >= pBookMax : pLeveledCount >= pPrepMax;
+                      const full = spellPickFull(l);
                       return (
                         <div key={s.name} className="sh-pick">
                           <label className="sh-pick-main">
@@ -1379,7 +1389,7 @@ export default function Sheet() {
                   {hbSpells.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => (
                     <div key={e.name} className="sh-pick">
                       <label className="sh-pick-main">
-                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked} onChange={() => togglePick(e.name, e.level ?? 1)} />
+                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked || (!pSpells.includes(e.name) && spellPickFull(e.level ?? 1))} onChange={() => togglePick(e.name, e.level ?? 1)} />
                         <span>{e.name}<span className="sh-badge hb">HB</span><small>Grad {e.level ?? "?"} · {e.source}</small></span>
                       </label>
                     </div>

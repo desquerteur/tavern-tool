@@ -34,7 +34,7 @@ async function account(p, kind) {
   await p.locator('a[href="/profile"]').first().waitFor({state:"attached"});
   return a;
 }
-async function build(p, name, edition, solo) {
+async function build(p, name, edition, solo, cls = "Fighter") {
   const next = () => b(p,"Weiter →").click();
   if (solo) {
     await p.goto(base + "/builder");
@@ -49,9 +49,9 @@ async function build(p, name, edition, solo) {
     await p.locator(".bld-choice-head").filter({has:p.getByText(title,{exact:true})}).click();
     await b(p,label).click();
   };
-  await choose("Fighter","Klasse wählen");
-  await b(p,"Athletics").click();
-  await b(p,"Perception").click();
+  await choose(cls,"Klasse wählen");
+  for (const skill of cls === "Cleric" ? ["History", "Medicine"] : ["Athletics", "Perception"]) await b(p,skill).click();
+  if (cls === "Cleric") await b(p,"Life Domain").click();
   await next();
   await choose(edition === 2014 ? "Hill Dwarf" : "Elf","Spezies wählen");
   await next();
@@ -64,6 +64,15 @@ async function build(p, name, edition, solo) {
   }
   await next();
   await next();
+  if (cls === "Cleric") {
+    await p.getByText("Immer vorbereitet (zählt nicht zum Limit): Bless, Cure Wounds.").waitFor();
+    for (const cantrip of ["Guidance", "Light", "Mending"]) await p.locator(".bld-spell-main").filter({ has: p.getByText(cantrip, { exact: true }) }).click();
+    await p.getByRole("button", { name: /Vorbereitete Zauber/ }).click();
+    assert.equal(await p.locator(".bld-spell-main").filter({ has: p.getByText("Bless", { exact: true }) }).count(), 0);
+    await p.locator(".bld-spell-main").filter({ has: p.getByText("Healing Word", { exact: true }) }).click();
+    await shot(p, "2014-life-domain-builder");
+    await next();
+  }
   await p.locator("#bld-name").fill(name);
   await b(p,"Speichern").click();
   await p.waitForURL("**/sheet/*");
@@ -200,6 +209,59 @@ try {
   assert.equal(+c.abilities.mapValue.fields.str.integerValue, +c.abilityBase.mapValue.fields.str.integerValue+2);
   assert((await read(path(old)+"/history",a)).documents.length>=4);
   console.log("PASS levels 2–4, Champion, +2 STR and history persisted");
+
+  const cleric = await build(p, "QA Life Cleric", 2014, true, "Cleric");
+  assert.equal((await char(cleric)).subclass.stringValue, "Life Domain");
+  const saved = (await char(cleric)).spells.arrayValue.values.map(v => v.stringValue);
+  assert.deepEqual(saved, ["Guidance", "Light", "Mending", "Healing Word"]);
+  await p.reload();
+  await p.getByRole("tab", { name: "Zauber", exact: true }).click();
+  const bless = p.locator(".sh-spell").filter({ has: p.locator(".sh-spell-name").filter({ hasText: /^Bless/ }) });
+  await bless.getByTitle("Immer vorbereitet · zählt nicht zum Limit").waitFor();
+  await p.getByText(/Vorbereitet 1\/1/).waitFor();
+  assert.equal(await bless.count(), 1);
+  await shot(p, "2014-life-domain-sheet");
+  await b(p, "Zauber verwalten").click();
+  await p.getByText("Immer vorbereitet (zählt nicht zum Limit): Bless, Cure Wounds.").waitFor();
+  assert.equal(await p.getByRole("checkbox", { name: /^Bless/ }).count(), 0);
+  await b(p.getByRole("dialog", { name: "Zauber verwalten" }), "Schließen").click();
+  await b(bless, "Cast").click();
+  let slotUsed;
+  for (let i=0; i<20 && !slotUsed; i++) {
+    slotUsed = +(await char(cleric)).slotsUsed?.mapValue.fields["1"]?.integerValue;
+    if (!slotUsed) await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  assert.equal(slotUsed, 1);
+  console.log("PASS 2014 Life Domain builder, persisted selected spell count, derived sheet grants and guarded management");
+
+  for (const level of [2,3]) {
+    const before = await char(cleric);
+    const ordinary = before.spells.arrayValue.values.filter(v => !["Guidance", "Light", "Mending"].includes(v.stringValue)).length;
+    const wisMod = Math.floor((+before.abilities.mapValue.fields.wis.integerValue - 10) / 2);
+    const need = Math.max(0, Math.max(1, level + wisMod) - ordinary);
+    await b(p,"Level Up").click();
+    const modal = p.getByRole("dialog");
+    const roll = modal.getByRole("button",{name:/würfeln \(einmalig\)/});
+    if (await roll.count()) await roll.click();
+    await b(modal,"Weiter").click(); // HP
+    await b(modal,"Weiter").click(); // Features
+    if (level === 3) {
+      await modal.getByText(/Immer vorbereitet .*Lesser Restoration, Spiritual Weapon/).waitFor();
+      assert.equal(await modal.locator(".bld-spell-main").filter({ hasText: "Spiritual Weapon" }).count(), 0);
+    }
+    for (let i=0; i<need; i++) await modal.locator(".bld-spell:not(.on) .bld-spell-main:enabled").first().click();
+    await b(modal,"Weiter").click(); // Spells
+    if (level === 3) await shot(p, "2014-life-domain-level-up");
+    await b(modal,"Aufsteigen").click();
+    await modal.waitFor({state:"hidden"});
+    assert.equal(+(await char(cleric)).level.integerValue, level);
+  }
+  await p.reload();
+  await p.getByRole("tab", { name: "Zauber", exact: true }).click();
+  assert.equal(await p.getByTitle("Immer vorbereitet · zählt nicht zum Limit").count(), 4);
+  const namesAtThree = (await char(cleric)).spells.arrayValue.values.map(v => v.stringValue);
+  assert(!namesAtThree.includes("Spiritual Weapon") && !namesAtThree.includes("Lesser Restoration"));
+  console.log("PASS 2014 level-up persists regular choices and unlocks both level-three Domain spells outside the limit");
   await dm.goto(base+"/rules?tab=species");
   await dm.getByText("Elf",{exact:true}).waitFor();
   await shot(dm,"2024-reference-desktop");

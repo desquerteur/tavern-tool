@@ -12,6 +12,12 @@ Implemented edition-specific data and calculations:
 - Species versus background ability bonuses; racial skill picks.
 - Subclass entry levels and SRD subclass progression; ASI and Epic Boon levels.
 - Spell slots, cantrip and prepared/known counts, average HP, subclass AC.
+- Fixed always-prepared subclass spells from [SRD 5.1](https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf)
+  (Life Domain, Oath of Devotion) and [SRD 5.2](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.pdf)
+  (Life Domain, Oath of Devotion, Draconic Sorcery, Fiend Patron). These are
+  derived from edition, subclass and level, never stored as selected spells.
+  The 2014 Fiend instead expands the list of counted choices; 2014 Circle of
+  the Land allows one additional chosen Druid cantrip.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
@@ -23,9 +29,11 @@ Implemented edition-specific data and calculations:
 
 This is a guided single-class SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
-effects. Feat and invocation effects, subclass always-prepared/bonus spell lists,
-all class-specific limited-use resources, weapon mastery choices, and every
-class/subclass choice are not automatically enforced. Invocations are free-text
+effects. Feat and invocation effects, class-specific limited-use resources,
+weapon mastery choices, and every class/subclass choice are not automatically
+enforced. Terrain-specific Circle spells, elective additional spells (e.g.
+Lore and Evoker), and class/species/feat spells and free cast uses are not derived
+by the subclass spell workflow. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
 are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
@@ -43,7 +51,7 @@ Only SRD data is bundled, with attribution on the About page.
 ## Verification
 
 - `npx tsc -b` / `npm run build`
-- `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts`
+- `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts tests/legacy-attacks.test.ts tests/subclass-spells.test.ts`
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.

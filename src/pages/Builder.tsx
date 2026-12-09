@@ -1,3 +1,4 @@
+import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
@@ -449,19 +450,21 @@ export default function Builder() {
 
   // --- spells: only the class list up to the highest castable level (+ homebrew if allowed) ---
   const highest = Math.max(0, ...R.spellSlots(className, level).map((r) => r.spellLevel));
-  const maxCantrips = R.cantrips(className, level);
-  const maxPrepared = R.spellCount(className, level, abilities).count;
+  const gains = subclassSpellBenefits(R, className, level, chosenSubclass);
+  const chosenSpells = spells.filter((n) => !gains.prepared.has(n));
+  const maxCantrips = R.cantrips(className, level) + gains.bonusCantrips;
+  const { count: maxPrepared, kind: spellCountKind } = R.spellCount(className, level, abilities);
   const spellPool: SpellCard[] = !isCaster ? [] : [
-    ...R.spells.filter((s) => s.classes.includes(className) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
-    ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && (e.level ?? 1) <= highest).map((e): SpellCard => ({
+    ...subclassSpellChoices(R, className, gains).filter((s) => s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
       duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: true,
     })) : []),
   ];
   const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? R.spells.find((s) => s.name === n)?.level ?? 1;
-  const chosenCantrips = spells.filter((n) => levelOf(n) === 0).length;
-  const chosenLeveled = spells.length - chosenCantrips;
+  const chosenCantrips = chosenSpells.filter((n) => levelOf(n) === 0).length;
+  const chosenLeveled = chosenSpells.length - chosenCantrips;
   const spellsDone = !isCaster || (chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
@@ -584,7 +587,7 @@ export default function Builder() {
       speed: species.speed,
       skillProficiencies: proficient,
       savingThrows: cls.saves,
-      spells: isCaster ? spells : [],
+      spells: isCaster ? chosenSpells : [],
       // Coins go into the purse, not the item list. An edit keeps the existing purse (plus legacy coin items).
       equipment: splitEquipment(equipment).items,
       coins: existing
@@ -1076,6 +1079,9 @@ export default function Builder() {
         <div className="bld-intro">
           <h2>Zauber wählen</h2>
           <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
+          {gains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...gains.prepared].join(", ")}.</p>}
+          {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
+          {gains.bonusCantrips > 0 && <p className="muted">Die Unterklasse ermöglicht einen zusätzlichen Druid-Cantrip.</p>}
         </div>
         <div className="bld-spell-tabs">
           {maxCantrips > 0 && (
@@ -1087,7 +1093,7 @@ export default function Builder() {
           <button className={`bld-spell-tab ${spellTab === "spell" || maxCantrips === 0 ? "active" : ""} ${chosenLeveled >= maxPrepared ? "full" : ""}`}
             style={maxCantrips === 0 ? { gridColumn: "1 / -1" } : undefined}
             onClick={() => { setSpellTab("spell"); setLevelFilter("all"); }}>
-            <span>Vorbereitete Zauber</span><strong>{chosenLeveled} / {maxPrepared} gewählt</strong>
+            <span>{spellCountKind === "known" ? "Bekannte Zauber" : "Vorbereitete Zauber"}</span><strong>{chosenLeveled} / {maxPrepared} gewählt</strong>
           </button>
         </div>
         <div className="bld-filters">
@@ -1185,7 +1191,7 @@ export default function Builder() {
                 <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
-            {isCaster && <p className="muted">Zauber: {spells.length ? spells.join(", ") : "noch keine gewählt"}</p>}
+            {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · Immer vorbereitet: {[...gains.prepared].join(", ")}</>}</p>}
             {missing.length > 0
               ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
               : <p className="bld-ready">Alles bereit – speichere deinen Charakter.</p>}
