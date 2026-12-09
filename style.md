@@ -67,7 +67,7 @@ Single source of truth for the look. Any design change updates this file first. 
 - **Dice:** floating round red roll button (FAB, 58 px, `components/DiceFab`) bottom-right opening a dice tray bottom sheet (desktop: 400 px panel on the right). Tray: parchment result card (nat 20 gold, nat 1 red), 4-column die grid d4–d100 with red count badge and “−” strip, modifier stepper, ADV (green) / DIS (red) toggles, full-width ROLL, collapsed free expression, history. The dice page shows the same tray (desktop: history in a second column) and hides the FAB. A page with its own bottom bar lifts the FAB by setting `--fab-lift`.
 - **Initiative:** one card per combatant – parchment initiative box, name, AC shield, HP bar (green, gold ≤ 50 %, red ≤ 25 %) with − / amount / + (empty = 1), condition chips; current turn has a red left border. Sticky turn bar (Zurück / Runde N / Nächster) above the tab bar. Add form is a collapsible card.
 - **Maps:** `.tabs`, one primary action plus a collapsible “Optionen” card; the battlemap fits its frame by default (− / Anpassen / +).
-- **Rules:** scrollable `.tabs`, full-width search, frame fills the viewport; imported entries as expandable cards.
+- **Rules:** labeled ruleset select above scrollable `.tabs`, full-width search and expandable dark cards. Unsupported categories link to the matching official SRD instead of embedding an unfiltered reference.
 
 ## Class colors (portrait circles)
 Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter `#7a5a3c`, Monk `#4f8fb8`, Paladin `#c9a43a`, Ranger `#3f7a52`, Rogue `#555a64`, Sorcerer `#c2414c`, Warlock `#7a4fb0`, Wizard `#3a62b5`.
@@ -115,5 +115,6 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 
 ## Ruleset and guided advancement
 - Builder and campaign setup put the ruleset choice on the first step, using existing dark cards, 44 px controls and the red selected state. Existing records default to 2024; campaign rulesets are immutable.
+- The sheet header links to its edition-specific SRD reference using the existing secondary text style.
 - Level-up uses the existing builder step pills inside a full-screen mobile overlay and a centred desktop dialog. HP rolls show the locked die; summary precedes the single commit. ASI, subclass, spells and class choices use the same cards/chips as the builder. Layout: src/pages/LevelUp.css.
 - This is a guided SRD single-class workflow, not an automatic implementation of every feature. Choice records and SRD feature descriptions remain visible for manual adjudication.

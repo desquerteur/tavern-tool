@@ -8,7 +8,7 @@ import {
   type CampaignDoc, type InviteCard, type JoinRequest,
 } from "../lib/campaigns";
 import type { Character } from "../lib/types";
-import { getRules } from "../rules";
+import { getRules, getRuleset } from "../rules";
 import { rules2014 } from "../rules/2014";
 import { Banner } from "./CampaignBanner";
 import "./Campaigns.css";
@@ -254,6 +254,7 @@ export function CharacterPicker({ campaign, user, preselect, onAttached, demo }:
       {list.map((c) => {
         const diffs = diffsFor(c, campaign);
         const req = requests.find((r) => r.characterId === c.id);
+        const editionMismatch = getRuleset(c) !== getRuleset(campaign.settings);
         const elsewhere = !!c.campaignId && !stale[c.campaignId];
         const expanded = open === c.id;
         return (
@@ -270,7 +271,9 @@ export function CharacterPicker({ campaign, user, preselect, onAttached, demo }:
                 {req?.status === "rejected" && <span className="join-tag warn">Abgelehnt{req.note ? `: ${req.note}` : ""}</span>}
               </span>
               <div className="join-char-actions">
-                {elsewhere ? (
+                {editionMismatch ? (
+                  <button className="ghost" aria-expanded={expanded} onClick={() => setOpen(expanded ? undefined : c.id)}>Regelwerk passt nicht</button>
+                ) : elsewhere ? (
                   <button disabled={!!busy} onClick={() => copyAndAttach(c)}>Als Kopie hinzufügen</button>
                 ) : req?.status === "approved" ? (
                   <button className="primary" disabled={!!busy} onClick={() => attach(c)}>Freigegeben – jetzt hinzufügen</button>
@@ -279,16 +282,16 @@ export function CharacterPicker({ campaign, user, preselect, onAttached, demo }:
                 )}
               </div>
             </div>
-            {expanded && !elsewhere && diffs.length > 0 && req?.status !== "approved" && (
+            {expanded && (editionMismatch || (!elsewhere && diffs.length > 0 && req?.status !== "approved")) && (
               <div className="join-diffs">
                 <p>Passt noch nicht zu den Regeln dieser Kampagne:</p>
                 <ul>{diffs.map((d) => <li key={d}>{d}</li>)}</ul>
-                <div className="row">
+                {!editionMismatch && <div className="row">
                   <Link className="btn" to={`/builder/${c.id}?campaign=${encodeURIComponent(campaign.id)}`}>Charakter anpassen</Link>
                   <button disabled={!!busy || req?.status === "pending"} onClick={() => sendRequest(c)}>
                     {req?.status === "pending" ? "Anfrage gesendet" : "Anfrage an den DM senden"}
                   </button>
-                </div>
+                </div>}
               </div>
             )}
           </div>

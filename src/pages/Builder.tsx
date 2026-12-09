@@ -119,6 +119,8 @@ export default function Builder() {
   const { rules: R, ready: rulesReady } = useRules(ruleset);
   const [existing, setExisting] = useState<Character>();
   const [loading, setLoading] = useState(Boolean(id));
+  const [loadedCampaign, setLoadedCampaign] = useState<string>();
+  const [campaignError, setCampaignError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [openCard, setOpenCard] = useState("");
@@ -256,8 +258,12 @@ export default function Builder() {
   // Campaign settings (campaigns/{id}.settings, plus legacy top-level flags). Missing = everything allowed.
   useEffect(() => {
     if (!campaignId || !user) return;
+    let active = true;
+    setCampaignError("");
     getDoc(doc(db, "campaigns", campaignId)).then((snap) => {
-      const data = snap.data() ?? {};
+      if (!active) return;
+      const data = snap.data();
+      if (!data) throw new Error("Kampagne nicht gefunden.");
       const s: CampaignSettings = { ...(data.settings ?? {}) };
       setCampaignOwner(data.ownerId);
       setCampaignMembers(data.members ?? []);
@@ -268,7 +274,9 @@ export default function Builder() {
       if (!id && allowed && !allowed.includes("standard")) {
         setMethod(allowed.includes("pointbuy") ? "pointbuy" : "roll");
       }
-    }).catch(() => {});
+      setLoadedCampaign(campaignId);
+    }).catch(() => { if (active) setCampaignError("Kampagnenregeln konnten nicht geladen werden."); });
+    return () => { active = false; };
   }, [campaignId, user, id]);
 
   // Imported spells/species/backgrounds only when the DM allows homebrew.
@@ -663,7 +671,8 @@ export default function Builder() {
     }
   }
 
-  if (!rulesReady || user === undefined || (user && loading)) return <div className="bld-page muted">Lädt…</div>;
+  if (campaignError) return <p className="card" role="alert">{campaignError}</p>;
+  if (!rulesReady || user === undefined || (user && (loading || (campaignId && loadedCampaign !== campaignId)))) return <div className="bld-page muted">Lädt…</div>;
   if (user === null && !preview) {
     return (
       <div className="bld-page">
@@ -741,7 +750,7 @@ export default function Builder() {
       <header className="bld-head">
         <div>
           <h1>{id ? "Charakter bearbeiten" : "Charakter erstellen"}</h1>
-          {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · Level {level}</div>}
+          {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · {R.label} · Level {level}</div>}
         </div>
         <label className="bld-level">Level
           <select value={level} onChange={(e) => setLevel(Number(e.target.value))}>

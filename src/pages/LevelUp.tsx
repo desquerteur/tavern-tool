@@ -331,7 +331,7 @@ export default function LevelUp(p: LevelUpProps) {
             <div key={o.name} className={`bld-choice${sel ? " selected" : ""}`} style={{ ["--cls" as string]: color }}>
               <button className="bld-choice-head" onClick={() => setOpenSub(open && !sel ? undefined : o.name)} aria-expanded={open}>
                 <span className="bld-icon" aria-hidden>{meta.icon}</span>
-                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.srd ? "SRD 5.2" : `Import · ${o.source}`}</small></span>
+                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.srd ? R.srd : `Import · ${o.source}`}</small></span>
                 {sel ? <span className="bld-check" aria-hidden>✓</span> : <span className="bld-caret" aria-hidden>{open ? "▴" : "▾"}</span>}
               </button>
               {open && (

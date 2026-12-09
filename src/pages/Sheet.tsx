@@ -237,7 +237,8 @@ export default function Sheet() {
   const cls = R.getClass(c.className);
   const hitDie = cls?.hitDie ?? 8;
   const hitDiceUsed = Math.min(c.level, c.hitDiceUsed ?? 0);
-  const alert = features.some((f) => f.startsWith("Alert"));
+  const legacyRules = R.id === "5e-2014";
+  const alert = !legacyRules && features.some((f) => f.startsWith("Alert"));
   const initiative = mod(c.abilities.dex) + (alert ? prof : 0);
   const expertise = c.expertise ?? [];
   const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
@@ -258,7 +259,7 @@ export default function Sheet() {
   const casterMod = cls?.caster ? mod(c.abilities[cls.caster]) : 0;
   const spellAtk = casterMod + prof;
   const spellDc = 8 + casterMod + prof;
-  const uses = limitedUses(c);
+  const uses = legacyRules ? [] : limitedUses(c);
   const usesUsed = c.usesUsed ?? {};
   const spellCasts = c.spellCasts ?? {};
   const conc = c.concentration || "";
@@ -446,14 +447,14 @@ export default function Sheet() {
     return next;
   };
   const finishShortRest = () => {
-    const p: Partial<Sheet> = { usesUsed: restUses("short") };
+    const p: Partial<Sheet> = legacyRules ? {} : { usesUsed: restUses("short") };
     if (c.className === "Warlock") {
       p.slotsUsed = { ...(c.slotsUsed ?? {}), pact: 0 };
       p.spellCasts = {};
     }
-    patch(p);
+    if (Object.keys(p).length) patch(p);
     setSheet("");
-    showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Short-Rest-Fähigkeiten zurückgesetzt` });
+    showToast({ label: "Kurze Rast beendet", detail: legacyRules ? shortLabel : `${shortLabel} · Short-Rest-Fähigkeiten zurückgesetzt` });
   };
   const spendHitDie = () => {
     if (hitDiceUsed >= c.level) return;
@@ -466,11 +467,11 @@ export default function Sheet() {
     const regain = longRestHitDice === "all" ? c.level : Math.max(1, Math.floor(c.level / 2));
     const hp = longRestHp === "all" ? effectiveMaxHp : Math.min(effectiveMaxHp, c.currentHp + Math.floor(effectiveMaxHp / 2));
     patch({
-      currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "",
+      currentHp: hp, tempHp: 0, slotsUsed: {}, ...(!legacyRules && { usesUsed: {} }), spellCasts: {}, concentration: "",
       hitDiceUsed: Math.max(0, hitDiceUsed - regain), deathSaves: { success: 0, fail: 0 },
       exhaustion: Math.max(0, exhaustion - 1),
     });
-    showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
+    showToast({ label: "Lange Rast beendet", detail: legacyRules ? `${longLabel} · Hit Points und Slots erneuert` : `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   };
 
   // Coin entries never live in the item list: legacy "15 GP" items are folded into the purse on this write.
@@ -784,9 +785,10 @@ export default function Sheet() {
   const actionsPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">Angriffe</h4>
+      {legacyRules && <p className="muted">Waffen, waffenlose Angriffe und Klassenressourcen für {R.srd} manuell abwickeln. Zauberangriffe nutzen die ausgewählte Edition.</p>}
       <div className="sh-attacks">
         <div className="sh-attack-head"><span>Angriff</span><span>Treffer</span><span>Schaden</span></div>
-        {attacks.map((a) => (
+        {!legacyRules && attacks.map((a) => (
           <div key={a.key} className="sh-attack">
             <div className="sh-attack-name">
               <strong>{a.label}</strong>
@@ -799,13 +801,13 @@ export default function Sheet() {
             </button>
           </div>
         ))}
-        <div className="sh-attack">
+        {!legacyRules && <div className="sh-attack">
           <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft</small></div>
           <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack")}>{fmtMod(unarmed.hit)}</button>
           <button className="sh-roll dmg" onClick={() => showToast({ label: rollLabel.damage("Unarmed Strike", "Bludgeoning"), total: unarmed.dmg, detail: `1 ${fmtMod(mod(c.abilities.str))}` })}>
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
-        </div>
+        </div>}
         {cls?.caster && castable.filter((s) => info(s)?.attack || info(s)?.save).filter((s) => levelOf(s) === 0).map((s) => {
           const si = info(s)!;
           const dmg = damageExpr(si);
@@ -840,7 +842,8 @@ export default function Sheet() {
       )}
       <h4 className="sh-sub">Aktionen im Kampf</h4>
       <ul className="sh-basic">
-        {BASIC_ACTIONS.map(([n, d]) => <li key={n}><strong>{n}</strong> <span className="muted">{d}</span></li>)}
+        {(legacyRules ? [...BASIC_ACTIONS.filter(([n]) => !["Influence", "Magic", "Study", "Utilize"].includes(n)),
+          ["Cast a Spell", "Einen Zauber wirken."], ["Use an Object", "Einen Gegenstand benutzen."]] : BASIC_ACTIONS).map(([n, d]) => <li key={n}><strong>{n}</strong> <span className="muted">{d}</span></li>)}
       </ul>
     </div>
   );
@@ -1107,6 +1110,7 @@ export default function Sheet() {
           <h1 className="sh-name">{c.name}</h1>
           <div className="sh-line">{c.species} {c.className} {c.level}</div>
           {c.subclass && <div className="sh-subline">{c.subclass}</div>}
+          <Link className="sh-line" to={`/rules?edition=${R.id}`}>{R.label}</Link>
           <div className="sh-coins"><CoinChip coins={purse} onClick={() => setTab("purse")} /></div>
           {(conc || c.inspiration || exhaustion > 0) && (
             <div className="sh-flags">
@@ -1429,7 +1433,7 @@ export default function Sheet() {
                 {spells.includes(detail) && canCast(detail) && (
                   <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n); }}>{detailInfo.level === 0 ? "Wirken" : "Cast"}</button>
                 )}
-                <small className="muted">{detailInfo.homebrew ? "Homebrew aus deinem Content Pack." : "System Reference Document 5.2, CC-BY-4.0."}</small>
+                <small className="muted">{detailInfo.homebrew ? "Homebrew aus deinem Content Pack." : `${R.srd}, CC-BY-4.0.`}</small>
               </div>
             ) : <p className="muted">Für diesen Zauber liegen keine SRD-Daten vor.</p>}
           </div>

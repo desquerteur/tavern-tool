@@ -610,18 +610,19 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
       const snap = await getDoc(cRef);
       const ch = snap.data() as (Character & Record<string, unknown>) | undefined;
       if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
+      const tracksClassUses = getRuleset(ch) === "5e-2024";
       const uses = (ch.usesUsed ?? {}) as Record<string, number>;
       const patch: Record<string, unknown> = { updatedAt: Date.now() };
       if (kind === "short") {
         const slots = { ...(ch.slotsUsed ?? {}) };
         if (slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
-        patch.usesUsed = Object.fromEntries(Object.entries(uses).map(([k, v]) => [k, k.startsWith("sr:") ? 0 : v]));
+        if (tracksClassUses) patch.usesUsed = Object.fromEntries(Object.entries(uses).map(([k, v]) => [k, k.startsWith("sr:") ? 0 : v]));
       } else {
         patch.currentHp = s.rest.longRestHp === "all"
           ? ch.maxHp
           : Math.min(ch.maxHp, ch.currentHp + Math.ceil(ch.maxHp / 2));
         patch.slotsUsed = {};
-        patch.usesUsed = {};
+        if (tracksClassUses) patch.usesUsed = {};
         patch.spellCasts = {};
         patch.concentration = deleteField();
         const usedDice = Number(ch.hitDiceUsed ?? 0);

@@ -4,17 +4,14 @@
 .rules-bar form, .rules-bar > input[type="search"] { flex: 1 1 100%; min-width: 0; }
 .rules-bar .muted { font-size: 13px; }
 .rules-open { margin-left: auto; display: inline-flex; align-items: center; min-height: var(--tap); font-size: 14px; font-weight: 700; text-decoration: none; }
-.rules-frame { display: block; width: 100%; height: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - 170px); min-height: 360px;
-  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-
 .rules-filter select { flex: 1 1 100%; }
 .rules-list { display: grid; gap: 8px; margin-bottom: 12px; }
 .rules-entry { padding: 0; overflow: hidden; }
-button.rules-entry-head { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 60px;
+.rules-entry-head { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 60px;
   padding: 10px 14px; background: transparent; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .rules-entry-head strong { font: 700 16px var(--font-head); }
 .rules-entry-head span { font-size: 13px; font-weight: 400; }
-button.rules-entry-head[aria-expanded="true"] { box-shadow: inset 4px 0 0 var(--accent); }
+button.rules-entry-head[aria-expanded="true"], details[open] > .rules-entry-head { box-shadow: inset 4px 0 0 var(--accent); }
 .rules-entry-body { padding: 10px 14px 0; border-top: 1px solid var(--line); }
 .rules-entry-body p { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
 
@@ -40,6 +37,9 @@ button.rules-entry-head[aria-expanded="true"] { box-shadow: inset 4px 0 0 var(--
   .rules-bar form, .rules-bar > input[type="search"] { flex: 1 1 320px; }
   .rules-filter select { flex: 0 0 200px; width: 200px; }
   .rules-open { margin-left: 0; }
-  .rules-frame { height: calc(100dvh - var(--topbar-h) - 150px); }
   .content-row button, .content-login button { flex: 0 0 auto; width: auto; }
 }
+
+summary.rules-entry-head { cursor: pointer; }
+summary.rules-entry-head strong::before { content: "▸ "; color: var(--gold); }
+details[open] > summary.rules-entry-head strong::before { content: "▾ "; }

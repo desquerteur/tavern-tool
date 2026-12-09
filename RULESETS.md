@@ -26,10 +26,11 @@ all class-specific limited-use resources, weapon mastery choices, and every
 class/subclass choice are not automatically enforced. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
-are not offered. The Rules reference page and some existing sheet action/resource
-helpers remain shared 2024-oriented interfaces: use the edition's SRD text when
-adjudicating an unsupported feature. Campaign custom rest settings override solo
-edition defaults.
+are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
+monsters and items link to the official SRD landing page rather than mixing
+editions. The 2014 sheet leaves weapon rolls and class-resource tracking to
+the players; consult SRD 5.1 for those mechanics. Campaign custom rest settings
+override solo edition defaults.
 
 Imported options are filtered by known edition source codes; unknown homebrew
 sources fit either edition. Users remain responsible for their imported content.
@@ -41,6 +42,10 @@ Only SRD data is bundled, with attribution on the About page.
 - `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts`
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
+- With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
+  Start Vite on port 8080 with `VITE_USE_EMULATOR=1`, then run
+  `node scripts/ruleset-e2e.mjs <artifact-dir>`. Never point this script at production.
+  Stop the emulators without exporting data to discard the test users and documents.
 
 The 2014 catalog is currently also statically referenced by campaign joining,
 so it is not split into a separate production chunk despite the lazy engine hook.
