@@ -7,6 +7,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import { characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
+import { PENDING_EDIT_KEYS } from "../lib/pendingEdits";
 import { attachCharacter, refFromCharacter } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { rollDie } from "../lib/dice";
@@ -15,7 +16,7 @@ import {
 } from "../lib/rolls";
 import { emitRoll } from "../lib/rollEvents";
 import {
-  LEVEL_UP_KEYS, LOCKED_KEYS, MECHANICAL_KEYS, fmtMod, mod, type Abilities, type Ability, type Character,
+  LEVEL_UP_KEYS, LOCKED_KEYS, fmtMod, mod, type Abilities, type Ability, type Character,
 } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, SKILLS, STANDARD_ARRAY, profBonus } from "../data/srd";
 import { SCHOLAR_SKILLS } from "../data/progression";
@@ -678,12 +679,12 @@ export default function Builder() {
       const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
       const plainLevelUp = !touchesLocked && !landRevision && level === existing.level + 1;
       const mech = locked && (touchesLocked || landRevision || (touchesLevelUp && !plainLevelUp))
-        ? keys.filter((k) => MECHANICAL_KEYS.includes(k) || k === "currentHp" || k === "slotsUsed" || k === "landRestCampaign") : [];
+        ? keys.filter((k) => PENDING_EDIT_KEYS.includes(k)) : [];
       const direct = Object.fromEntries(Object.entries(changes).filter(([k]) => !mech.includes(k)));
       if (mech.length) {
         direct.pendingEdit = {
           changes: Object.fromEntries(mech.map((k) => [k,
-            (k === "landTerrain" || k === "landBonusCantrip") && changes[k] === undefined ? null : changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
+            changes[k] === undefined ? null : changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
         };
       }
       await updateCharacterFields(user.uid, id, direct);

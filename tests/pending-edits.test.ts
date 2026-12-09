@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { pendingEditFields, reviewedPendingEdit } from "../src/lib/pendingEdits";
+import type { Character, PendingEdit } from "../src/lib/types";
+import { LAND_CIRCLE } from "../src/rules/druidLand";
+
+const makeRequest = (changes: Record<string, unknown>) =>
+  ({ changes, at: 123, by: "player", byName: "Player" }) as PendingEdit;
+const makeSheet = (pendingEdit: PendingEdit, extras: Partial<Character> = {}): Character => ({
+  ownerId: "player", name: "Druid", className: "Druid", subclass: LAND_CIRCLE,
+  ruleset: "5e-2024", species: "Elf", background: "Sage", level: 4,
+  abilities: { str: 8, dex: 13, con: 14, int: 12, wis: 17, cha: 10 },
+  maxHp: 28, currentHp: 24, tempHp: 0, ac: 11, speed: 30, skillProficiencies: [],
+  savingThrows: ["int", "wis"], spells: [], equipment: [], features: [], notes: "",
+  campaignId: "campaign", landTerrain: "Arid", landRestCampaign: "campaign",
+  ...extras, pendingEdit,
+});
+
+test("approval and rejection are bound to the exact reviewed request", () => {
+  const request = makeRequest({ abilityBonus: { plus2: "wis", plus1: "int", choice: ["wis", "int"] } });
+  const sheet = makeSheet(request);
+  const reordered = makeRequest({ abilityBonus: { choice: ["wis", "int"], plus1: "int", plus2: "wis" } });
+  assert.equal(reviewedPendingEdit(sheet, reordered), request);
+  assert.throws(() => reviewedPendingEdit(sheet, { ...request, byName: "Other" }), /nicht mehr aktuell/);
+  const differentOrder = makeRequest({ abilityBonus: { plus2: "wis", plus1: "int", choice: ["int", "wis"] } });
+  assert.throws(() => pendingEditFields(sheet, differentOrder, "player"), /nicht mehr aktuell/);
+  assert.throws(() => pendingEditFields(sheet, makeRequest({ ...request.changes, level: 5 }), "player"), /nicht mehr aktuell/);
+  assert.throws(() => reviewedPendingEdit(undefined, request), /nicht mehr aktuell/);
+});
+
+test("approval plan includes actual changes and Land cleanup, not no-op requested keys", () => {
+  const request = makeRequest({
+    className: "Fighter", level: 4, subclass: null, maxHp: 34, currentHp: 30, slotsUsed: {},
+    spells: [], skillProficiencies: ["History"], savingThrows: ["str", "con"],
+    abilitySlots: null, abilityRolls: null, rollScope: null, landRestCampaign: null,
+  });
+  const sheet = makeSheet(request, { slotsUsed: { "1": 2 }, rollScope: "old" });
+  assert.deepEqual(pendingEditFields(sheet, structuredClone(request), "player"), {
+    className: "Fighter", subclass: undefined, maxHp: 34, currentHp: 30, slotsUsed: {},
+    skillProficiencies: ["History"], savingThrows: ["str", "con"], rollScope: undefined,
+    landTerrain: undefined, landRestCampaign: undefined,
+  });
+});
+
+test("Land choices remain editable and legacy cleanup is derived from the transaction sheet", () => {
+  const revised = makeRequest({ landTerrain: "Polar" });
+  assert.deepEqual(pendingEditFields(makeSheet(revised), revised, "player"), { landTerrain: "Polar" });
+  const legacy = makeRequest({ subclass: null, landTerrain: null });
+  const sheet = makeSheet(legacy, {
+    ruleset: "5e-2014", landTerrain: "Forest", landBonusCantrip: "Guidance", landRestCampaign: undefined,
+  });
+  assert.deepEqual(pendingEditFields(sheet, legacy, "player"), {
+    subclass: undefined, landTerrain: undefined, landBonusCantrip: undefined,
+  });
+});
+
+test("approval validates request ownership and restricts writes to rebuild mechanics", () => {
+  const valid = makeRequest({ level: 5 });
+  assert.throws(() => pendingEditFields(makeSheet(valid), valid, "other"), /ungültige Felder/);
+  for (const changes of [{ notes: "Note" }, { preparedSpells: [] }, { pendingLevelUp: false },
+    { landRestCampaign: null }, { currentHp: 20 }, { slotsUsed: {} }]) {
+    const request = makeRequest(changes);
+    assert.throws(() => pendingEditFields(makeSheet(request), request, "player"), /ungültige Felder/);
+  }
+});

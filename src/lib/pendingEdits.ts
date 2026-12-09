@@ -1,0 +1,65 @@
+import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
+import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
+
+/** The Builder's locked mechanics plus the dependent fields it writes on rebuild. */
+export const PENDING_EDIT_KEYS: readonly string[] = [
+  ...MECHANICAL_KEYS, "currentHp", "slotsUsed", "landRestCampaign",
+];
+
+function isMap(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+/** Builder payloads use JSON values. Map order is not meaningful in Firestore; array order is. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((value, i) => sameValue(value, b[i]));
+  }
+  return isMap(a) && isMap(b) && Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+const deletableKeys = ["subclass", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign"];
+const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
+
+export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
+  const request = current?.pendingEdit;
+  if (!request || !sameValue(request, reviewed)) {
+    throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
+  }
+  return request;
+}
+
+/** Plan an approval against the transaction's current sheet, not against stale sheet state. */
+export function pendingEditFields(current: Character, reviewed: PendingEdit, ownerUid: string): Record<string, unknown> {
+  const request = reviewedPendingEdit(current, reviewed);
+  if (request.by !== ownerUid || !Number.isFinite(request.at) || !isMap(request.changes)) throw invalidEdit();
+  const entries = Object.entries(request.changes);
+  if (!entries.length || entries.some(([key, value]) => !PENDING_EDIT_KEYS.includes(key) || value === undefined
+    || (value === null && !deletableKeys.includes(key))
+    || (key === "currentHp" && !Object.hasOwn(request.changes, "maxHp"))
+    || (key === "slotsUsed" && (!Object.hasOwn(request.changes, "className") || !isMap(value) || Object.keys(value).length !== 0))
+    || (key === "landRestCampaign" && value !== null))) {
+    throw invalidEdit();
+  }
+
+  const fields: Record<string, unknown> = Object.fromEntries(entries
+    .filter(([key]) => key !== "landRestCampaign")
+    .map(([key, value]) => [key, value === null ? undefined : value]));
+  const after = { ...current, ...fields };
+  // Clear choices invalidated by a rebuild, even if they were selected after the request.
+  if (current.landTerrain && !landTerrains(after.ruleset, after.className, after.level, after.subclass).length) {
+    fields.landTerrain = undefined;
+  }
+  if (current.landBonusCantrip
+    && !(after.ruleset === "5e-2014" && after.className === "Druid" && after.subclass === LAND_CIRCLE && after.level >= 2)) {
+    fields.landBonusCantrip = undefined;
+  }
+  // The pending request can never issue or consume a still-valid DM rest release.
+  const remainsRevisedLand = revisedLand(after);
+  if (Object.hasOwn(request.changes, "landRestCampaign") && remainsRevisedLand) throw invalidEdit();
+  if (current.landRestCampaign && !remainsRevisedLand) fields.landRestCampaign = undefined;
+  return Object.fromEntries(Object.entries(fields)
+    .filter(([key, value]) => !sameValue((current as unknown as Record<string, unknown>)[key], value)));
+}
