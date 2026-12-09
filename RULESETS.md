@@ -59,5 +59,7 @@ Only SRD data is bundled, with attribution on the About page.
   `node scripts/ruleset-e2e.mjs <artifact-dir>`. Never point this script at production.
   Stop the emulators without exporting data to discard the test users and documents.
 
-The 2014 catalog is currently also statically referenced by campaign joining,
-so it is not split into a separate production chunk despite the lazy engine hook.
+Pages now load as separate route chunks. The 2014 catalog is a separate production
+chunk and is not fetched by the dice page; edition references load it on demand.
+Campaign joining still references it statically, so visiting that flow may fetch
+the catalog even before choosing an edition.

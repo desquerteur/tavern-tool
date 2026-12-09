@@ -3,6 +3,7 @@
 Single source of truth for the look. Any design change updates this file first. Own name, own icons, own art – never D&D Beyond logos, art or copied assets. The look is *in the spirit of* a dark, clean character-sheet app: charcoal UI, red accent, parchment panels.
 
 ## Principles
+- Page modules load on demand. During loading, retain the app navigation and use an accessible muted status; failed page loads offer a reload button rather than a blank screen.
 - The private DM inventory uses the standard coin-purse component, clearly labelled "nur DM"; private coin controls never appear in the player view.
 - Feedback screenshot tools wrap onto additional rows on small screens; never hide editing or undo controls in a horizontal scrolling toolbar.
 - **Mobile first.** Design at 390 px wide, then enhance at `min-width: 900px` (desktop). No horizontal scrolling at any width.

@@ -1,28 +1,47 @@
-import { useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { logout } from "./lib/firebase";
 import { useUser } from "./lib/useUser";
-import Characters from "./pages/Characters";
-import Builder from "./pages/Builder";
-import Sheet from "./pages/Sheet";
-import Dice from "./pages/Dice";
-import Initiative from "./pages/Initiative";
-import Campaigns from "./pages/Campaigns";
-import Join from "./pages/Join";
-import Maps from "./pages/Maps";
-import Rules from "./pages/Rules";
-import Content from "./pages/Content";
-import Login from "./pages/Login";
-import Profile from "./pages/Profile";
 import DiceFab from "./components/DiceFab";
 import Dice3DOverlay from "./components/Dice3DOverlay";
-import About from "./pages/About";
 import RollToasts from "./components/RollToasts";
 import { startRollLog } from "./lib/rollLog";
 import FeedbackHost, { openFeedback } from "./components/Feedback";
-import FeedbackPage from "./pages/FeedbackPage";
 import { installErrorBuffer } from "./lib/feedback";
 import "./App.css";
+
+const Characters = lazy(() => import("./pages/Characters"));
+const Builder = lazy(() => import("./pages/Builder"));
+const Sheet = lazy(() => import("./pages/Sheet"));
+const Dice = lazy(() => import("./pages/Dice"));
+const Initiative = lazy(() => import("./pages/Initiative"));
+const Campaigns = lazy(() => import("./pages/Campaigns"));
+const Join = lazy(() => import("./pages/Join"));
+const Maps = lazy(() => import("./pages/Maps"));
+const Rules = lazy(() => import("./pages/Rules"));
+const Content = lazy(() => import("./pages/Content"));
+const Login = lazy(() => import("./pages/Login"));
+const Profile = lazy(() => import("./pages/Profile"));
+const About = lazy(() => import("./pages/About"));
+const FeedbackPage = lazy(() => import("./pages/FeedbackPage"));
+
+/** A missing route chunk (offline or an older open tab) must not blank the whole app. */
+class RouteBoundary extends Component<{ children: ReactNode; route: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("Route failed", error, info.componentStack); }
+  componentDidUpdate(previous: Readonly<{ children: ReactNode; route: string }>) {
+    // Reset only a failed boundary. Healthy query/step changes must not remount a character wizard.
+    if (this.state.failed && previous.route !== this.props.route) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? <section role="alert" className="card">
+      <h2>Seite konnte nicht geladen werden</h2>
+      <p>Prüfe deine Verbindung und lade die Seite erneut. Deine gespeicherten Daten bleiben erhalten.</p>
+      <button className="primary" onClick={() => location.reload()}>Neu laden</button>
+    </section> : this.props.children;
+  }
+}
 
 // Bottom tab bar (phone). Desktop top nav shows these plus MORE.
 const NAV = [
@@ -122,6 +141,8 @@ function Shell() {
       )}
 
       <main className="content">
+        <RouteBoundary route={loc.pathname + loc.search}>
+        <Suspense fallback={<p className="muted" role="status">Seite wird geladen …</p>}>
         <Routes>
           <Route path="/" element={<Characters />} />
           <Route path="/characters" element={<Characters />} />
@@ -143,6 +164,8 @@ function Shell() {
           <Route path="/about" element={<About />} />
           <Route path="/feedback" element={<FeedbackPage />} />
         </Routes>
+        </Suspense>
+        </RouteBoundary>
         <footer className="legal">
           Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus den System Reference Documents 5.1 und 5.2 von Wizards of the Coast LLC,
           lizenziert unter <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>. Nicht mit Wizards of the Coast oder D&amp;D Beyond verbunden.
