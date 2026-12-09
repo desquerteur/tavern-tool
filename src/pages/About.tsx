@@ -40,8 +40,7 @@ export default function About() {
 
       <section className="card" style={{ margin: "16px 0" }}>
         <h2>Mit der Community, für die Community</h2>
-        <p>Spieler und DMs bringen Ideen ein, melden Bugs und können selbst mitwirken. Die Maintainer priorisieren und entwickeln mit der Community für eure Spielrunden. Nicht jede Anfrage kann umgesetzt werden.</p>
-        <p>Die Maintainer behalten das Urheberrecht an ihrer eigenen Arbeit und die Verantwortung für Projekt und Marke. Mitwirkende behalten die Rechte an ihren eigenen Beiträgen. Die bestehende MIT-Lizenz und ihre Nutzungsrechte bleiben unverändert; eine Rechteübertragung ist nicht erforderlich.</p>
+        <p>Spieler und DMs bringen Ideen ein, melden Bugs und können selbst mitwirken. Eure Rückmeldungen gestalten die Weiterentwicklung für eure Spielrunden. Nicht jede Anfrage kann umgesetzt werden.</p>
         <p>Ideen und Bugs meldest du am besten über Feedback. Deine Meldungen sind nur für dich und den Admin sichtbar.</p>
         <button className="primary" onClick={openFeedback}>Feedback öffnen</button>
         <p><a href="https://github.com/desquerteur/tavern-tool/blob/main/CONTRIBUTING.md">Mitmachen: Code, Dokumentation und Tests ↗</a></p>

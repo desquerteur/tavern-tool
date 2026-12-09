@@ -5,9 +5,9 @@ A free, open-source companion for 5th-edition tabletop roleplaying games: charac
 **Live:** https://dnd-tavern-tool.web.app
 
 ## Built with and for the community
-Tavern Tool is community-shaped and maintainer-led. Players and DMs bring ideas,
-report bugs and may contribute improvements; the maintainers prioritize and build
-with the community around real play needs. Requests inform the roadmap, but not
+Tavern Tool is built with and for its community. Players and DMs bring ideas,
+report bugs and may contribute improvements. Community feedback shapes development
+around real play needs. Requests inform the roadmap, but not
 every idea is guaranteed to be implemented.
 
 Use the app's **Feedback** button (beside the profile on desktop, inside the menu
@@ -15,10 +15,8 @@ on mobile) as the main way to request features or report bugs. Reports and optio
 redacted screenshots stay private to their author and the admin. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for code, documentation and testing contributions.
 
-Maintainers retain copyright in their own work and stewardship of the project and
-its branding. Contributors retain copyright in their contributions. The existing
-MIT license and the rights it grants remain unchanged; no copyright assignment is
-required. Third-party and SRD licenses and attribution continue to apply.
+The existing MIT license remains unchanged. Third-party and SRD licenses and
+attribution continue to apply.
 
 ## Stack
 Vite + React + TypeScript, Firebase (Google sign-in, Firestore, Hosting – Spark plan).

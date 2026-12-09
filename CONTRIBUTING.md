@@ -1,7 +1,6 @@
 # Contributing to Tavern Tool
 
-Tavern Tool is built with and for its community, with maintainers responsible for
-priorities, review and releases. Ideas from players and DMs shape development;
+Tavern Tool is built with and for its community. Ideas from players and DMs shape development;
 there is no promise that every request will be built or accepted.
 
 ## Ideas and bug reports
@@ -19,7 +18,7 @@ Review screenshots before sending; black out anything unrelated to the report.
 ## Code, documentation and tests
 
 - Start with a focused change. For large changes, discuss the idea through feedback
-  before investing substantial implementation time; maintainers decide the scope.
+  before investing substantial implementation time so the scope can be agreed.
 - Follow `style.md`. Keep code, comments, commits and documentation in English;
   user-facing interface text is German, with appropriate English rule terms.
 - Use openly licensed material only. Bundle only the permitted SRD 5.1 / SRD 5.2
@@ -32,12 +31,8 @@ Review screenshots before sending; black out anything unrelated to the report.
 - Keep secrets, credentials, feedback screenshots, backups and generated test data
   out of commits. Explain what changed and how it was verified in the pull request.
 
-## Ownership and licensing
+## Licensing
 
 Please submit code contributions under the repository's existing MIT license and
-retain applicable notices. Contributors retain copyright in their own work; no
-copyright assignment is required. Maintainers retain copyright in their own work
-and stewardship of the project and its branding. Community participation does not
-transfer ownership of contributors' work to maintainers or cancel rights already
-granted by the open-source license. SRD and third-party material keep their own
-licenses. This contribution guidance does not relicense existing work.
+keep applicable notices. SRD and third-party material keep their own licenses.
+This contribution guidance does not change existing licenses.
