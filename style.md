@@ -131,6 +131,12 @@ Reuse existing Builder chips (`.bld-chip` / `.on`), Level-up choice cards
 source/status hint uses the standard text and link colors and spacing. No new
 colors, fonts, imagery, or responsive breakpoints.
 
+### College of Lore spell choices
+
+Builder, guided advancement and the sheet reuse a native fieldset with the
+existing dark card, muted guidance and labeled full-width selects. The spell
+rows use the existing badge style with a Lore label and edition-specific tooltip.
+
 ### Circle of the Land choices
 
 The builder class step, guided advancement feature step, and character-sheet

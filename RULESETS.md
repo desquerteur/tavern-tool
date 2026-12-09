@@ -39,6 +39,16 @@ Implemented edition-specific data and calculations:
   adjudicate and track those manually (mark recovered slots on the sheet), or
   use an individual Short Rest on the Druid's sheet instead. Do not mix manual
   and automated recovery between the same two long rests.
+- College of Lore level 6: [SRD 5.1 p. 13](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=13)
+  grants two additional known Bard spells from any SRD class list.
+  [SRD 5.2.1 p. 35](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=35)
+  instead grants two always-prepared spells from Cleric, Druid or Wizard and allows
+  one of them to change at each subsequent Bard level. First choices are cantrips
+  or spell levels 1–3 even on higher-level builds and on older sheets being completed;
+  a revised replacement uses the new Bard level's slots. Both editions store
+  the two choices separately from ordinary spell picks and preserve them on copies.
+  Missing legacy choices can be filled from the sheet without changing the existing
+  spell list. No automatic migration guesses which existing picks came from Lore.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
@@ -53,9 +63,10 @@ implementation. Feature choices are records for adjudication, not executable
 effects. Feat and invocation effects, class-specific limited-use resources,
 weapon mastery choices, and every class/subclass choice are not automatically
 enforced. Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
-Elective additional spells
-(e.g. Lore and Evoker) and most class/species/feat spell grants and free uses are
-not derived by this workflow. Invocations are free-text
+Elective additional spells (e.g. Evoker), class-level Bard Magical Secrets and
+most class/species/feat spell grants and free uses are not derived by this
+workflow. The 2014 ordinary spell exchange does not currently exchange Lore
+bonus spells. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
 are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
@@ -107,12 +118,15 @@ these features.
 
 - `npx tsc -b` / `npm run build`
 - `node --import ./tests/ts-hooks.mjs --test tests/*.test.ts`
+- The SRD spell generators refresh Firestore's Lore catalog. Check it with
+  `node scripts/gen-lore-rules.mjs --check`.
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
   Start Vite on port 8080 with `VITE_USE_EMULATOR=1`, then run
-  `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`, and
-  `node scripts/druid-land-e2e.mjs <artifact-dir>`. Never point these scripts at production.
+  Run `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`,
+  `node scripts/druid-land-e2e.mjs <artifact-dir>`, and `node scripts/bard-lore-e2e.mjs <artifact-dir>`.
+  Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 
 Pages now load as separate route chunks. The 2014 catalog is a separate production

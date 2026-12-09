@@ -1,3 +1,6 @@
+import { LoreSpellChoice } from "../components/LoreSpellChoice";
+import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
+import { commitLoreSpells } from "../lib/lorePlay";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -120,6 +123,9 @@ export default function Sheet() {
   const [cantripPick, setCantripPick] = useState<LandCantrip>();
   const [landBusy, setLandBusy] = useState(false);
   const [landError, setLandError] = useState("");
+  const [loreDraft, setLoreDraft] = useState<string[]>();
+  const [loreBusy, setLoreBusy] = useState(false);
+  const [loreError, setLoreError] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [martialArts, setMartialArts] = useState(false);
   // ?tab=purse etc. opens a tab directly (deep links, screenshots).
@@ -250,6 +256,10 @@ export default function Sheet() {
   const spores = selectedSpores(imported, c.className, c.subclass, c.sporesPackId, mayUseImports);
   const gains = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
   const spells = (c.spells ?? []).filter((s) => !gains.fixed.has(s));
+  const hasLore = hasLoreSpells(c.className, c.level, c.subclass);
+  const loreSpells: readonly string[] = hasLore ? c.loreSpells ?? [] : [];
+  const needsLore = hasLore && !c.loreSpells;
+  const lorePool = needsLore && loreDraft ? loreSpellOptions(R, LORE_LEVEL, spells) : [];
   const features = c.features ?? [];
   const skillProfs = c.skillProficiencies ?? [];
   const saves = c.savingThrows ?? [];
@@ -419,9 +429,23 @@ export default function Sheet() {
   /** One write for the whole level-up (rules: level-up keys only with level + 1, or a first subclass). */
   const commitLevelUp = async (p: Partial<Character>, summary: string) => {
     if (isDemo || !ownerUid || !id) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
-    await patchCharacter(ownerUid, id, p);
+    if (p.loreSpells) await commitLoreSpells(ownerUid, id, c, p, R);
+    else await patchCharacter(ownerUid, id, p);
     if (user) logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
     if (c.campaignId && (p.level || p.subclass)) refreshOwnRef(c.campaignId, id, { level: p.level ?? c.level }).catch(() => {});
+  };
+  const fillLore = async () => {
+    if (!needsLore || !validLoreSpells(loreDraft, lorePool) || loreBusy) return;
+    setLoreBusy(true);
+    setLoreError("");
+    try {
+      await commitLevelUp({ loreSpells: loreDraft }, `${loreFeature(R)}: ${loreDraft.join(", ")}`);
+      setLoreDraft(undefined);
+    } catch (e) {
+      setLoreError((e as Error).message);
+    } finally {
+      setLoreBusy(false);
+    }
   };
   const finishLevelUp = () => {
     if (!lvlDraft) return;
@@ -673,7 +697,7 @@ export default function Sheet() {
   const maxSpellLevel = slots.reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = c.className === "Wizard";
   const prepared = c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0);
-  const castable = [...new Set([...spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared])];
+  const castable = [...new Set([...spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells])];
   const cantripMax = R.cantrips(c.className, c.level);
   const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, c.abilities);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
@@ -765,7 +789,7 @@ export default function Sheet() {
   // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
   const togglePick = (name: string, lvl: number) => {
     const has = pSpells.includes(name);
-    if (pGains.fixed.has(name) || (!has && pGains.prepared.has(name))) return;
+    if (pGains.fixed.has(name) || (!has && (pGains.prepared.has(name) || loreSpells.includes(name)))) return;
     if (!has && spellPickFull(lvl)) return;
     const next: Partial<Sheet> = has
       ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
@@ -1029,6 +1053,7 @@ export default function Sheet() {
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
             {gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
+            {loreSpells.includes(s) && <span className="sh-badge" title={`${loreFeature(R)} · ${R.id === "5e-2024" ? "Immer vorbereitet" : "Zusätzlich bekannt"} · zählt nicht zum Limit`}>Lore</span>}
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
@@ -1055,6 +1080,17 @@ export default function Sheet() {
           {revisedTerrain && c.level >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
         </p>
       )}
+      {loreSpells.length > 0 && <p className="sh-empty-line"><strong>{loreFeature(R)}:</strong> {loreSpells.join(", ")}</p>}
+      {canEdit && needsLore && (loreDraft
+        ? <div className="stack">
+          <LoreSpellChoice rules={R} options={lorePool} value={loreDraft} onChange={setLoreDraft} disabled={loreBusy} />
+          {loreError && <p className="sh-error" role="alert">{loreError}</p>}
+          <div className="sh-manage-row">
+            <button className="sh-mini" disabled={loreBusy} onClick={() => setLoreDraft(undefined)}>Abbrechen</button>
+            <button className="primary" disabled={loreBusy || !validLoreSpells(loreDraft, lorePool)} onClick={() => void fillLore()}>Auswahl speichern</button>
+          </div>
+        </div>
+        : <button className="sh-mini" onClick={() => { setLoreError(""); setLoreDraft([]); }}>{loreFeature(R)} wählen</button>)}
       {!cls?.caster && spells.length === 0 && <p className="muted">{c.className} wirkt keine Zauber.</p>}
       {conc && (
         <div className="sh-concbar">
@@ -1258,8 +1294,8 @@ export default function Sheet() {
   // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
   const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLowerCase();
-  const pickable = subclassSpellChoices(R, c.className, pGains, pSpells);
-  const hbSpells = homebrew.filter((e) => !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
+  const pickable = subclassSpellChoices(R, c.className, pGains, pSpells).filter(s => !loreSpells.includes(s.name));
+  const hbSpells = homebrew.filter((e) => !loreSpells.includes(e.name) && !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
 
   return (

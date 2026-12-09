@@ -2,6 +2,7 @@ import {
   addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
+import { loadRules } from "../rules";
 import { pendingEditFields, reviewedPendingEdit } from "./pendingEdits";
 import type { Character, HistoryEntry, PendingEdit } from "./types";
 
@@ -65,7 +66,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
   await runTransaction(db, async tx => {
     const current = (await tx.get(target)).data() as Character | undefined;
     if (!current) throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
-    const applied = pendingEditFields(current, pending, uid);
+    const applied = pendingEditFields(current, pending, uid, await loadRules(current.ruleset));
     tx.update(target, {
       ...Object.fromEntries(Object.entries(applied).map(([key, value]) => [key, value === undefined ? deleteField() : value])),
       pendingEdit: deleteField(), updatedAt: Date.now(),
@@ -74,7 +75,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
     if (changes.length) {
       tx.set(history, {
         by: dmUid, byName: dmName ?? "", changes, pending: false, at: serverTimestamp(),
-        summary: [`Freigegeben (Antrag von ${pending.byName || "Spieler"})`, applied.landTerrain, applied.landBonusCantrip]
+        summary: [`Freigegeben (Antrag von ${pending.byName || "Spieler"})`, applied.landTerrain, applied.landBonusCantrip, Array.isArray(applied.loreSpells) ? applied.loreSpells.join(", ") : undefined]
           .filter(Boolean).join(" · "),
       });
     }
@@ -94,6 +95,7 @@ export async function rejectPendingEdit(uid: string, id: string, pending: Pendin
 }
 
 export const FIELD_LABELS: Record<string, string> = {
+  loreSpells: "College of Lore · Zauber",
   name: "Name", className: "Klasse", subclass: "Subklasse", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",

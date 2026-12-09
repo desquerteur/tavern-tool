@@ -655,3 +655,74 @@ describe("private TCE Circle of Spores", () => {
     await assertFails(update("dm", path, { sporesPackId: wrong }));
   });
 });
+
+describe("College of Lore choice rules", () => {
+  const classic = { ruleset: "5e-2014", className: "Bard", subclass: "College of Lore", level: 6 };
+  const modern = { ruleset: "5e-2024", className: "Bard", subclass: "College of Lore", level: 6 };
+  const solo = "users/p1/characters/lore-solo";
+  const discoveries = ["Guidance", "Fireball"];
+  const secrets = ["Eldritch Blast", "Find Steed"];
+
+  ok("legacy Additional Magical Secrets from any class, including a cantrip", () =>
+    set("p1", solo, character("p1", { ...classic, loreSpells: secrets })));
+  no("2024 Magical Discoveries from Warlock or Paladin only", () =>
+    set("p1", solo, character("p1", { ...modern, loreSpells: secrets })));
+  no("Lore spells for other subclasses", () =>
+    set("p1", solo, character("p1", { ...modern, subclass: "College of Valor", loreSpells: discoveries })));
+  no("Lore spells before Bard 6", () =>
+    set("p1", solo, character("p1", { ...modern, level: 5, loreSpells: discoveries })));
+  no("duplicate Lore selections", () =>
+    set("p1", solo, character("p1", { ...modern, loreSpells: ["Fireball", "Fireball"] })));
+  no("a Lore spell double-counted as ordinary", () =>
+    set("p1", solo, character("p1", { ...modern, loreSpells: discoveries, spells: ["Guidance"] })));
+  no("an unlisted spell name passed off as Lore", () =>
+    set("p1", solo, character("p1", { ...modern, loreSpells: ["Homebrew", "Fireball"] })));
+  no("an initial high-level choice above the Bard 6 spell ceiling", async () => {
+    await assertSucceeds(set("p1", solo, character("p1", { ...modern, level: 10 })));
+    return update("p1", solo, { loreSpells: ["Polymorph", "Guidance"] });
+  });
+  no("fresh high-level build cannot claim a later revised replacement without a source", () =>
+    set("p1", solo, character("p1", { ...modern, level: 7, loreSpells: ["Polymorph", "Guidance"], copiedFrom: "missing" })));
+  ok("copied revised sheet retains a legal high-level discovery", async () => {
+    await assertSucceeds(set("p1", solo, character("p1", { ...modern, loreSpells: discoveries })));
+    await assertSucceeds(update("p1", solo, { level: 7, loreSpells: ["Polymorph", "Guidance"] }));
+    return set("p1", "users/p1/characters/copied", character("p1", {
+      ...modern, level: 7, loreSpells: ["Polymorph", "Guidance"], copiedFrom: "lore-solo",
+    }));
+  });
+  no("2014 replacing Additional Magical Secrets with different any-class spells", async () => {
+    await assertSucceeds(set("p1", solo, character("p1", { ...classic, loreSpells: secrets })));
+    return update("p1", solo, { level: 7, loreSpells: ["Guidance", "Find Steed"] });
+  });
+
+  async function locked(picks = discoveries) {
+    await assertSucceeds(update("dm", C, { level: 7 }));
+    await assertSucceeds(update("dm", CH1, { ...modern, ...(picks ? { loreSpells: picks } : {}) }));
+  }
+  ok("old sheet fills both discoveries in a locked campaign", async () => {
+    await locked(null);
+    return update("p1", CH1, { loreSpells: discoveries });
+  });
+  no("late first choices cannot bypass other locked edits", async () => {
+    await locked(null);
+    return update("p1", CH1, { loreSpells: discoveries, spells: ["Bane"] });
+  });
+  ok("Bard 7 replaces one discovery with a new level-4 option in a locked campaign", async () => {
+    await locked();
+    return update("p1", CH1, { level: 7, loreSpells: ["Polymorph", "Fireball"] });
+  });
+  no("Bard 7 replaces both discoveries", async () => {
+    await locked();
+    return update("p1", CH1, { level: 7, loreSpells: ["Polymorph", "Light"] });
+  });
+  no("same-level swap or removal of a stored pair", async () => {
+    await locked();
+    await assertFails(update("p1", CH1, { loreSpells: ["Light", "Fireball"] }));
+    return update("p1", CH1, { loreSpells: deleteField() });
+  });
+  ok("DM rebuild can remove a pair only when no longer eligible", async () => {
+    await locked();
+    await assertFails(update("dm", CH1, { loreSpells: deleteField() }));
+    return update("dm", CH1, { level: 5, loreSpells: deleteField() });
+  });
+});

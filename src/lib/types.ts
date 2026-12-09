@@ -24,6 +24,8 @@ export interface Character {
   landTerrain?: LandTerrain;
   /** SRD 5.1 level 2 selection; derived onto the sheet, not stored a second time in spells. */
   landBonusCantrip?: LandCantrip;
+  /** College of Lore level-6 choices, separate from ordinary known/prepared spells. */
+  loreSpells?: [string, string];
   /** Campaign ID authorizing one SRD 5.2 land choice after a DM-started long rest. */
   landRestCampaign?: string | null;
   /** Server commit time of the latest revised Land rest, including DM grant issuance. */
@@ -88,7 +90,7 @@ export interface HistoryEntry {
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "expertise", "features", "maxHp"] as const;
-export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip"];
+export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells"];
 
 export interface Campaign {
   id?: string;

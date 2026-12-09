@@ -37,3 +37,5 @@ const perLevel = {};
 for (const s of spells) perLevel[s.level] = (perLevel[s.level] ?? 0) + 1;
 console.log("spells:", spells.length, "per level:", perLevel);
 for (const c of CLASSES) console.log(c, spells.filter(s => s.classes.includes(c)).length);
+
+await import("./gen-lore-rules.mjs");

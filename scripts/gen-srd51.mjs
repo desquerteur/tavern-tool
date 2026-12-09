@@ -83,3 +83,5 @@ writeFileSync(`${OUT}/feats.json`, JSON.stringify(feats));
 console.log("spells:", spells.length, "classes:", Object.keys(features).length,
   "subclasses:", Object.values(features).filter((f) => f.subclass).length, "feats:", feats.length);
 for (const c of CLASSES) console.log(c, spells.filter((s) => s.classes.includes(c)).length);
+
+await import("./gen-lore-rules.mjs");

@@ -1,5 +1,7 @@
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { LoreSpellChoice } from "../components/LoreSpellChoice";
+import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { selectedSpores, sporesImports, SPORES_BOOK, SPORES_BOOK_URL, SPORES_CIRCLE, SPORES_LABEL } from "../rules/druidSpores";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -148,6 +150,7 @@ export default function Builder() {
   const [sporesPackId, setSporesPackId] = useState<string>();
   const [landTerrain, setLandTerrain] = useState<LandTerrain>();
   const [landCantrip, setLandCantrip] = useState<LandCantrip>();
+  const [loreDraft, setLoreDraft] = useState<string[]>();
   const [expertise, setExpertise] = useState<string[]>([]);
   const [pack, setPack] = useState<"keep" | "class" | "gold">("class");
 
@@ -471,6 +474,11 @@ export default function Builder() {
   const bonus = beforeGains.bonusCantrips ? (landCantrip ?? existing?.landBonusCantrip) : undefined;
   const gains = subclassSpellBenefits(R, className, level, chosenSubclass, terrain, bonus, spores?.spores);
   const chosenSpells = spells.filter((n) => !gains.fixed.has(n));
+  const hasLore = hasLoreSpells(className, level, chosenSubclass);
+  const oldLore = existing?.loreSpells;
+  const lorePicks = hasLore ? oldLore ?? loreDraft ?? [] : [];
+  const lorePool = hasLore ? loreSpellOptions(R, oldLore ? level : LORE_LEVEL, chosenSpells) : [];
+  const loreDone = !hasLore || validLoreSpells(lorePicks, lorePool);
   const maxCantrips = R.cantrips(className, level);
   const landDone = (!terrains.length || !!terrain) && (!gains.bonusCantrips || !!bonus);
   const dmReview = !!existing?.campaignId && !!user && campaignOwner !== user.uid
@@ -478,7 +486,7 @@ export default function Builder() {
   const terrainEditLocked = !!existing?.landTerrain && (R.id !== "5e-2014" || !dmReview);
   const { count: maxPrepared, kind: spellCountKind } = R.spellCount(className, level, abilities);
   const spellPool: SpellCard[] = !isCaster ? [] : [
-    ...subclassSpellChoices(R, className, gains, chosenSpells).filter((s) => s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...subclassSpellChoices(R, className, gains, chosenSpells).filter((s) => !lorePicks.includes(s.name) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
     ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
@@ -488,7 +496,7 @@ export default function Builder() {
   const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? R.spells.find((s) => s.name === n)?.level ?? 1;
   const chosenCantrips = chosenSpells.filter((n) => levelOf(n) === 0).length;
   const chosenLeveled = chosenSpells.length - chosenCantrips;
-  const spellsDone = !isCaster || (chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const spellsDone = !isCaster || (loreDone && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
@@ -500,7 +508,7 @@ export default function Builder() {
   function toggleSpell(s: SpellCard) {
     setSpells((list) => {
       if (list.includes(s.name)) return list.filter((n) => n !== s.name);
-      if (gains.prepared.has(s.name)) return list;
+      if (gains.prepared.has(s.name) || lorePicks.includes(s.name)) return list;
       const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
       return full ? list : [...list, s.name];
     });
@@ -590,6 +598,7 @@ export default function Builder() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
+    if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
     if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
     setSaving(true);
@@ -608,6 +617,7 @@ export default function Builder() {
       sporesPackId: spores?.packId ?? (retainSpores ? sporesPackId : undefined),
       landTerrain: terrain,
       landBonusCantrip: bonus,
+      loreSpells: hasLore && validLoreSpells(lorePicks, lorePool) ? lorePicks : undefined,
       ...(existing?.landRestCampaign && !revisedLand({ ruleset: R.id, className, subclass: chosenSubclass, level }) ? { landRestCampaign: null } : {}),
       species: species.name,
       background: background.name, ruleset,
@@ -645,8 +655,8 @@ export default function Builder() {
     try {
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
-        await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : [])],
-          { summary: ["Charakter erstellt", terrain, bonus].filter(Boolean).join(" · ") });
+        await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : []), ...(character.loreSpells ? ["loreSpells"] : [])],
+          { summary: ["Charakter erstellt", terrain, bonus, character.loreSpells?.join(", ")].filter(Boolean).join(" · ") });
         if (campaignParam) {
           // Show the new character in the campaign's party (needs membership; ignore if refused).
           await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
@@ -732,6 +742,7 @@ export default function Builder() {
     hpRollsMissing && "Hit Points würfeln", pack === "gold" && goldMode === "roll" && !goldRoll && "Startgold würfeln",
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
+    !loreDone && loreFeature(R),
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
@@ -1139,6 +1150,9 @@ export default function Builder() {
           {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
 
         </div>
+        {hasLore && <LoreSpellChoice rules={R} options={lorePool} value={lorePicks}
+          onChange={setLoreDraft} disabled={!!oldLore} />}
+        {oldLore && !loreDone && <p role="alert">Diese Stufe erlaubt nicht alle gespeicherten Lore-Zauber.</p>}
         <div className="bld-spell-tabs">
           {maxCantrips > 0 && (
             <button className={`bld-spell-tab ${spellTab === "cantrip" ? "active" : ""} ${chosenCantrips >= maxCantrips ? "full" : ""}`}
@@ -1247,6 +1261,7 @@ export default function Builder() {
                 <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
+            {hasLore && <p className="muted">{loreFeature(R)}: {lorePicks.filter(Boolean).join(", ") || "noch keine gewählt"}</p>}
             {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · {spores ? "Sporen-Zauber" : "Immer vorbereitet"}: {[...gains.prepared].join(", ")}</>}</p>}
             {missing.length > 0
               ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
@@ -1273,7 +1288,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={step === "class" && !landDone} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "class" && !landDone) || (step === "spells" && !loreDone)} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

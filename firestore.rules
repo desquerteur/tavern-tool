@@ -168,7 +168,66 @@ service cloud.firestore {
     }
 
     match /users/{uid}/characters/{charId} {
-      allow create: if isOwner(uid) && validLandState(request.resource.data)
+      // BEGIN GENERATED LORE CATALOG
+      // Regenerate with node scripts/gen-lore-rules.mjs when the SRD data changes.
+      function loreSpellFits(ruleset, spell, bardLevel) {
+        return ruleset == '5e-2014'
+          ? spell.matches("^(Acid Splash|Chill Touch|Dancing Lights|Druidcraft|Eldritch Blast|Fire Bolt|Guidance|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Produce Flame|Ray of Frost|Resistance|Sacred Flame|Shillelagh|Shocking Grasp|Spare the Dying|Thaumaturgy|True Strike|Vicious Mockery|Alarm|Animal Friendship|Bane|Bless|Burning Hands|Charm Person|Color Spray|Command|Comprehend Languages|Create or Destroy Water|Cure Wounds|Detect Evil and Good|Detect Magic|Detect Poison and Disease|Disguise Self|Divine Favor|Entangle|Expeditious Retreat|Faerie Fire|False Life|Feather Fall|Find Familiar|Floating Disk|Fog Cloud|Goodberry|Grease|Guiding Bolt|Healing Word|Hellish Rebuke|Heroism|Hideous Laughter|Hunter's Mark|Identify|Illusory Script|Inflict Wounds|Jump|Longstrider|Mage Armor|Magic Missile|Protection from Evil and Good|Purify Food and Drink|Sanctuary|Shield|Shield of Faith|Silent Image|Sleep|Speak with Animals|Thunderwave|Unseen Servant|Acid Arrow|Aid|Alter Self|Animal Messenger|Arcane Lock|Arcanist's Magic Aura|Augury|Barkskin|Blindness/Deafness|Blur|Branding Smite|Calm Emotions|Continual Flame|Darkness|Darkvision|Detect Thoughts|Enhance Ability|Enlarge/Reduce|Enthrall|Find Steed|Find Traps|Flame Blade|Flaming Sphere|Gentle Repose|Gust of Wind|Heat Metal|Hold Person|Invisibility|Knock|Lesser Restoration|Levitate|Locate Animals or Plants|Locate Object|Magic Mouth|Magic Weapon|Mirror Image|Misty Step|Moonbeam|Pass without Trace|Prayer of Healing|Protection from Poison|Ray of Enfeeblement|Rope Trick|Scorching Ray|See Invisibility|Shatter|Silence|Spider Climb|Spike Growth|Spiritual Weapon|Suggestion|Warding Bond|Web|Zone of Truth|Animate Dead|Beacon of Hope|Bestow Curse|Blink|Call Lightning|Clairvoyance|Conjure Animals|Counterspell|Create Food and Water|Daylight|Dispel Magic|Fear|Fireball|Fly|Gaseous Form|Glyph of Warding|Haste|Hypnotic Pattern|Lightning Bolt|Magic Circle|Major Image|Mass Healing Word|Meld into Stone|Nondetection|Phantom Steed|Plant Growth|Protection from Energy|Remove Curse|Revivify|Sending|Sleet Storm|Slow|Speak with Dead|Speak with Plants|Spirit Guardians|Stinking Cloud|Tiny Hut|Tongues|Vampiric Touch|Water Breathing|Water Walk|Wind Wall)$")
+          : (spell.matches("^(Acid Splash|Chill Touch|Dancing Lights|Druidcraft|Elementalism|Fire Bolt|Guidance|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Produce Flame|Ray of Frost|Resistance|Sacred Flame|Shillelagh|Shocking Grasp|Spare the Dying|Starry Wisp|Thaumaturgy|True Strike|Alarm|Animal Friendship|Bane|Bless|Burning Hands|Charm Person|Chromatic Orb|Color Spray|Command|Comprehend Languages|Create or Destroy Water|Cure Wounds|Detect Evil and Good|Detect Magic|Detect Poison and Disease|Disguise Self|Entangle|Expeditious Retreat|Faerie Fire|False Life|Feather Fall|Find Familiar|Floating Disk|Fog Cloud|Goodberry|Grease|Guiding Bolt|Healing Word|Hideous Laughter|Ice Knife|Identify|Illusory Script|Inflict Wounds|Jump|Longstrider|Mage Armor|Magic Missile|Protection from Evil and Good|Purify Food and Drink|Ray of Sickness|Sanctuary|Shield|Shield of Faith|Silent Image|Sleep|Speak with Animals|Thunderwave|Unseen Servant|Acid Arrow|Aid|Alter Self|Animal Messenger|Arcane Lock|Arcanist's Magic Aura|Augury|Barkskin|Blindness/Deafness|Blur|Calm Emotions|Continual Flame|Darkness|Darkvision|Detect Thoughts|Dragon's Breath|Enhance Ability|Enlarge/Reduce|Find Traps|Flame Blade|Flaming Sphere|Gentle Repose|Gust of Wind|Heat Metal|Hold Person|Invisibility|Knock|Lesser Restoration|Levitate|Locate Animals or Plants|Locate Object|Magic Mouth|Magic Weapon|Mind Spike|Mirror Image|Misty Step|Moonbeam|Pass without Trace|Phantasmal Force|Prayer of Healing|Protection from Poison|Ray of Enfeeblement|Rope Trick|Scorching Ray|See Invisibility|Shatter|Silence|Spider Climb|Spike Growth|Spiritual Weapon|Suggestion|Warding Bond|Web|Zone of Truth|Animate Dead|Beacon of Hope|Bestow Curse|Blink|Call Lightning|Clairvoyance|Conjure Animals|Counterspell|Create Food and Water|Daylight|Dispel Magic|Fear|Fireball|Fly|Gaseous Form|Glyph of Warding|Haste|Hypnotic Pattern|Lightning Bolt|Magic Circle|Major Image|Mass Healing Word|Meld into Stone|Nondetection|Phantom Steed|Plant Growth|Protection from Energy|Remove Curse|Revivify|Sending|Sleet Storm|Slow|Speak with Dead|Speak with Plants|Spirit Guardians|Stinking Cloud|Tiny Hut|Tongues|Vampiric Touch|Water Breathing|Water Walk|Wind Wall)$")
+            || (bardLevel >= 7 && spell.matches("^(Arcane Eye|Aura of Life|Banishment|Black Tentacles|Blight|Charm Monster|Confusion|Conjure Minor Elementals|Conjure Woodland Beings|Control Water|Death Ward|Dimension Door|Divination|Dominate Beast|Fabricate|Faithful Hound|Fire Shield|Freedom of Movement|Giant Insect|Greater Invisibility|Guardian of Faith|Hallucinatory Terrain|Ice Storm|Locate Creature|Phantasmal Killer|Polymorph|Private Sanctum|Resilient Sphere|Secret Chest|Stone Shape|Stoneskin|Vitriolic Sphere|Wall of Fire)$"))
+            || (bardLevel >= 9 && spell.matches("^(Animate Objects|Antilife Shell|Arcane Hand|Awaken|Cloudkill|Commune|Commune with Nature|Cone of Cold|Conjure Elemental|Contact Other Plane|Contagion|Creation|Dispel Evil and Good|Dominate Person|Dream|Flame Strike|Geas|Greater Restoration|Hallow|Hold Monster|Insect Plague|Legend Lore|Mass Cure Wounds|Mislead|Modify Memory|Passwall|Planar Binding|Raise Dead|Reincarnate|Scrying|Seeming|Summon Dragon|Telekinesis|Telepathic Bond|Teleportation Circle|Tree Stride|Wall of Force|Wall of Stone)$"))
+            || (bardLevel >= 11 && spell.matches("^(Blade Barrier|Chain Lightning|Circle of Death|Conjure Fey|Contingency|Create Undead|Disintegrate|Eyebite|Find the Path|Flesh to Stone|Forbiddance|Freezing Sphere|Globe of Invulnerability|Guards and Wards|Harm|Heal|Heroes' Feast|Instant Summons|Irresistible Dance|Magic Jar|Mass Suggestion|Move Earth|Planar Ally|Programmed Illusion|Sunbeam|Transport via Plants|True Seeing|Wall of Ice|Wall of Thorns|Wind Walk|Word of Recall)$"))
+            || (bardLevel >= 13 && spell.matches("^(Arcane Sword|Conjure Celestial|Delayed Blast Fireball|Divine Word|Etherealness|Finger of Death|Fire Storm|Forcecage|Magnificent Mansion|Mirage Arcane|Plane Shift|Prismatic Spray|Project Image|Regenerate|Resurrection|Reverse Gravity|Sequester|Simulacrum|Symbol|Teleport)$"))
+            || (bardLevel >= 15 && spell.matches("^(Animal Shapes|Antimagic Field|Antipathy/Sympathy|Befuddlement|Clone|Control Weather|Demiplane|Dominate Monster|Earthquake|Holy Aura|Incendiary Cloud|Maze|Mind Blank|Power Word Stun|Sunburst|Tsunami)$"))
+            || (bardLevel >= 17 && spell.matches("^(Astral Projection|Foresight|Gate|Imprisonment|Mass Heal|Meteor Swarm|Power Word Heal|Power Word Kill|Prismatic Wall|Shapechange|Storm of Vengeance|Time Stop|True Polymorph|True Resurrection|Weird|Wish)$")));
+      }
+      // END GENERATED LORE CATALOG
+      function loreBard(d) {
+        return d.get('className', '') == 'Bard' && d.get('subclass', '') == 'College of Lore'
+          && d.get('level', 0) is int && d.level >= 6 && d.level <= 20;
+      }
+      function validLoreState(d, initial) {
+        return !('loreSpells' in d) || (loreBard(d) && validLorePair(d, initial ? 6 : d.level));
+      }
+      function inheritedLorePair(d, uid) {
+        let source = d.get('copiedFrom', null);
+        return source is string && source.matches('[^/]{1,128}')
+          && exists(/databases/$(database)/documents/users/$(uid)/characters/$(source))
+          && matchingLoreSource(d, get(/databases/$(database)/documents/users/$(uid)/characters/$(source)).data);
+      }
+      function matchingLoreSource(d, source) {
+        return source.get('loreSpells', []) == d.loreSpells && source.level == d.level
+          && loreBard(source) && edition(source) == edition(d);
+      }
+      function validLoreCreate(d, uid) {
+        return !('loreSpells' in d) || (loreBard(d) && validLorePair(d, inheritedLorePair(d, uid) ? d.level : 6));
+      }
+      function validLorePair(d, bardLevel) {
+        let pair = d.loreSpells;
+        return pair is list && pair.size() == 2 && pair[0] is string && pair[1] is string && pair[0] != pair[1]
+          && !(pair[0] in d.get('spells', [])) && !(pair[1] in d.get('spells', []))
+          && loreSpellFits(edition(d), pair[0], bardLevel) && loreSpellFits(edition(d), pair[1], bardLevel);
+      }
+      function loreStateUpdateOk() {
+        return !changed().hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
+          || validLoreState(request.resource.data, !('loreSpells' in resource.data));
+      }
+      // A missing feature can be completed once, even in a locked campaign. A stored 2024
+      // pair can change by one spell only on a level-up; 2014 choices cannot be rebuilt in place.
+      function loreTransitionOk() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let old = before.get('loreSpells', []);
+        let next = after.get('loreSpells', []);
+        return !changed().hasAny(['loreSpells']) || (!loreBard(after) && !('loreSpells' in after))
+          || (loreBard(after) && (
+            !('loreSpells' in before)
+            || (edition(after) == '5e-2024' && loreBard(before) && after.level == before.level + 1
+                && next.hasAny(old))
+          ));
+      }
+
+      allow create: if isOwner(uid) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
         && (request.resource.data.get('campaignId', null) == null
@@ -187,19 +246,19 @@ service cloud.firestore {
         && landLongRest(uid, resource.data, request.resource.data);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid) && (
-        !editLocked(uid)
-        || (!changed().hasAny(lockedKeys())
-            && (!changed().hasAny(levelUpKeys())
-                || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
-                || firstSubclassOnly()))
-      );
+      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
+        && (!editLocked(uid)
+          || (!changed().hasAny(lockedKeys())
+              && (!changed().hasAny(levelUpKeys())
+                  || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
+                  || firstSubclassOnly())))
+        && loreTransitionOk() && loreStateUpdateOk();
       // The campaign DM may edit anything except owner and campaign link.
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && landStateUpdateOk() && sporesUpdateOk(uid) && (!changed().hasAny(['landRestAt'])
+        && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.

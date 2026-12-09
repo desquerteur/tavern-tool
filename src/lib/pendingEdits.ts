@@ -1,3 +1,5 @@
+import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
+import type { RulesEngine } from "../rules/types";
 import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
 import { isSporesPackId, SPORES_CIRCLE } from "../rules/druidSpores";
 import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
@@ -21,7 +23,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign"];
+const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -33,7 +35,7 @@ export function reviewedPendingEdit(current: Character | undefined, reviewed: Pe
 }
 
 /** Plan an approval against the transaction's current sheet, not against stale sheet state. */
-export function pendingEditFields(current: Character, reviewed: PendingEdit, ownerUid: string): Record<string, unknown> {
+export function pendingEditFields(current: Character, reviewed: PendingEdit, ownerUid: string, rules?: RulesEngine): Record<string, unknown> {
   const request = reviewedPendingEdit(current, reviewed);
   if (request.by !== ownerUid || !Number.isFinite(request.at) || !isMap(request.changes)) throw invalidEdit();
   const entries = Object.entries(request.changes);
@@ -62,6 +64,17 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     || after.level < (after.ruleset === "5e-2014" ? 2 : 3) || after.level > 20)) {
     if (Object.hasOwn(request.changes, "sporesPackId")) throw invalidEdit();
     fields.sporesPackId = undefined;
+  }
+  // A queued rebuild must not overwrite a Lore pair since selected on the sheet.
+  if (!hasLoreSpells(after.className, after.level, after.subclass)) {
+    if (after.loreSpells && Object.hasOwn(fields, "loreSpells")) throw invalidEdit();
+    if (current.loreSpells) fields.loreSpells = undefined;
+  } else if (Object.hasOwn(fields, "loreSpells")) {
+    if (!rules || !validLoreSpells(after.loreSpells, loreSpellOptions(rules, current.loreSpells ? after.level : LORE_LEVEL, after.spells))
+      || (current.loreSpells && !sameLoreSpells(current.loreSpells, after.loreSpells))) throw invalidEdit();
+  } else if (current.loreSpells && rules
+    && !validLoreSpells(current.loreSpells, loreSpellOptions(rules, after.level, after.spells))) {
+    throw invalidEdit();
   }
   // The pending request can never issue or consume a still-valid DM rest release.
   const remainsRevisedLand = revisedLand(after);

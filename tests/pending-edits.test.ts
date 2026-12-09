@@ -72,3 +72,20 @@ test("approval validates request ownership and restricts writes to rebuild mecha
     assert.throws(() => pendingEditFields(makeSheet(request), request, "player"), /ungültige Felder/);
   }
 });
+
+test("Lore selections on a queued rebuild cannot overwrite a concurrently chosen pair", async () => {
+  const { rules2024 } = await import("../src/rules/2024");
+  const request = makeRequest({ loreSpells: ["Guidance", "Fireball"] });
+  const extras = { className: "Bard", subclass: "College of Lore", level: 6 };
+  const sheet = makeSheet(request, { ...extras, landTerrain: undefined, landRestCampaign: undefined });
+  assert.deepEqual(pendingEditFields(sheet, request, "player", rules2024), { loreSpells: ["Guidance", "Fireball"] });
+  assert.throws(() => pendingEditFields({ ...sheet, loreSpells: ["Bless", "Light"] }, request, "player", rules2024), /ungültige Felder/);
+  const invalid = makeRequest({ loreSpells: ["Eldritch Blast", "Fireball"] });
+  assert.throws(() => pendingEditFields({ ...sheet, pendingEdit: invalid }, invalid, "player", rules2024), /ungültige Felder/);
+  const remove = makeRequest({ loreSpells: null });
+  assert.throws(() => pendingEditFields({ ...sheet, pendingEdit: remove, loreSpells: ["Guidance", "Fireball"] },
+    remove, "player", rules2024), /ungültige Felder/);
+  const rebuild = makeRequest({ level: 5 });
+  assert.deepEqual(pendingEditFields({ ...sheet, pendingEdit: rebuild, loreSpells: ["Guidance", "Fireball"] },
+    rebuild, "player", rules2024), { level: 5, loreSpells: undefined });
+});
