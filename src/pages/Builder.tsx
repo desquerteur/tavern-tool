@@ -1,3 +1,5 @@
+import { HunterChoice } from "../components/HunterChoice";
+import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
@@ -150,6 +152,7 @@ export default function Builder() {
   const [spells, setSpells] = useState<string[]>([]);
   const [subclass, setSubclass] = useState("");
   const [sporesPackId, setSporesPackId] = useState<string>();
+  const [hunterDraft, setHunterDraft] = useState<HunterChoices>();
   const [landTerrain, setLandTerrain] = useState<LandTerrain>();
   const [landCantrip, setLandCantrip] = useState<LandCantrip>();
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
@@ -493,6 +496,10 @@ export default function Builder() {
   const lorePool = hasLore ? loreSpellOptions(R, oldLore ? level : LORE_LEVEL, chosenSpells) : [];
   const loreDone = !hasLore || validLoreSpells(lorePicks, lorePool);
   const maxCantrips = R.cantrips(className, level);
+  const hunterWho = { ruleset: R.id, className, level, subclass: chosenSubclass };
+  const hunterOptions = hunterGroups(hunterWho);
+  const hunterChoices = addHunterChoices(hunterWho, existing?.hunterChoices, hunterDraft);
+  const hunterComplete = hunterOptions.every(group => hunterPick(group, hunterChoices));
   const landDone = (!terrains.length || !!terrain) && (!gains.bonusCantrips || !!bonus);
   const dmReview = !!existing?.campaignId && !!user && campaignOwner !== user.uid
     && campaignMembers.includes(user.uid) && settings.freeEdit !== true;
@@ -537,6 +544,7 @@ export default function Builder() {
     setSavantDraft({});
     setSubclass("");
     setSporesPackId(undefined);
+    setHunterDraft(undefined);
     setLandTerrain(undefined);
     setLandCantrip(undefined);
     setExpertise([]);
@@ -611,6 +619,7 @@ export default function Builder() {
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
+    if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
     if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
@@ -630,6 +639,7 @@ export default function Builder() {
       className: cls.name,
       subclass: chosenSubclass,
       sporesPackId: spores?.packId ?? (retainSpores ? sporesPackId : undefined),
+      hunterChoices,
       landTerrain: terrain,
       landBonusCantrip: bonus,
       savantSpells: savant,
@@ -698,6 +708,7 @@ export default function Builder() {
         const old = (existing as unknown as Record<string, unknown>)[k];
         // Legacy characters: don't add ability metadata unless the scores themselves change.
         if (meta.has(k) && old === undefined && !abilitiesChanged) continue;
+        if (k === "hunterChoices" && sameHunterChoices(hunterChoices, existing.hunterChoices)) continue;
         if (!same(v, old)) changes[k] = v;
       }
       if ("maxHp" in changes) changes.currentHp = character.currentHp;
@@ -763,7 +774,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && landDone, species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
+    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
     equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -801,6 +812,8 @@ export default function Builder() {
         </p>}
         {retainSpores && !spores && <p className="muted">{SPORES_CIRCLE}: Der gespeicherte TCE-Import ist nicht verfügbar. Automatische Vorteile sind deaktiviert.</p>}
       </>) : <p className="muted">Subclass ab Level {R.subclassLevel(className)}: {R.subclassOf(cls.name)}</p>}
+      {hunterOptions.map(group => <HunterChoice key={group.key} groups={[group]} value={hunterChoices}
+        edition={R.id} onChange={setHunterDraft} disabled={!!hunterPick(group, existing?.hunterChoices)} />)}
       {terrains.length > 0 && <TerrainChoice options={terrains} value={terrain} onChange={setLandTerrain} edition={R.id}
         level={level} disabled={terrainEditLocked} />}
       {gains.bonusCantrips > 0 && <LandCantripChoice options={bonusChoices} value={bonus} onChange={setLandCantrip}
@@ -857,7 +870,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1309,7 +1322,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "class" && !landDone) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

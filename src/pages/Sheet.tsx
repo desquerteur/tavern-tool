@@ -2,6 +2,9 @@ import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasEvocationSavant } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
 import { commitLoreSpells } from "../lib/lorePlay";
+import { HunterChoice } from "../components/HunterChoice";
+import { commitHunterChoice, hunterChoiceResult, hunterSnapshot } from "../lib/hunterPlay";
+import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -123,6 +126,11 @@ export default function Sheet() {
   const [shortRestError, setShortRestError] = useState("");
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
+  const hunterExpected = useRef<ReturnType<typeof hunterSnapshot>>(undefined);
+  const [hunterDraft, setHunterDraft] = useState<HunterChoices>({});
+  const [hunterBusy, setHunterBusy] = useState(false);
+  const [hunterError, setHunterError] = useState("");
   const [landDialog, setLandDialog] = useState<"rest" | "choice" | "cantrip">();
   const landSnapshot = useRef<ReturnType<typeof landChoiceSnapshot>>(undefined);
   const [terrainPick, setTerrainPick] = useState<LandTerrain>();
@@ -256,6 +264,9 @@ export default function Sheet() {
   const { coins: equipCoins, items: equipmentItems } = splitEquipment(equipment);
   const legacyCoins = equipmentItems.length !== equipment.length;
   const purse = addCoins(normalizeCoins(c.coins), equipCoins);
+  const hunterOptions = hunterGroups(c);
+  const hunterMissing = hunterOptions.filter(group => !hunterPick(group, c.hunterChoices));
+  const hunterCanSwap = revisedHunter(c);
   const terrains = landTerrains(R.id, c.className, c.level, c.subclass);
   const revisedTerrain = revisedLand(c);
   const hasRestChoice = revisedTerrain && !!c.campaignId && c.landRestCampaign === c.campaignId;
@@ -312,7 +323,9 @@ export default function Sheet() {
   const rest = (settings?.rest ?? {}) as Partial<CampaignSettings["rest"]> & { variant?: string; playersMayRest?: boolean };
   const [shortLabel, longLabel] = rest.variant && VARIANTS[rest.variant] ? VARIANTS[rest.variant]
     : [fmtHours(rest.shortHours ?? 1), fmtHours(rest.longHours ?? 8)];
-  const mayRest = canEdit && (!c.campaignId || isDm || (!!settings && (campOwner === user?.uid || (rest.playersMayRest ?? true))));
+  const canEditHunter = canEdit && (!isDm || (settingsCampaign === c.campaignId && campOwner === user?.uid));
+  const mayRest = canEdit && (!c.campaignId || isDm || (!!settings && (campOwner === user?.uid || (rest.playersMayRest ?? true))))
+    && (!hunterCanSwap || (canEditHunter && (!c.campaignId || settingsCampaign === c.campaignId)));
   const longRestHp = rest.longRestHp ?? "all";
   const longRestHitDice = settings ? rest.longRestHitDice ?? (R.id === "5e-2014" ? "half" : "all") : R.id === "5e-2014" ? "half" : "all";
   const showXp = settings?.progression === "xp";
@@ -503,7 +516,13 @@ export default function Sheet() {
   const shortRestBudget = landRecoveryBudget(c);
   const shortRestOptions = landRecoveryOptions(c);
   const shortRestCost = Object.entries(restSlots).reduce((sum, [key, count]) => sum + Number(key) * count, 0);
+  const prepareHunterChoice = () => {
+    hunterExpected.current = hunterSnapshot(c, id);
+    setHunterDraft(c.hunterChoices ?? {});
+    setHunterError("");
+  };
   const openShortRest = () => {
+    if (hunterCanSwap) prepareHunterChoice();
     setRestSlots({});
     setShortRestError("");
     setSheet("short");
@@ -527,7 +546,8 @@ export default function Sheet() {
     patch({ ...extra, ...Object.fromEntries(Object.entries(next).map(([key, value]) => [`usesUsed.${key}`, value])) });
   };
   const finishShortRest = async () => {
-    if (!mayRest || shortRestBusy) return;
+    if (!mayRest || shortRestBusy || hunterBusy) return;
+    if (hunterCanSwap) { await finishHunterChoice("short"); return; }
     if (shortRestCost) {
       setShortRestBusy(true);
       setShortRestError("");
@@ -591,6 +611,7 @@ export default function Sheet() {
   const longRest = () => {
     if (!mayRest) return;
     setMenuOpen(false);
+    if (hunterCanSwap) { prepareHunterChoice(); setHunterDialog("long"); return; }
     if (revisedTerrain) { openLand("rest"); return; }
     if (!window.confirm(restText)) return;
     if (legacyRules && (shortRestBudget || Object.hasOwn(usesUsed, LAND_SLOT_RECOVERY))) {
@@ -599,6 +620,37 @@ export default function Sheet() {
       patch(longRestPatch());
     }
     restToast();
+  };
+  const finishHunterChoice = async (mode: "short" | "long" | "repair") => {
+    const expected = hunterExpected.current;
+    if (!canEditHunter || hunterBusy || !expected || (mode !== "repair" && !mayRest)) return;
+    setHunterBusy(true);
+    setHunterError("");
+    const restPatch = (current: Sheet): Partial<Sheet> => {
+      if (mode === "long") return longRestPatch(current);
+      if (mode !== "short") return {};
+      const next = restUses(current);
+      return Object.keys(next).length ? { usesUsed: { ...current.usesUsed, ...next } } : {};
+    };
+    try {
+      if (isDemo || !ownerUid) {
+        const choices = hunterChoiceResult(c, hunterDraft, mode);
+        patch({ ...restPatch(c), ...(Object.keys(choices).length && { hunterChoices: choices }) });
+      } else {
+        await commitHunterChoice(characterRef(ownerUid, id), expected, hunterDraft, mode, restPatch);
+        if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["hunterChoices"], {
+          summary: mode === "repair" ? "Hunter-Auswahl ergänzt" : mode === "long" ? "Hunter: Lange Rast" : "Hunter: Kurze Rast",
+        }).catch(() => {});
+      }
+      setHunterDialog(undefined);
+      if (mode === "short") {
+        setSheet("");
+        showToast({ label: "Kurze Rast beendet", detail: shortLabel });
+      }
+      if (mode === "long") restToast();
+    } catch (e) {
+      setHunterError((e as Error).message || "Speichern fehlgeschlagen.");
+    } finally { setHunterBusy(false); }
   };
   const commitLand = async () => {
     if (!canEdit || !landDialog || landBusy) return;
@@ -1204,15 +1256,25 @@ export default function Sheet() {
       {spores ? <p className="muted">Privater Import aus <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast). Effekte der Sporenmerkmale werden am Tisch verwaltet.</p>
         : c.sporesPackId && <p className="muted">TCE-Import in diesem Bogen nicht verfügbar. Automatische Sporen-Vorteile sind deaktiviert.</p>}
       {classFeatures.length === 0 && <p className="muted">Keine Klassenmerkmale bekannt.</p>}
-      {classFeatures.map((f) => (
-        <details key={`${f.level}-${f.name}`} className="sh-feature">
-          <summary>
-            <span className="sh-lv">Lv {f.level}</span> <span>{f.name}</span>
-            {f.subclass && <span className="sh-tag">Subclass</span>}
-          </summary>
-          <p className="muted">{f.summary}</p>
-        </details>
-      ))}
+      {classFeatures.map((f) => {
+        const group = f.subclass ? hunterOptions.find(option => option.label === f.name) : undefined;
+        const pick = group && hunterPick(group, c.hunterChoices);
+        return (
+          <details key={`${f.level}-${f.name}`} className="sh-feature">
+            <summary>
+              <span className="sh-lv">Lv {f.level}</span> <span>{f.name}</span>
+              {f.subclass && <span className="sh-tag">Subclass</span>}
+            </summary>
+            <p className="muted">{group ? pick ? <><strong>{pick}:</strong> {hunterOptionSummary(pick, c.ruleset)}</>
+              : "Für dieses Merkmal fehlt noch eine Auswahl." : f.summary}</p>
+            {pick === "Colossus Slayer" && canEditHunter && <div className="sh-manage-row">
+              <button className="sh-mini" onClick={() => rollExpr("Colossus Slayer", "1d8")}>Schaden · 1d8</button>
+              <button className="sh-mini" onClick={() => rollExpr("Colossus Slayer (Critical Hit)", "2d8")}>Kritisch · 2d8</button>
+              <small className="muted">Nur bei erfülltem Auslöser würfeln.</small>
+            </div>}
+          </details>
+        );
+      })}
       {species && (
         <>
           <h4 className="sh-sub">{species.name} – Species Traits</h4>
@@ -1410,6 +1472,12 @@ export default function Sheet() {
         </div>
       )}
 
+      {canEditHunter && hunterMissing.length > 0 && (
+        <div className="sh-banner">
+          <span>Hunter: Auf diesem Bogen fehlen noch Unterklassen-Entscheidungen.</span>
+          <button className="primary" onClick={() => { prepareHunterChoice(); setHunterDialog("repair"); }}>Hunter-Optionen wählen</button>
+        </div>
+      )}
       {canEdit && terrains.length > 0 && (!c.landTerrain || hasRestChoice) && (
         <div className="sh-banner">
           <span>{hasRestChoice ? "Lange Rast beendet: Du kannst deinen Landtyp behalten oder wechseln." : "Circle of the Land: Wähle dein Gelände für die Circle Spells."}</span>
@@ -1538,12 +1606,12 @@ export default function Sheet() {
       )}
 
       {sheet === "short" && canEdit && (
-        <div className="sh-sheet-backdrop" onClick={() => !shortRestBusy && setSheet("")}>
+        <div className="sh-sheet-backdrop" onClick={() => !shortRestBusy && !hunterBusy && setSheet("")}>
           <div className="sh-sheet tall" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy} onClick={() => setSheet("")}>×</button></div>
+            <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy || hunterBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
             <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(c.abilities.con))})</p>
-            <button onClick={spendHitDie} disabled={shortRestBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
+            <button onClick={spendHitDie} disabled={shortRestBusy || hunterBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
             {shortRestBudget > 0 && (
               <fieldset className="sh-recovery" disabled={shortRestBusy || !mayRest}>
                 <legend>Natural Recovery · Spell Slots</legend>
@@ -1570,9 +1638,14 @@ export default function Sheet() {
                   </>}
               </fieldset>
             )}
+            {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || !mayRest}>
+              <legend>Hunter · Optionen behalten oder wechseln</legend>
+              <HunterChoice groups={hunterOptions} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
+            </fieldset>}
+            {(hunterCanSwap && hunterError) && <p role="alert">{hunterError}</p>}
             {shortRestError && <p role="alert">{shortRestError}</p>}
             {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
-            <button className="primary" disabled={!mayRest || shortRestBusy || shortRestCost > shortRestBudget}
+            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || shortRestCost > shortRestBudget}
               onClick={finishShortRest}>Rast beenden</button>
             <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten mit „Kurze Rast“ werden zurückgesetzt.</small>
           </div>
@@ -1662,6 +1735,26 @@ export default function Sheet() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {hunterDialog && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!hunterBusy) setHunterDialog(undefined); }}>
+          <div className="sh-sheet" role="dialog" aria-modal="true" aria-labelledby="hunter-dialog-title" onClick={e => e.stopPropagation()}
+            onKeyDown={e => { if (e.key === "Escape" && !hunterBusy) setHunterDialog(undefined); }}>
+            <div className="sh-sheet-head"><h3 id="hunter-dialog-title">{hunterDialog === "long" ? "Lange Rast · Hunter" : "Hunter-Optionen"}</h3>
+              <button className="sh-x" aria-label="Schließen" autoFocus disabled={hunterBusy} onClick={() => setHunterDialog(undefined)}>×</button></div>
+            {hunterDialog === "long" && <p className="muted">{restText} Du kannst deine Hunter-Optionen behalten oder wechseln.</p>}
+            <fieldset className="sh-hunter-options" disabled={hunterBusy || (hunterDialog === "long" && !mayRest)}>
+              <legend>{hunterDialog === "long" ? "Hunter · Optionen behalten oder wechseln" : "Fehlende Optionen wählen"}</legend>
+              <HunterChoice groups={hunterDialog === "long" ? hunterOptions : hunterMissing} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
+            </fieldset>
+            {hunterError && <p role="alert">{hunterError}</p>}
+            <button className="primary" disabled={hunterBusy || (hunterDialog === "long" ? !mayRest
+              : hunterMissing.some(group => !hunterPick(group, hunterDraft)))} onClick={() => void finishHunterChoice(hunterDialog)}>
+              {hunterDialog === "long" ? "Lange Rast abschließen" : "Auswahl speichern"}
+            </button>
           </div>
         </div>
       )}

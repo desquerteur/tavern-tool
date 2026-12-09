@@ -161,3 +161,9 @@ Pages now load as separate route chunks. The 2014 catalog is a separate producti
 chunk and is not fetched by the dice page; edition references load it on demand.
 Campaign joining still references it statically, so visiting that flow may fetch
 the catalog even before choosing an edition.
+
+### Ranger: Hunter
+
+- [SRD 5.1, pp. 37–38](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=37): choose one option at each of levels 3, 7, 11 and 15. These selections are permanent; choices for tiers lost in a rebuild are dormant rather than cleared.
+- [SRD 5.2.1, p. 61](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=61): choose Hunter's Prey at level 3 and Defensive Tactics at level 7. Hunter's Lore and the level 11 and 15 features are fixed. Either or both choices can change when completing an individual Short or Long Rest on the character sheet. If self-rests are disabled, the DM can make the choices from the individual character's sheet. The bulk campaign rest does not make or unlock choices; use the individual rest instead when a Hunter wants to swap.
+- The builder and guided level-up collect choices. Existing sheets without them can fill the missing options without rerunning advancement. Combat triggers, targets, timing and damage application are adjudicated at the table; the Colossus Slayer buttons only roll the chosen damage dice.

@@ -785,3 +785,96 @@ describe("revised Evocation Savant", () => {
     await assertFails(update("p1", solo, { level: 8, savantSpells: { 7: "Ice Storm", 5: "Fireball" } }));
   });
 });
+
+describe("Ranger Hunter choice transitions", () => {
+  const HUNT = "users/p1/characters/revised-hunter";
+  const hunter = (extra = {}) => character("p1", {
+    className: "Ranger", subclass: "Hunter", ruleset: "5e-2024", species: "Orc", ...extra,
+  });
+  const choices = { prey: "Colossus Slayer", defense: "Escape the Horde" };
+  const swapped = { prey: "Horde Breaker", defense: "Multiattack Defense" };
+  const stamp = () => ({ hunterRestAt: serverTimestamp() });
+  const legacyAt15 = { prey: "Giant Killer", defense: "Steel Will", multiattack: "Volley", superiorDefense: "Evasion" };
+
+  test("CREATE requires unlocked choices, forbids early, legacy-only, foreign and forged state", async () => {
+    await assertFails(set("p1", HUNT, hunter()));
+    await assertFails(set("p1", HUNT, hunter({ hunterChoices: choices })));
+    await assertFails(set("p1", HUNT, hunter({ hunterChoices: { prey: "Giant Killer" } })));
+    await assertFails(set("p1", HUNT, hunter({ className: "Fighter", hunterChoices: { prey: choices.prey } })));
+    await assertFails(set("p1", HUNT, hunter({ level: 7, hunterChoices: { ...choices, extra: true } })));
+    await assertFails(set("p1", HUNT, hunter({ level: 7, hunterChoices: choices, ...stamp() })));
+    await assertSucceeds(set("p1", HUNT, hunter({ level: 7, hunterChoices: choices })));
+    await assertSucceeds(set("p1", "users/p1/characters/legacy-hunter",
+      hunter({ level: 15, ruleset: "5e-2014", hunterChoices: legacyAt15 })));
+  });
+
+  test("UPGRADE requires the new tier; never changes old picks", async () => {
+    await assertSucceeds(set("p1", HUNT, hunter({ campaignId: "free", level: 6, hunterChoices: { prey: choices.prey } })));
+    await assertFails(update("p1", HUNT, { level: 7 }));
+    await assertFails(update("p1", HUNT, { level: 7, hunterChoices: swapped }));
+    await assertFails(update("p1", HUNT, { level: 7, hunterChoices: swapped, ...stamp() }));
+    await assertFails(update("dm", HUNT, { level: 7, hunterChoices: swapped }));
+    await assertSucceeds(update("p1", HUNT, { level: 7, hunterChoices: choices }));
+    await assertFails(update("p1", HUNT, { hunterChoices: deleteField() }));
+    await assertFails(update("p1", HUNT, { hunterChoices: { prey: choices.prey, defense: null } }));
+    await assertFails(update("p1", HUNT, { subclass: deleteField(), hunterChoices: deleteField() }));
+    await assertSucceeds(update("p1", HUNT, { level: 6 }));
+    await assertFails(update("p1", HUNT, { hunterChoices: swapped, ...stamp() }));
+    await assertFails(update("p1", HUNT, { level: 7, hunterChoices: swapped }));
+    await assertSucceeds(update("p1", HUNT, { level: 7 }));
+  });
+
+  test("Locked campaign can choose Hunter and prey atomically during level 2 to 3", async () => {
+    await assertSucceeds(set("p1", HUNT, character("p1", { className: "Ranger", campaignId: "c1", level: 2 })));
+    await assertFails(update("p1", HUNT, { level: 3, subclass: "Hunter" }));
+    await assertSucceeds(update("p1", HUNT, { level: 3, subclass: "Hunter", hunterChoices: { prey: choices.prey } }));
+    await assertFails(update("p1", HUNT, { level: 4, hunterChoices: { prey: swapped.prey } }));
+  });
+
+  test("REPAIR is allowed once on older locked sheets but does not permit a swap", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), HUNT), hunter({ level: 7, campaignId: "c1" })));
+    await assertSucceeds(update("p1", HUNT, { hunterChoices: choices }));
+    await assertFails(update("p1", HUNT, { hunterChoices: swapped }));
+    await assertFails(update("dm", HUNT, { hunterChoices: swapped }));
+  });
+
+  test("REST follows current campaign policy and preserves unrelated play and mechanics", async () => {
+    await update("dm", C, { "settings.rest.playersMayRest": false });
+    await assertSucceeds(set("p1", HUNT, hunter({ campaignId: "c1", level: 7, hunterChoices: choices,
+      usesUsed: { "Adrenaline Rush": 2, "Favored Enemy": 1 }, slotsUsed: { 1: 1 } })));
+    await assertFails(update("p1", HUNT, { hunterChoices: swapped, ...stamp() }));
+    await assertFails(update("p2", HUNT, { hunterChoices: swapped, ...stamp() }));
+    await assertFails(update("dm", HUNT, { hunterChoices: swapped, hunterRestAt: Timestamp.fromMillis(7) }));
+    await assertFails(update("dm", HUNT, { hunterChoices: swapped, ...stamp(), level: 8 }));
+    await assertFails(update("dm", HUNT, { hunterChoices: { prey: swapped.prey }, ...stamp() }));
+    await assertFails(update("dm", HUNT, { hunterChoices: swapped, ...stamp(), spells: ["Heal"] }));
+    await assertFails(update("dm", HUNT, { hunterChoices: swapped, ...stamp(), usesUsed: { "Adrenaline Rush": 0 } }));
+    await assertSucceeds(update("dm", HUNT, {
+      hunterChoices: swapped, ...stamp(), "usesUsed.Adrenaline Rush": 0,
+    }));
+    assert.equal((await read("p1", HUNT)).data().usesUsed["Favored Enemy"], 1);
+    await update("dm", C, { "settings.rest.playersMayRest": true });
+    const long = { currentHp: 10, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", hitDiceUsed: 0 };
+    await assertSucceeds(update("p1", HUNT, { hunterChoices: choices, ...stamp(), ...long }));
+    await assertSucceeds(update("p1", HUNT, stamp())); // keeping both options is also legal
+    assert.deepEqual((await read("p1", HUNT)).data().hunterChoices, choices);
+  });
+
+  test("REST never swaps SRD 5.1 options; preserve all legacy locks on later levels", async () => {
+    const { superiorDefense, ...earlier } = legacyAt15;
+    await assertSucceeds(set("p1", HUNT, hunter({ ruleset: "5e-2014", level: 14, hunterChoices: earlier })));
+    await assertFails(update("p1", HUNT, { hunterChoices: { ...earlier, prey: choices.prey }, ...stamp() }));
+    await assertFails(update("p1", HUNT, { level: 15 }));
+    await assertSucceeds(update("p1", HUNT, { level: 15, hunterChoices: legacyAt15 }));
+    await assertFails(update("p1", HUNT, { hunterChoices: { ...legacyAt15, superiorDefense: "Uncanny Dodge" } }));
+  });
+
+  test("REST transaction rejects a dialog opened before a newer unchanged-choice rest", async () => {
+    const { commitHunterChoice, hunterSnapshot } = await import("../src/lib/hunterPlay.ts");
+    await set("p1", HUNT, hunter({ level: 7, hunterChoices: choices }));
+    const expected = hunterSnapshot((await read("p1", HUNT)).data());
+    await commitHunterChoice(at("p1", HUNT), expected, choices, "short", () => ({}));
+    await assert.rejects(commitHunterChoice(at("p1", HUNT), expected, swapped, "short", () => ({})), /nicht mehr aktuell/);
+    assert.deepEqual((await read("p1", HUNT)).data().hunterChoices, choices);
+  });
+});

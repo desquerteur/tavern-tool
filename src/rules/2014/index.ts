@@ -9,6 +9,7 @@ import { mod, type Abilities } from "../../lib/types";
 import {
   FULL_CASTERS, FULL_SLOTS, HALF_CASTERS, armorFromEquipment, bardicDie, cantripsAt, clampLevel, pactSlots, slotRows,
 } from "../common";
+import { hunterGroups } from "../rangerHunter";
 import type { D20Kind, Feature, RulesEngine } from "../types";
 import {
   BACKGROUNDS_2014, CLASSES_2014, CONDITIONS_2014, GOLD_2014, KNOWN_2014, PREPARED_ABILITY_2014,
@@ -68,7 +69,11 @@ export const rules2014: RulesEngine = {
   featuresFor(className, level, subclass) {
     const data = FEATURES[className];
     if (!data) return [];
-    const sub = data.subclass && data.subclass.name === subclass ? toFeatures(data.subclass.rows, true) : [];
+    const groups = hunterGroups({ ruleset: "5e-2014", className, level, subclass });
+    const sub = data.subclass && data.subclass.name === subclass ? toFeatures(data.subclass.rows, true).map(feature => {
+      const group = groups.find(g => g.label === feature.name);
+      return group ? { ...feature, summary: "Wähle dauerhaft: " + group.options.join(", ") + "." } : feature;
+    }) : [];
     const asi = asiLevels(className).map((l) => ({ level: l, name: "Ability Score Improvement", summary: ASI_TEXT }));
     return [...toFeatures(data.rows), ...asi, ...sub].filter((f) => f.level <= level).sort((a, b) => a.level - b.level);
   },

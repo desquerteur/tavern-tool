@@ -2,6 +2,8 @@ import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, savantPicks, validSavantTransition, type SavantSpells } from "../rules/evocationSavant";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, sameLoreSpells, validDiscoveryReplacement, validLoreSpells } from "../rules/bardLore";
+import { HunterChoice } from "../components/HunterChoice";
+import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 // "Stufenaufstieg" – guided level-up wizard opened from the sheet's Level Up button (and "Unterklasse wählen").
@@ -69,6 +71,7 @@ export default function LevelUp(p: LevelUpProps) {
   const [rolled, setRolled] = useState<number>();
   const [rolling, setRolling] = useState(false);
   const [subclassId, setSubclassId] = useState<string>();
+  const [hunterDraft, setHunterDraft] = useState<HunterChoices>();
   const [terrain, setTerrain] = useState<LandTerrain | undefined>(c.landTerrain);
   const [bonus, setBonus] = useState<LandCantrip | undefined>(c.landBonusCantrip);
   const [openSub, setOpenSub] = useState<string>();
@@ -95,6 +98,10 @@ export default function LevelUp(p: LevelUpProps) {
   const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores), [R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores]);
   const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, priorOption?.spores);
   const terrains = landTerrains(R.id, c.className, next, chosenSub);
+  const hunterWho = { ruleset: R.id, className: c.className, level: next, subclass: chosenSub };
+  const hunterMissing = hunterGroups(hunterWho).filter(group => !hunterPick(group, c.hunterChoices));
+  const hunterChoices = addHunterChoices(hunterWho, c.hunterChoices, hunterDraft);
+  const hunterDone = hunterMissing.every(group => hunterPick(group, hunterChoices));
   const needsTerrain = terrains.length > 0 && !c.landTerrain;
   const needsBonus = gains.bonusCantrips > 0 && !c.landBonusCantrip;
   const bonusChoices = landCantripChoices(c.spells ?? [], R.cantrips(c.className, c.level));
@@ -230,7 +237,7 @@ export default function LevelUp(p: LevelUpProps) {
         return !!asi.feat && (!pickedFeat?.asi || !!asi.featAbility);
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
-          && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
+          && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
           && invocations.filter((v) => v.trim()).length >= invNeed;
@@ -259,6 +266,10 @@ export default function LevelUp(p: LevelUpProps) {
     const out: string[] = [];
     if (mode === "level") out.push(`Stufe ${c.level} → ${next}`);
     if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}, gesperrt)` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
+    for (const group of hunterMissing) {
+      const pick = hunterPick(group, hunterChoices);
+      if (pick) out.push(group.label + ": " + pick);
+    }
     if (needsTerrain && terrain) out.push("Gelände: " + terrain);
     if (needsBonus && bonus) out.push("Bonus-Cantrip: " + bonus);
     if (subclass) out.push(`Unterklasse: ${subclass}`);
@@ -289,6 +300,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (mode === "level") patch.level = next;
     if (subclass) patch.subclass = subclass;
     if (selectedOption?.packId) patch.sporesPackId = selectedOption.packId;
+    if (!sameHunterChoices(c.hunterChoices, hunterChoices)) patch.hunterChoices = hunterChoices;
     if (needsTerrain && terrain) patch.landTerrain = terrain;
     if (needsBonus && bonus) patch.landBonusCantrip = bonus;
     if (newSavant.length) patch.savantSpells = savantBook;
@@ -313,7 +325,7 @@ export default function LevelUp(p: LevelUpProps) {
     }
   };
 
-  const touched = Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
+  const touched = !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -662,6 +674,7 @@ export default function LevelUp(p: LevelUpProps) {
         {step === "subclass" && renderSubclass()}
         {step === "asi" && renderAsi()}
         {step === "features" && <>
+          <HunterChoice groups={hunterMissing} value={hunterChoices} edition={R.id} onChange={setHunterDraft} />
           {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}
             edition={R.id} level={next} />}
           {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}

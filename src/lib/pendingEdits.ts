@@ -1,6 +1,7 @@
 import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
+import { addHunterChoices, hunterGroups, HUNTER_KEYS, sameHunterChoices } from "../rules/rangerHunter";
 import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
 import { isSporesPackId, SPORES_CIRCLE } from "../rules/druidSpores";
 import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
@@ -84,6 +85,16 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     // Guided level-up owns tier additions; a queued rebuild cannot overwrite or backfill them.
     if (!rules || !validSavantTransition(rules, current, after)
       || (hasEvocationSavant(current) && !sameValue(current.savantSpells, after.savantSpells))) throw invalidEdit();
+  }
+  if (Object.hasOwn(fields, "hunterChoices")) {
+    if (!isMap(after.hunterChoices) || Object.keys(after.hunterChoices).some(key => !HUNTER_KEYS.some(k => k === key))
+      || !sameHunterChoices(after.hunterChoices, addHunterChoices(after, current.hunterChoices, after.hunterChoices))) {
+      throw invalidEdit();
+    }
+  }
+  const previouslyUnlocked = new Set(hunterGroups(current).map(group => group.key));
+  if (hunterGroups(after).some(group => !previouslyUnlocked.has(group.key) && !after.hunterChoices?.[group.key])) {
+    throw invalidEdit();
   }
   // The pending request can never issue or consume a still-valid DM rest release.
   const remainsRevisedLand = revisedLand(after);

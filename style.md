@@ -170,3 +170,5 @@ with a 12px gap and a 4rem minimum select width. The budget and availability use
 The Builder and guided level-up reuse the existing dark `.card` native fieldset, standard selects and muted help text. The
 sheet uses the standard `.sh-badge` for a prepared Savant spell and the normal preparation button in the spell manager.
 No new colors, images, fonts or spacing tokens.
+
+- **Hunter options**: Builder, level-up and sheet use the same stacked labeled selects as Land (`.land-choice`: 0.4 rem gap, 0.65 rem vertical margin, 44 px minimum select height, 24 rem max width). Rest and repair dialogs group them inside a fieldset using the shared rest spacing (8 px gap, 8 × 12 px padding, 8 px radius, `--line` border) with a 0.35 rem inset legend. Uses existing fonts, palette, breakpoints and modal surfaces; no images or new color tokens.

@@ -83,6 +83,72 @@ service cloud.firestore {
       return !changed().hasAny(['pendingLevelUp']) || request.resource.data.get('pendingLevelUp', false) == false;
     }
 
+    function hunterLevel(d) {
+      let level = d.get('level', 0);
+      return d.get('className', '') == 'Ranger' && d.get('subclass', '') == 'Hunter'
+        && level is int && level <= 20 ? level : 0;
+    }
+    function hunterUnlocked(level, legacy) {
+      return (level < 3 ? [] : level < 7 ? ['prey'] : !legacy || level < 11 ? ['prey', 'defense']
+        : level < 15 ? ['prey', 'defense', 'multiattack'] : ['prey', 'defense', 'multiattack', 'superiorDefense']).toSet();
+    }
+    function hunterProgress(before, after) {
+      let next = after.get('hunterChoices', {});
+      let diff = next.diff(before.get('hunterChoices', {}));
+      let added = diff.addedKeys();
+      let legacy = edition(after) == '5e-2014';
+      let unlocked = hunterUnlocked(hunterLevel(after), legacy);
+      return diff.changedKeys().size() == 0 && diff.removedKeys().size() == 0
+        && unlocked.difference(hunterUnlocked(hunterLevel(before), legacy)).difference(next.keys().toSet()).size() == 0
+        && added.difference(unlocked).size() == 0
+        && (!('prey' in added) || next.prey in ['Colossus Slayer', 'Horde Breaker'] || (legacy && next.prey == 'Giant Killer'))
+        && (!('defense' in added) || next.defense in ['Escape the Horde', 'Multiattack Defense'] || (legacy && next.defense == 'Steel Will'))
+        && (!('multiattack' in added) || next.multiattack in ['Volley', 'Whirlwind Attack'])
+        && (!('superiorDefense' in added) || next.superiorDefense in ['Evasion', 'Stand Against the Tide', 'Uncanny Dodge']);
+    }
+    // Existing picks are immutable outside a permitted rest. Even a free rebuild
+    // keeps dormant picks, so removing/re-adding a subclass or tier is not a swap.
+    function hunterProgressOk() {
+      let keys = changed();
+      return !('hunterRestAt' in keys) && (
+        !keys.hasAny(['hunterChoices', 'className', 'subclass', 'level'])
+        || (!('hunterChoices' in keys) && hunterLevel(request.resource.data) < 3)
+        || hunterProgress(resource.data, request.resource.data));
+    }
+    function hunterRestChoices(d) {
+      let next = d.get('hunterChoices', {});
+      let old = resource.data.get('hunterChoices', {});
+      return next is map && next.keys().hasOnly(['prey', 'defense']) && next.keys().hasAll(old.keys())
+        && (!('prey' in next) || next.prey in ['Colossus Slayer', 'Horde Breaker'])
+        && (!('defense' in next) || (hunterLevel(d) >= 7
+          ? next.defense in ['Escape the Horde', 'Multiattack Defense'] : 'defense' in old && next.defense == old.defense));
+    }
+    // This is the only resettable short-rest counter currently supported on a revised
+    // Ranger. Never let this route reset a long-rest counter or change a slot.
+    function hunterShortRest(before, after) {
+      return changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'usesUsed'])
+        && (!changed().hasAny(['usesUsed']) || (before.get('species', '') == 'Orc'
+          && after.get('usesUsed', {}).get('Adrenaline Rush', -1) == 0
+          && after.usesUsed.diff(before.get('usesUsed', {})).affectedKeys().hasOnly(['Adrenaline Rush'])));
+    }
+    // Server time binds the choice to the same write as the declared rest, not to
+    // real-world elapsed time. The campaign still decides who may declare it.
+    function hunterRestWrite(uid) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let cid = before.get('campaignId', null);
+      return edition(before) == '5e-2024' && hunterLevel(before) >= 3
+        && after.get('hunterRestAt', null) == request.time
+        && ((isOwner(uid) && maySelfRest(uid, cid))
+          || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
+        && (hunterShortRest(before, after)
+          || (changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
+              'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion'])
+            && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+            && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
+        && hunterRestChoices(after);
+    }
+
     function landDruid(d, minLevel) {
       return d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of the Land'
         && d.get('level', 0) is int && d.level >= minLevel && d.level <= 20;
@@ -310,6 +376,9 @@ service cloud.firestore {
       allow create: if isOwner(uid) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
+        && !('hunterRestAt' in request.resource.data)
+        && ((!('hunterChoices' in request.resource.data) && hunterLevel(request.resource.data) < 3)
+          || hunterProgress({}, request.resource.data))
         && (request.resource.data.get('campaignId', null) == null
         || (campaignExists(request.resource.data.campaignId)
             && uid in campaign(request.resource.data.campaignId).members && editionMatches(request.resource.data, request.resource.data.campaignId)));
@@ -324,6 +393,8 @@ service cloud.firestore {
       allow update: if isOwner(uid) && changed().hasAny(['landRestAt'])
         && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
         && landLongRest(uid, resource.data, request.resource.data);
+      // This separate route can never carry a level-up/rebuild or another subclass's state.
+      allow update: if signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
       allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
@@ -332,13 +403,13 @@ service cloud.firestore {
               && (!changed().hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk();
+        && hunterProgressOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk();
       // The campaign DM may edit anything except owner and campaign link.
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && (!changed().hasAny(['landRestAt'])
+        && hunterProgressOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.

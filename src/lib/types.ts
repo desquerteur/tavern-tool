@@ -1,3 +1,4 @@
+import type { HunterChoices } from "../rules/rangerHunter";
 import type { Timestamp } from "firebase/firestore";
 import type { SavantSpells } from "../rules/evocationSavant";
 import type { LandCantrip, LandTerrain } from "../rules/druidLand";
@@ -23,6 +24,10 @@ export interface Character {
   sporesPackId?: string;
   /** SRD 5.1 permanent terrain or the currently prepared SRD 5.2 land. */
   landTerrain?: LandTerrain;
+  /** Hunter picks remain stored if a rebuild makes their group dormant. */
+  hunterChoices?: HunterChoices;
+  /** Server commit time of the last individual revised Hunter rest. */
+  hunterRestAt?: Timestamp;
   /** SRD 5.1 level 2 selection; derived onto the sheet, not stored a second time in spells. */
   landBonusCantrip?: LandCantrip;
   /** College of Lore level-6 choices, separate from ordinary known/prepared spells. */
@@ -93,7 +98,7 @@ export interface HistoryEntry {
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp"] as const;
-export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells"];
+export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices"];
 
 export interface Campaign {
   id?: string;

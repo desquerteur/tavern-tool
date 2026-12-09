@@ -334,6 +334,8 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-purse-link b { color: var(--gold); font-family: var(--font-head); }
 
 
+.sh-hunter-options,
 .sh-recovery { display: grid; gap: 8px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.sh-hunter-options legend { padding-inline: .35rem; }
 .sh-recovery label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sh-recovery select { width: auto; min-width: 4rem; }

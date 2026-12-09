@@ -253,11 +253,11 @@ const SUBCLASSES: Record<string, { name: string; features: Row[] }> = {
     [20, "Holy Nimbus", "Strahlende Aura gegen Unholde und Untote."],
   ] },
   Ranger: { name: "Hunter", features: [
-    [3, "Hunter's Lore", "Erkenne Immunitäten und Schwächen markierter Ziele."],
-    [3, "Hunter's Prey", "Zusatzschaden oder ein zusätzlicher Angriff."],
-    [7, "Defensive Tactics", "Schutz gegen Opportunity oder Mehrfachangriffe."],
-    [11, "Superior Hunter's Prey", "Hunter's Mark trifft ein zweites Ziel mit."],
-    [15, "Superior Hunter's Defense", "Reaction: Resistance gegen eine Schadensart."],
+    [3, "Hunter's Lore", "Solange Hunter's Mark auf einer Kreatur liegt, kennst du ihre Immunities, Resistances und Vulnerabilities."],
+    [3, "Hunter's Prey", "Wähle Colossus Slayer oder Horde Breaker. Nach einer kurzen oder langen Rast kannst du wechseln."],
+    [7, "Defensive Tactics", "Wähle Escape the Horde oder Multiattack Defense. Nach einer kurzen oder langen Rast kannst du wechseln."],
+    [11, "Superior Hunter's Prey", "Einmal pro Zug, wenn du dem markierten Ziel Schaden zufügst, kannst du den Zusatzschaden von Hunter's Mark auch einer anderen sichtbaren Kreatur innerhalb von 30 ft. um das Ziel zufügen."],
+    [15, "Superior Hunter's Defense", "Wenn du Schaden erleidest, kannst du als Reaction Resistance gegen diesen und weiteren Schaden desselben Typs bis zum Ende des aktuellen Zugs erhalten."],
   ] },
   Rogue: { name: "Thief", features: [
     [3, "Fast Hands", "Taschendiebstahl, Schlösser und Gegenstände als Bonus Action."],

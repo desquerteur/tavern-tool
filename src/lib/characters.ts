@@ -98,7 +98,7 @@ export async function rejectPendingEdit(uid: string, id: string, pending: Pendin
 export const FIELD_LABELS: Record<string, string> = {
   loreSpells: "College of Lore · Zauber",
   savantSpells: "Evocation Savant · Spellbook",
-  name: "Name", className: "Klasse", subclass: "Subklasse", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", species: "Spezies", background: "Hintergrund",
+  name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",
   maxHp: "Max. HP", currentHp: "HP", ac: "AC", speed: "Speed", skillProficiencies: "Skills", savingThrows: "Saving Throws",

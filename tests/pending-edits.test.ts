@@ -104,3 +104,20 @@ test("DM approval preserves earned Savant entries and validates a first subclass
   assert.deepEqual(pendingEditFields({ ...old, pendingEdit: leave }, leave, "player", rules2024),
     { className: "Fighter", subclass: undefined, savantSpells: undefined });
 });
+
+test("Hunter rebuilds fill only unlocked groups and cannot overwrite a pick made while awaiting approval", () => {
+  const request = makeRequest({ level: 7, hunterChoices: { prey: "Colossus Slayer", defense: "Escape the Horde" } });
+  const ranger = makeSheet(request, {
+    className: "Ranger", subclass: "Hunter", level: 6, hunterChoices: { prey: "Colossus Slayer" },
+    landTerrain: undefined, landRestCampaign: undefined,
+  });
+  assert.deepEqual(pendingEditFields(ranger, request, "player", rules2024), request.changes);
+  assert.throws(() => pendingEditFields({
+    ...ranger, hunterChoices: { prey: "Horde Breaker" },
+  }, request, "player", rules2024));
+  const downgrade = makeRequest({ level: 2 });
+  const reduced = makeSheet(downgrade, { ...ranger, pendingEdit: downgrade });
+  assert.deepEqual(pendingEditFields(reduced, downgrade, "player", rules2024), { level: 2 });
+  const missing = makeRequest({ level: 7 });
+  assert.throws(() => pendingEditFields({ ...ranger, pendingEdit: missing }, missing, "player", rules2024));
+});
