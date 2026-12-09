@@ -1,4 +1,5 @@
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
+import { hasEvocationSavant } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
 import { commitLoreSpells } from "../lib/lorePlay";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
@@ -696,8 +697,11 @@ export default function Sheet() {
   const levelOf = (name: string) => info(name)?.level ?? 1;
   const maxSpellLevel = slots.reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = c.className === "Wizard";
-  const prepared = c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0);
-  const castable = [...new Set([...spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells])];
+  const savantSpells = hasEvocationSavant(c) ? Object.values(c.savantSpells ?? {}) : [];
+  const spellbook = [...new Set([...spells, ...savantSpells])];
+  // The legacy default still applies to ordinary entries, never to Savant additions.
+  const prepared = (c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
+  const castable = [...new Set([...spellbook.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells])];
   const cantripMax = R.cantrips(c.className, c.level);
   const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, c.abilities);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
@@ -789,7 +793,7 @@ export default function Sheet() {
   // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
   const togglePick = (name: string, lvl: number) => {
     const has = pSpells.includes(name);
-    if (pGains.fixed.has(name) || (!has && (pGains.prepared.has(name) || loreSpells.includes(name)))) return;
+    if (savantSpells.includes(name) || pGains.fixed.has(name) || (!has && (pGains.prepared.has(name) || loreSpells.includes(name)))) return;
     if (!has && spellPickFull(lvl)) return;
     const next: Partial<Sheet> = has
       ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
@@ -799,6 +803,7 @@ export default function Sheet() {
     patch(next);
   };
   const togglePrepared = (name: string) => {
+    if (!pPrepared.includes(name) && pPrepared.length >= pPrepMax) return;
     const next = { preparedSpells: pPrepared.includes(name) ? pPrepared.filter((x) => x !== name) : [...pPrepared, name] };
     if (lvlDraft) setLvlDraft({ ...lvlDraft, ...next }); else patch(next);
   };
@@ -1053,6 +1058,7 @@ export default function Sheet() {
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
             {gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
+            {savantSpells.includes(s) && <span className="sh-badge" title="Evocation Savant · normal vorbereitet">Savant</span>}
             {loreSpells.includes(s) && <span className="sh-badge" title={`${loreFeature(R)} · ${R.id === "5e-2024" ? "Immer vorbereitet" : "Zusätzlich bekannt"} · zählt nicht zum Limit`}>Lore</span>}
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
@@ -1080,6 +1086,7 @@ export default function Sheet() {
           {revisedTerrain && c.level >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
         </p>
       )}
+      {savantSpells.length > 0 && <p className="sh-empty-line"><strong>Evocation Savant · im Spellbook:</strong> {savantSpells.join(", ")}</p>}
       {loreSpells.length > 0 && <p className="sh-empty-line"><strong>{loreFeature(R)}:</strong> {loreSpells.join(", ")}</p>}
       {canEdit && needsLore && (loreDraft
         ? <div className="stack">
@@ -1574,6 +1581,7 @@ export default function Sheet() {
             </div>
             {pGains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...pGains.prepared].join(", ")}.</p>}
             {pSpells.some(n => pGains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
+            {savantSpells.length > 0 && <p className="muted">Evocation Savant: zusätzliche Spellbook-Einträge; Vorbereitung zählt zum normalen Limit.</p>}
             <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
             <div className="sh-picker">
               {pickLevels.map((l) => {
@@ -1583,14 +1591,15 @@ export default function Sheet() {
                   <div key={l}>
                     <h4 className="sh-sub">{l === 0 ? "Cantrips" : `Grad ${l}`}</h4>
                     {list.map((s) => {
-                      const has = pSpells.includes(s.name);
+                      const isSavant = savantSpells.includes(s.name);
+                      const has = isSavant || pSpells.includes(s.name);
                       const full = spellPickFull(l);
                       return (
                         <div key={s.name} className="sh-pick">
                           <label className="sh-pick-main">
-                            <input type="checkbox" checked={has} disabled={spellsLocked || (!has && full)} onChange={() => togglePick(s.name, l)} />
+                            <input type="checkbox" checked={has} disabled={isSavant || spellsLocked || (!has && full)} onChange={() => togglePick(s.name, l)} />
                             <span>{s.name}{s.concentration && <span className="sh-badge">C</span>}{s.ritual && <span className="sh-badge r">R</span>}
-                              <small>{s.school} · {s.castingTime}{pGains.temporary.has(s.name) && " · auch durch aktives Land vorbereitet"}</small></span>
+                              <small>{s.school} · {s.castingTime}{isSavant && " · Evocation Savant"}{pGains.temporary.has(s.name) && " · auch durch aktives Land vorbereitet"}</small></span>
                           </label>
                           {isWizard && l > 0 && has && (
                             <button className={`sh-toggle sm ${pPrepared.includes(s.name) ? "on" : ""}`}

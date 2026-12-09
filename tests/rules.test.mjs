@@ -726,3 +726,62 @@ describe("College of Lore choice rules", () => {
     return update("dm", CH1, { level: 5, loreSpells: deleteField() });
   });
 });
+
+describe("revised Evocation Savant", () => {
+  const solo = "users/p1/characters/evoker";
+  const evoker = { className: "Wizard", subclass: "Evoker", ruleset: "5e-2024" };
+  const pair = { first: "Magic Missile", second: "Scorching Ray" };
+  const create = changes => set("p1", solo, character("p1", { ...evoker, ...changes }));
+
+  ok("level 3 Evoker initial pair", () => create({ savantSpells: pair }));
+  ok("all nine high-level Savant choices fit within the rules budget", () => create({
+    level: 20, savantSpells: { ...pair, 5: "Fireball", 7: "Wall of Fire", 9: "Wall of Force", 11: "Chain Lightning",
+      13: "Forcecage", 15: "Sunburst", 17: "Meteor Swarm" },
+  }));
+  for (const [label, extras] of Object.entries({
+    cantrip: { savantSpells: { ...pair, first: "Fire Bolt" } },
+    wrongSchool: { savantSpells: { ...pair, first: "Shield" } },
+    wrongClass: { savantSpells: { ...pair, first: "Cure Wounds" } },
+    futureTier: { savantSpells: { ...pair, 5: "Fireball" } },
+    unknownTier: { level: 6, savantSpells: { ...pair, 6: "Fireball" } },
+    wrongGrade: { level: 9, savantSpells: { ...pair, 5: "Wall of Force" } },
+    duplicate: { level: 5, savantSpells: { ...pair, 5: "Magic Missile" } },
+    overlap: { savantSpells: pair, spells: ["Magic Missile"] },
+    incompletePair: { savantSpells: { first: "Magic Missile" } },
+    legacyEdition: { ruleset: "5e-2014", savantSpells: pair },
+    nonWizard: { className: "Fighter", savantSpells: pair },
+    list: { savantSpells: Object.values(pair) },
+    wrongType: { savantSpells: { ...pair, first: false } },
+  })) no("Savant create: " + label, () => create(extras));
+
+  test("locked first-subclass choice grants just the initial pair, even at a tier milestone", async () => {
+    await assertSucceeds(update("dm", CH1, { className: "Wizard", level: 7 }));
+    await assertFails(update("p1", CH1, { subclass: "Evoker" }));
+    await assertFails(update("p1", CH1, { subclass: "Evoker", savantSpells: { ...pair, 7: "Ice Storm" } }));
+    await assertSucceeds(update("p1", CH1, { subclass: "Evoker", savantSpells: pair }));
+    await assertFails(update("p1", CH1, { savantSpells: { ...pair, 7: "Ice Storm" } }));
+    await assertSucceeds(update("p1", CH1, { preparedSpells: ["Magic Missile"] }));
+  });
+
+  test("a released locked level-up may append one eligible spell at the new tier and preserve the pair", async () => {
+    await update("dm", CH1, { className: "Wizard", level: 4, subclass: "Evoker", savantSpells: pair, pendingLevelUp: true })
+      .catch(error => assert.fail("DM seed: " + error.message));
+    const advance = { level: 5, pendingLevelUp: false, spells: ["Shield", "Counterspell"] };
+    await assertFails(update("p1", CH1, { ...advance, savantSpells: { ...pair, first: "Burning Hands", 5: "Fireball" } }));
+    await assertFails(update("p1", CH1, { ...advance, savantSpells: { ...pair, 5: "Ice Storm" } }));
+    const saved = { ...pair, 5: "Shatter" }; // eligible below the new tier
+    await update("p1", CH1, { ...advance, savantSpells: saved }).catch(error => assert.fail("Locked level-up: " + error.message));
+    await assertFails(update("dm", CH1, { spells: ["Shatter"] }));
+    await assertFails(update("dm", CH1, { savantSpells: deleteField() }));
+    await update("dm", CH1, { className: "Fighter", subclass: deleteField(), savantSpells: deleteField() })
+      .catch(error => assert.fail("DM class rebuild: " + error.message));
+  });
+
+  test("an old Evoker may claim the next tier but cannot backfill or bank a previous pick", async () => {
+    await assertSucceeds(create({ level: 6 }));
+    await assertFails(update("p1", solo, { savantSpells: pair }));
+    await assertFails(update("p1", solo, { level: 7, savantSpells: { 5: "Fireball", 7: "Ice Storm" } }));
+    await assertSucceeds(update("p1", solo, { level: 7, savantSpells: { 7: "Ice Storm" } }));
+    await assertFails(update("p1", solo, { level: 8, savantSpells: { 7: "Ice Storm", 5: "Fireball" } }));
+  });
+});

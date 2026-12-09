@@ -41,7 +41,7 @@ service cloud.firestore {
     }
     // ... and the ones a level-up (level + 1) may change as well.
     function levelUpKeys() {
-      return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'expertise', 'features', 'maxHp'];
+      return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'savantSpells', 'expertise', 'features', 'maxHp'];
     }
     // The owner's character sits in a campaign whose DM controls mechanical edits.
     function editLocked(uid) {
@@ -227,7 +227,87 @@ service cloud.firestore {
           ));
       }
 
-      allow create: if isOwner(uid) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
+      // BEGIN GENERATED SAVANT CATALOG
+      // Regenerate with node scripts/gen-savant-rules.mjs when the SRD data changes.
+      function savantSpellGrades() {
+        return {
+          "Burning Hands": 1, "Chromatic Orb": 1, "Magic Missile": 1, "Thunderwave": 1,
+          "Acid Arrow": 2, "Continual Flame": 2, "Darkness": 2, "Gust of Wind": 2, "Scorching Ray": 2, "Shatter": 2,
+          "Fireball": 3, "Lightning Bolt": 3, "Tiny Hut": 3,
+          "Fire Shield": 4, "Ice Storm": 4, "Vitriolic Sphere": 4, "Wall of Fire": 4,
+          "Arcane Hand": 5, "Cone of Cold": 5, "Wall of Force": 5, "Wall of Stone": 5,
+          "Chain Lightning": 6, "Freezing Sphere": 6, "Sunbeam": 6, "Wall of Ice": 6,
+          "Arcane Sword": 7, "Delayed Blast Fireball": 7, "Forcecage": 7, "Prismatic Spray": 7,
+          "Sunburst": 8,
+          "Meteor Swarm": 9
+        };
+      }
+      // END GENERATED SAVANT CATALOG
+
+      function savantEvoker(d) {
+        return edition(d) == '5e-2024' && d.get('className', '') == 'Wizard'
+          && d.get('subclass', '') == 'Evoker' && d.get('level', 0) is int
+          && d.level >= 3 && d.level <= 20;
+      }
+      function savantPickFits(choices, key, grade, grades) {
+        return !(key in choices) || (choices[key] is string && grades.get(choices[key], 10) <= grade);
+      }
+      function validSavantState(d) {
+        return !('savantSpells' in d) || (savantEvoker(d) && d.savantSpells is map && validSavantBook(d));
+      }
+      function validSavantBook(d) {
+        let c = d.savantSpells;
+        let grades = savantSpellGrades();
+        return c.size() > 0 && c.keys().hasOnly(['first', 'second', '5', '7', '9', '11', '13', '15', '17'])
+          && ('first' in c) == ('second' in c)
+          && c.values().toSet().size() == c.size()
+          && !c.values().hasAny(d.get('spells', []))
+          && savantPickFits(c, 'first', 2, grades) && savantPickFits(c, 'second', 2, grades)
+          && (!('5' in c) || (d.level >= 5 && savantPickFits(c, '5', 3, grades)))
+          && (!('7' in c) || (d.level >= 7 && savantPickFits(c, '7', 4, grades)))
+          && (!('9' in c) || (d.level >= 9 && savantPickFits(c, '9', 5, grades)))
+          && (!('11' in c) || (d.level >= 11 && savantPickFits(c, '11', 6, grades)))
+          && (!('13' in c) || (d.level >= 13 && savantPickFits(c, '13', 7, grades)))
+          && (!('15' in c) || (d.level >= 15 && savantPickFits(c, '15', 8, grades)))
+          && (!('17' in c) || (d.level >= 17 && savantPickFits(c, '17', 9, grades)));
+      }
+      function savantUpdateOk() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return !changed().hasAny(['savantSpells', 'className', 'subclass', 'level', 'spells'])
+          || (!savantEvoker(after) ? !('savantSpells' in after)
+            : savantEvoker(before) ? savantExistingUpdate(before, after)
+            : savantInitialUpdate(after));
+      }
+      function savantInitialUpdate(after) {
+        let c = after.get('savantSpells', {});
+        let grades = savantSpellGrades();
+        return c is map && c.keys().hasOnly(['first', 'second']) && c.size() == 2
+          && c.first != c.second && !c.values().hasAny(after.get('spells', []))
+          && savantPickFits(c, 'first', 2, grades) && savantPickFits(c, 'second', 2, grades);
+      }
+      function savantExistingUpdate(before, after) {
+        let old = before.get('savantSpells', {});
+        let next = after.get('savantSpells', {});
+        return next is map && (!('savantSpells' in after) || next.size() > 0)
+          && !next.values().hasAny(after.get('spells', []))
+          && (old == next
+            ? (after.level >= before.level || validSavantState(after))
+            : savantTierAppend(before, after, old, next));
+      }
+      // The persisted choices were validated when written. Recheck only their integrity and
+      // the new choice here to leave room for the rest of the locked-campaign rule evaluation.
+      function savantTierAppend(before, after, old, next) {
+        let key = string(after.level);
+        let keys = next.diff(old);
+        return after.level == before.level + 1 && after.level in [5, 7, 9, 11, 13, 15, 17]
+          && keys.addedKeys().hasOnly([key]) && keys.addedKeys().size() == 1
+          && keys.removedKeys().size() == 0 && keys.changedKeys().size() == 0
+          && next.values().toSet().size() == next.size()
+          && savantPickFits(next, key, (after.level + 1) / 2, savantSpellGrades());
+      }
+
+      allow create: if isOwner(uid) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
         && (request.resource.data.get('campaignId', null) == null
@@ -252,13 +332,13 @@ service cloud.firestore {
               && (!changed().hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && loreTransitionOk() && loreStateUpdateOk();
+        && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk();
       // The campaign DM may edit anything except owner and campaign link.
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && (!changed().hasAny(['landRestAt'])
+        && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.

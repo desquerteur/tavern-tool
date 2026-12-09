@@ -162,3 +162,9 @@ with a 12px gap and a 4rem minimum select width. The budget and availability use
   standard inline style. Stat-block section headings use 16 px text with
   12/4 px top/bottom margins; text groups have 8 px bottom spacing. The list
   initially renders 25 cards.
+
+### Evocation Savant
+
+The Builder and guided level-up reuse the existing dark `.card` native fieldset, standard selects and muted help text. The
+sheet uses the standard `.sh-badge` for a prepared Savant spell and the normal preparation button in the spell manager.
+No new colors, images, fonts or spacing tokens.

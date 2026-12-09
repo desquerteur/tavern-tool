@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { SavantSpells } from "../rules/evocationSavant";
 import type { LandCantrip, LandTerrain } from "../rules/druidLand";
 
 // Shared data model. Firestore paths:
@@ -26,6 +27,8 @@ export interface Character {
   landBonusCantrip?: LandCantrip;
   /** College of Lore level-6 choices, separate from ordinary known/prepared spells. */
   loreSpells?: [string, string];
+  /** Revised Evoker bonuses, independent of ordinary spellbook entries and preparation. */
+  savantSpells?: SavantSpells;
   /** Campaign ID authorizing one SRD 5.2 land choice after a DM-started long rest. */
   landRestCampaign?: string | null;
   /** Server commit time of the latest revised Land rest, including DM grant issuance. */
@@ -89,7 +92,7 @@ export interface HistoryEntry {
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
-export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "expertise", "features", "maxHp"] as const;
+export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells"];
 
 export interface Campaign {

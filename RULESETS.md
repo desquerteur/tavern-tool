@@ -49,6 +49,15 @@ Implemented edition-specific data and calculations:
   the two choices separately from ordinary spell picks and preserve them on copies.
   Missing legacy choices can be filled from the sheet without changing the existing
   spell list. No automatic migration guesses which existing picks came from Lore.
+- Evocation Savant: [SRD 5.2.1 p. 82](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=82).
+  A 2024 Evoker adds two Wizard Evocation spells of levels 1–2 on acquiring the subclass.
+  An existing Evoker can add one more on Wizard levels 5, 7, 9, 11, 13, 15 and 17, when a new class slot tier opens.
+  The chosen spell can be below the new tier; skipped picks are not banked. On fresh higher-level builds, the Builder presents
+  the historical tier picks individually, each with its original grade limit. Late subclass selection grants the initial pair
+  only. Existing Evokers are not backfilled: the app cannot determine which ordinary entries came from this feature.
+  Savant entries are separate from regular spellbook additions, immutable while the character remains an Evoker, and use
+  the normal preparation limit. This does not change ordinary Builder spell selection or automate the 2014 copying discount.
+  If fewer than two eligible new spells remain on a late subclass selection, revise the ordinary book with the DM first.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
@@ -118,14 +127,15 @@ these features.
 
 - `npx tsc -b` / `npm run build`
 - `node --import ./tests/ts-hooks.mjs --test tests/*.test.ts`
-- The SRD spell generators refresh Firestore's Lore catalog. Check it with
-  `node scripts/gen-lore-rules.mjs --check`.
+- The SRD spell generators refresh the Firestore Lore and Savant catalogs. Check them with
+  `node scripts/gen-lore-rules.mjs --check` and `node scripts/gen-savant-rules.mjs --check`.
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
   Start Vite on port 8080 with `VITE_USE_EMULATOR=1`, then run
-  Run `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`,
-  `node scripts/druid-land-e2e.mjs <artifact-dir>`, and `node scripts/bard-lore-e2e.mjs <artifact-dir>`.
+  `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`,
+  `node scripts/druid-land-e2e.mjs <artifact-dir>`, `node scripts/bard-lore-e2e.mjs <artifact-dir>`, and
+  `node scripts/evocation-savant-e2e.mjs <artifact-dir>`.
   Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 

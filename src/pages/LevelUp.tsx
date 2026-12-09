@@ -1,3 +1,5 @@
+import { SavantSpellChoice } from "../components/SavantSpellChoice";
+import { applySavantPicks, savantPicks, validSavantTransition, type SavantSpells } from "../rules/evocationSavant";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, sameLoreSpells, validDiscoveryReplacement, validLoreSpells } from "../rules/bardLore";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
@@ -76,6 +78,7 @@ export default function LevelUp(p: LevelUpProps) {
   const [metaPicks, setMetaPicks] = useState<string[]>([]);
   const [invocations, setInvocations] = useState<string[]>([]);
   const [newSpells, setNewSpells] = useState<string[]>([]);
+  const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [swapOut, setSwapOut] = useState<string>();
   const [swapIn, setSwapIn] = useState<string>();
@@ -177,7 +180,13 @@ export default function LevelUp(p: LevelUpProps) {
   const loreDone = !hasLore || (validLoreSpells(lorePicks, lorePool)
     && (needsLore || (mayReplaceLore ? validDiscoveryReplacement(oldLore, lorePicks) : sameLoreSpells(oldLore, lorePicks))));
   const loreChanged = hasLore && !sameLoreSpells(oldLore, lorePicks);
-  const known = new Set([...spells, ...lorePicks]);
+  const savantWho = { ruleset: R.id, className: c.className, subclass: chosenSub, level: next };
+  const savantChoices = savantPicks(R, savantWho, c);
+  const savantBook = applySavantPicks(c.savantSpells ?? {}, savantChoices, savantDraft);
+  const savant = Object.keys(savantBook).length ? savantBook : undefined;
+  const savantDone = validSavantTransition(R, c, { ...savantWho, savantSpells: savant, spells: finalSpells });
+  const newSavant = savantChoices.flatMap(({ key }) => savantBook[key] ? [savantBook[key]] : []);
+  const known = new Set([...spells, ...lorePicks, ...Object.values(savantBook)]);
   const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
   const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
@@ -198,7 +207,7 @@ export default function LevelUp(p: LevelUpProps) {
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
   const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
-  const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore);
+  const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
   // ---- steps ----
   const steps: StepKey[] = [
@@ -220,13 +229,13 @@ export default function LevelUp(p: LevelUpProps) {
         if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
         return !!asi.feat && (!pickedFeat?.asi || !!asi.featAbility);
       case "features":
-        return (mode !== "subclass" || loreDone)
+        return (mode !== "subclass" || (loreDone && savantDone))
           && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
           && invocations.filter((v) => v.trim()).length >= invNeed;
       case "spells":
-        return loreDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
+        return loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
       default: return true;
     }
   };
@@ -263,13 +272,14 @@ export default function LevelUp(p: LevelUpProps) {
     if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
     if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
     if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
+    if (newSavant.length) out.push("Evocation Savant · im Spellbook: " + newSavant.join(", "));
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
     if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
     return out;
   };
 
   const commit = async () => {
-    if (!ready || firstOpen !== -1 || next > 20) return;
+    if (!ready || !savantDone || firstOpen !== -1 || next > 20) return;
     setBusy(true); setError("");
     const patch: Partial<Character> = {
       maxHp: newMaxHp,
@@ -281,6 +291,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (selectedOption?.packId) patch.sporesPackId = selectedOption.packId;
     if (needsTerrain && terrain) patch.landTerrain = terrain;
     if (needsBonus && bonus) patch.landBonusCantrip = bonus;
+    if (newSavant.length) patch.savantSpells = savantBook;
     if (loreChanged && validLoreSpells(lorePicks, lorePool)) patch.loreSpells = lorePicks;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
@@ -302,7 +313,7 @@ export default function LevelUp(p: LevelUpProps) {
     }
   };
 
-  const touched = loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
+  const touched = Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -380,7 +391,7 @@ export default function LevelUp(p: LevelUpProps) {
                     ))}
                     {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
                 </div>
               )}
             </div>
@@ -659,6 +670,8 @@ export default function LevelUp(p: LevelUpProps) {
         {((step === "features" && mode === "subclass" && needsLore) || (step === "spells" && (needsLore || mayReplaceLore))) &&
           <LoreSpellChoice rules={R} options={lorePool} value={lorePicks} onChange={setLoreDraft}
             original={mayReplaceLore ? oldLore : undefined} />}
+        {savantChoices.length > 0 && step === (mode === "subclass" ? "features" : "spells") &&
+          <SavantSpellChoice rules={R} picks={savantChoices} value={savantBook} book={finalSpells} onChange={setSavantDraft} />}
         {step === "spells" && renderSpells()}
         {step === "summary" && renderSummary()}
       </div>

@@ -1,3 +1,4 @@
+import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
 import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
@@ -23,7 +24,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells"];
+const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -75,6 +76,14 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   } else if (current.loreSpells && rules
     && !validLoreSpells(current.loreSpells, loreSpellOptions(rules, after.level, after.spells))) {
     throw invalidEdit();
+  }
+  if (!hasEvocationSavant(after)) {
+    if (after.savantSpells !== undefined && Object.hasOwn(fields, "savantSpells")) throw invalidEdit();
+    if (current.savantSpells !== undefined) fields.savantSpells = undefined;
+  } else if (current.savantSpells !== undefined || after.savantSpells !== undefined || !hasEvocationSavant(current)) {
+    // Guided level-up owns tier additions; a queued rebuild cannot overwrite or backfill them.
+    if (!rules || !validSavantTransition(rules, current, after)
+      || (hasEvocationSavant(current) && !sameValue(current.savantSpells, after.savantSpells))) throw invalidEdit();
   }
   // The pending request can never issue or consume a still-valid DM rest release.
   const remainsRevisedLand = revisedLand(after);

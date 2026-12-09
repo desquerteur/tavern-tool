@@ -1,3 +1,4 @@
+import { rules2024 } from "../src/rules/2024";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pendingEditFields, reviewedPendingEdit } from "../src/lib/pendingEdits";
@@ -74,7 +75,6 @@ test("approval validates request ownership and restricts writes to rebuild mecha
 });
 
 test("Lore selections on a queued rebuild cannot overwrite a concurrently chosen pair", async () => {
-  const { rules2024 } = await import("../src/rules/2024");
   const request = makeRequest({ loreSpells: ["Guidance", "Fireball"] });
   const extras = { className: "Bard", subclass: "College of Lore", level: 6 };
   const sheet = makeSheet(request, { ...extras, landTerrain: undefined, landRestCampaign: undefined });
@@ -88,4 +88,19 @@ test("Lore selections on a queued rebuild cannot overwrite a concurrently chosen
   const rebuild = makeRequest({ level: 5 });
   assert.deepEqual(pendingEditFields({ ...sheet, pendingEdit: rebuild, loreSpells: ["Guidance", "Fireball"] },
     rebuild, "player", rules2024), { level: 5, loreSpells: undefined });
+});
+
+test("DM approval preserves earned Savant entries and validates a first subclass pair", () => {
+  const pair = { first: "Magic Missile", second: "Shatter" };
+  const entry = makeRequest({ subclass: "Evoker", savantSpells: pair });
+  const wizard = makeSheet(entry, { className: "Wizard", subclass: undefined, landTerrain: undefined, landRestCampaign: undefined });
+  assert.deepEqual(pendingEditFields(wizard, entry, "player", rules2024), entry.changes);
+  assert.throws(() => pendingEditFields({ ...wizard, spells: ["Shatter"] }, entry, "player", rules2024), /ungültige Felder/);
+  const old = { ...wizard, subclass: "Evoker", level: 5, savantSpells: { ...pair, 5: "Fireball" } };
+  assert.throws(() => pendingEditFields({ ...old, pendingEdit: entry }, entry, "player", rules2024), /ungültige Felder/);
+  const overlap = makeRequest({ spells: ["Fireball"] });
+  assert.throws(() => pendingEditFields({ ...old, pendingEdit: overlap }, overlap, "player", rules2024), /ungültige Felder/);
+  const leave = makeRequest({ className: "Fighter", subclass: null });
+  assert.deepEqual(pendingEditFields({ ...old, pendingEdit: leave }, leave, "player", rules2024),
+    { className: "Fighter", subclass: undefined, savantSpells: undefined });
 });

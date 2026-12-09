@@ -75,7 +75,8 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
     if (changes.length) {
       tx.set(history, {
         by: dmUid, byName: dmName ?? "", changes, pending: false, at: serverTimestamp(),
-        summary: [`Freigegeben (Antrag von ${pending.byName || "Spieler"})`, applied.landTerrain, applied.landBonusCantrip, Array.isArray(applied.loreSpells) ? applied.loreSpells.join(", ") : undefined]
+        summary: [`Freigegeben (Antrag von ${pending.byName || "Spieler"})`, applied.landTerrain, applied.landBonusCantrip, Array.isArray(applied.loreSpells) ? applied.loreSpells.join(", ") : undefined,
+          applied.savantSpells ? "Evocation Savant: " + Object.values(applied.savantSpells).join(", ") : undefined]
           .filter(Boolean).join(" · "),
       });
     }
@@ -96,6 +97,7 @@ export async function rejectPendingEdit(uid: string, id: string, pending: Pendin
 
 export const FIELD_LABELS: Record<string, string> = {
   loreSpells: "College of Lore · Zauber",
+  savantSpells: "Evocation Savant · Spellbook",
   name: "Name", className: "Klasse", subclass: "Subklasse", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",

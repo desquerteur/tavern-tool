@@ -70,13 +70,14 @@ pagination and row schema are checked, but only text from the hash-pinned publis
 The [audit](src/data/officialSrd/audit.json) records data digests and name/core-value differences. For example, the
 Open5e entries for variant swarms and the 2024 Giant Fly do not imply standalone stat blocks in these monster sections.
 
-**Scheduled refresh design (review gate, no unattended release):** Schedule a weekly local Autark check on the lexivers
-checkout of the intended release branch. Use Python 3.13 with PyMuPDF 2.2 (ops-only, not an app dependency) and run
+**Scheduled refresh (review gate, no unattended release):** Autark routine `sch_0ax4tnr9` runs on lexivers every Tuesday
+at 08:20 Europe/Berlin, starting 15 December 2026, against the intended release branch. It uses Python 3.13 with PyMuPDF
+2.2 (ops-only, not an app dependency) to run
 `python scripts/refresh-official-srd.py`. Do not track a separate copy of the PDFs; the check downloads them, confirms the
 publisher's current release index and the exact PDF bytes, queries Open5e, and compares regenerated snapshots and the audit
-to the checkout. The default check is read-only. Report a nonzero exit to the maintainer; leave published assets in place.
-A new edition, changed PDF checksum, source mismatch or comparison drift requires a review, not a bypass. No reliance on
-GitHub Actions or a write-capable hosting job; registration is separate from build and deployment.
+to the checkout. The scheduled check is read-only. Any nonzero exit, including a new edition, changed PDF checksum, source mismatch
+or comparison drift, triggers maintainer review. The routine never writes, commits or publishes unreviewed content; assets
+stay in place until the reviewed release path below. The check does not rely on GitHub Actions or a write-capable hosting job.
 
 To review a same-source refresh, run `python scripts/refresh-official-srd.py --output .scratch/srd-review` and compare
 the staged files and audit with the live branch; confirm source and textual changes against the PDFs. For a publisher revision,
