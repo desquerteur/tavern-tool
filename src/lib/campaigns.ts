@@ -536,10 +536,10 @@ const dmRef = (id: string, name: string) => doc(db, "campaigns", id, "dm", name)
 export const watchHiddenInventory = (id: string, cb: (inv: PartyInventory) => void, onError: (e: Error) => void) =>
   onSnapshot(dmRef(id, "inventory"), (d) => {
     const data = d.data() as Partial<PartyInventory> | undefined;
-    cb({ items: data?.items ?? [], coins: { ...EMPTY_INVENTORY.coins, ...(data?.coins ?? {}) } });
+    cb({ items: data?.items ?? [], coins: { ...EMPTY_INVENTORY.coins, ...(data?.coins ?? {}) }, coinLog: data?.coinLog ?? [] });
   }, onError);
 export const saveHiddenInventory = (id: string, inv: PartyInventory) =>
-  setDoc(dmRef(id, "inventory"), JSON.parse(JSON.stringify(inv)));
+  setDoc(dmRef(id, "inventory"), JSON.parse(JSON.stringify({ items: inv.items })), { merge: true });
 
 export const watchDmNotes = (id: string, cb: (notes: string) => void, onError: (e: Error) => void) =>
   onSnapshot(dmRef(id, "notes"), (d) => cb(String(d.data()?.text ?? "")), onError);

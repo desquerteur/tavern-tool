@@ -182,6 +182,12 @@ describe("state and DM data", () => {
   ok("member writes initiative", () => set("p1", `${C}/state/initiative`, { order: [1] }));
   ok("DM reads DM notes", () => read("dm", `${C}/dm/notes`));
   ok("DM writes DM notes", () => set("dm", `${C}/dm/notes`, { text: "y" }));
+  ok("DM creates private purse with history", () => set("dm", `${C}/dm/inventory`, {
+    items: [], coins: { gp: 500 }, coinLog: [{ t: 1, delta: { gp: 1 }, note: "Private loot" }],
+  }));
+  no("player reads private purse", () => read("p1", `${C}/dm/inventory`));
+  no("player changes private purse", () => set("p1", `${C}/dm/inventory`, { coins: { gp: 999 } }));
+  no("outsider reads private purse", () => read("p3", `${C}/dm/inventory`));
   no("player writes inventory", () => set("p1", `${C}/state/inventory`, { items: [1] }));
   no("player writes settings", () => set("p1", `${C}/state/settings`, { x: 2 }));
   no("outsider reads inventory", () => read("p3", `${C}/state/inventory`));

@@ -168,7 +168,18 @@ export async function changeCharacterCoins(uid: string, charId: string, delta: P
 /** Group funds (campaigns/{id}/state/inventory): coins and their log only; items stay untouched. */
 export async function changeGroupCoins(campaignId: string, delta: Partial<Coins>, note?: string,
   by?: { uid: string; name?: string }, undoLast = false) {
-  const ref = doc(db, "campaigns", campaignId, "state", "inventory");
+  return changeCampaignCoins(campaignId, false, delta, note, by, undoLast);
+}
+
+/** Private DM purse: the same transaction semantics, protected by DM-only document rules. */
+export async function changeHiddenCoins(campaignId: string, delta: Partial<Coins>, note?: string,
+  by?: { uid: string; name?: string }, undoLast = false) {
+  return changeCampaignCoins(campaignId, true, delta, note, by, undoLast);
+}
+
+async function changeCampaignCoins(campaignId: string, hidden: boolean, delta: Partial<Coins>, note?: string,
+  by?: { uid: string; name?: string }, undoLast = false) {
+  const ref = doc(db, "campaigns", campaignId, hidden ? "dm" : "state", "inventory");
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const data = (snap.data() ?? {}) as { coins?: Coins; coinLog?: CoinLogEntry[] };
@@ -181,7 +192,7 @@ export async function changeGroupCoins(campaignId: string, delta: Partial<Coins>
       log = log.slice(1);
     }
     const coins = add(purse, d);
-    if (isNegative(coins)) throw new Error("Nicht genug Münzen in der Gruppenkasse.");
+    if (isNegative(coins)) throw new Error(hidden ? "Nicht genug Münzen im versteckten Geldbeutel." : "Nicht genug Münzen in der Gruppenkasse.");
     const coinLog = undoLast ? log : [logEntry(d, note, by), ...log].slice(0, LOG_MAX);
     if (snap.exists()) tx.update(ref, { coins, coinLog });
     else tx.set(ref, { items: [], coins, coinLog });

@@ -20,7 +20,7 @@ import { Banner } from "./CampaignBanner";
 import CampaignWizard, { type WizardResult } from "./CampaignWizard";
 import { CoinPurse } from "../components/CoinPurse";
 import {
-  COIN_KEYS, COIN_LABEL, COIN_NAME, add as addCoins, applyDelta, changeCharacterCoins, changeGroupCoins, diff as coinDiff,
+  COIN_KEYS, COIN_LABEL, COIN_NAME, add as addCoins, applyDelta, changeCharacterCoins, changeGroupCoins, changeHiddenCoins, diff as coinDiff,
   fmtDelta, negate, normalize as normalizeCoins, pay as payCoins, split as splitCoins, type CoinKey,
 } from "../lib/coins";
 import "./Play.css";
@@ -225,6 +225,8 @@ interface Actions {
   /** Gruppenkasse: signed delta per denomination (transaction). */
   groupCoins(delta: Partial<Coins>, note?: string): Promise<unknown>;
   undoGroupCoins(): Promise<unknown>;
+  hiddenCoins(delta: Partial<Coins>, note?: string): Promise<unknown>;
+  undoHiddenCoins(): Promise<unknown>;
   /** DM: coins into a character's purse, optionally taken from the group funds. */
   giveCoins(r: CharacterRef, delta: Partial<Coins>, note: string | undefined, fundsDelta: Partial<Coins> | null): Promise<unknown>;
 }
@@ -296,6 +298,8 @@ function LiveDetail({ id, user }: { id: string; user: User }) {
     decideRequest: (rid, status) => api.decideRequest(id, rid, status),
     groupCoins: (delta, note) => changeGroupCoins(id, delta, note, me),
     undoGroupCoins: () => changeGroupCoins(id, {}, undefined, me, true),
+    hiddenCoins: (delta, note) => changeHiddenCoins(id, delta, note, me),
+    undoHiddenCoins: () => changeHiddenCoins(id, {}, undefined, me, true),
     giveCoins: async (r, delta, note, funds) => {
       // Funds first: if they can't cover it, nothing reaches the character; a failed gift is booked back.
       if (funds) await changeGroupCoins(id, funds, note ? `${note} → ${r.name}` : `an ${r.name}`, me);
@@ -333,7 +337,7 @@ function DemoDetail() {
     saveNotes: (notes) => ok(setCampaign((c) => ({ ...c, notes }))),
     saveDmNotes: (t) => ok(setDmNotes(t)),
     saveInventory: (inv) => ok(setInventory(inv)),
-    saveHidden: (inv) => ok(setHidden(inv)),
+    saveHidden: (inv) => ok(setHidden((current) => ({ ...current, items: inv.items }))),
     setLevel: (level) => ok(setCampaign((c) => ({ ...c, level: clampLevel(level) }))),
     levelUp: async () => {
       setCampaign((c) => ({
@@ -367,6 +371,18 @@ function DemoDetail() {
       const coins = addCoins(inventory.coins, last.delta, -1);
       if (COIN_KEYS.some((k) => coins[k] < 0)) throw new Error("Nicht genug Münzen in der Gruppenkasse.");
       setInventory((inv) => ({ ...inv, coins, coinLog: rest }));
+    },
+    hiddenCoins: async (delta, note) => {
+      const result = applyDelta(normalizeCoins(hidden.coins), hidden.coinLog ?? [], delta, note, { uid: DEMO_DM, name: "Mira" });
+      if ("error" in result) throw new Error(result.error);
+      setHidden((inv) => ({ ...inv, coins: result.coins, coinLog: result.coinLog }));
+    },
+    undoHiddenCoins: async () => {
+      const [last, ...rest] = hidden.coinLog ?? [];
+      if (!last) return;
+      const coins = addCoins(hidden.coins, last.delta, -1);
+      if (COIN_KEYS.some((key) => coins[key] < 0)) throw new Error("Nicht genug Münzen im versteckten Geldbeutel.");
+      setHidden((inv) => ({ ...inv, coins, coinLog: rest }));
     },
     giveCoins: async (r, _delta, note, funds) => {
       if (funds) {
@@ -808,13 +824,20 @@ function Inventory({ ctx }: { ctx: Ctx }) {
       <InventoryPanel ctx={ctx} title="Gruppeninventar" inv={d.inventory} editable={isDm} noCoins
         save={(inv) => run(a.saveInventory(inv))} />
       {isDm && (
-        <InventoryPanel ctx={ctx} title="Versteckt (nur DM)" hidden inv={d.hidden} editable
+        <>
+        <section className="card camp-funds">
+          <CoinPurse title="Versteckter Geldbeutel (nur DM)" coins={normalizeCoins(d.hidden.coins)} log={d.hidden.coinLog ?? []}
+            onChange={(delta, note) => a.hiddenCoins(delta, note)} onUndo={() => a.undoHiddenCoins()}
+            showWeight={settingsOf(d.campaign).encumbrance} />
+        </section>
+        <InventoryPanel ctx={ctx} title="Versteckt (nur DM)" hidden inv={d.hidden} editable noCoins
           save={(inv) => run(a.saveHidden(inv))}
           reveal={(item) => {
             run(a.saveHidden({ ...d.hidden, items: d.hidden.items.filter((x) => x.id !== item.id) }));
             run(a.saveInventory({ ...d.inventory, items: [...d.inventory.items, item] }));
             ctx.toast(`${item.name} aufgedeckt`);
           }} />
+        </>
       )}
       {!isDm && <p className="muted">Das Inventar verwaltet der DM.</p>}
     </div>
