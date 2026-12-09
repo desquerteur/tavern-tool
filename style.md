@@ -112,3 +112,8 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - Screenshot: checkbox "Screenshot anhängen" (22px, red accent) → captures the page without the dialog → editor. Preview max 260px high on black, actions Bearbeiten / Neu aufnehmen / Entfernen.
 - Editor (`FeedbackEditor.tsx`): toolbar of 44px chips (■ Schwärzen, ✎ Stift, ⬚ Zuschneiden, ⌫ Entfernen; active = gold border/text) + ↶ ↷; canvas on #0b0b0d, max 58dvh; black boxes #000 baked into the pixels, pen #e5322d, crop dims outside with rgba(0,0,0,.55) and a dashed gold frame. Actions: Abbrechen / Neu aufnehmen / Bild hochladen / Übernehmen (primary).
 - `/feedback` page: admin inbox ("Feedback-Eingang") or "Mein Feedback": filter selects (Art, Status), cards with pills (Bug dark red, Feature dark gold, Neu red, In Arbeit blue, Erledigt green), detail card with context list, console errors in monospace on #0b0b0d, screenshot zoom overlay on black.
+
+## Ruleset and guided advancement
+- Builder and campaign setup put the ruleset choice on the first step, using existing dark cards, 44 px controls and the red selected state. Existing records default to 2024; campaign rulesets are immutable.
+- Level-up uses the existing builder step pills inside a full-screen mobile overlay and a centred desktop dialog. HP rolls show the locked die; summary precedes the single commit. ASI, subclass, spells and class choices use the same cards/chips as the builder. Layout: src/pages/LevelUp.css.
+- This is a guided SRD single-class workflow, not an automatic implementation of every feature. Choice records and SRD feature descriptions remain visible for manual adjudication.

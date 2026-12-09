@@ -8,22 +8,24 @@ import {
 } from "../lib/characters";
 import { fmtTime, lockRoll, parseScopeId, resetRolls, scopeOf, watchPlayerRolls, type RollRecord } from "../lib/rolls";
 import type { HistoryEntry } from "../lib/types";
-import { classColor, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
+import { classColor, refreshOwnRef, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
 import { afterRollShown, emitRoll, type RollKind } from "../lib/rollEvents";
 import { rollLabel } from "../lib/labels";
 import { setRollContext } from "../lib/rollLog";
 import { fmtMod, mod, type Ability, type Character } from "../lib/types";
-import { ABILITIES, ABILITY_NAMES, BACKGROUNDS, SKILLS, SPECIES, getClass, profBonus } from "../data/srd";
-import { classSpells, getSpell } from "../data/spellDetails";
+import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
+
 import {
-  SUBCLASS_LEVEL, expertiseCount, featuresFor, isClassFeatureName, spellSlots, subclassOf, SCHOLAR_SKILLS, type SlotRow,
+  SCHOLAR_SKILLS, type SlotRow,
 } from "../data/progression";
 import { DEMO_CHARACTER } from "../data/demo";
-import { advance, armorClass } from "../lib/rules";
+import { useRules } from "../rules";
+import LevelUp from "./LevelUp";
+import { subclassLevelFor, subclassOptions } from "../lib/levelup";
 import {
-  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, cantripLimit, limitedUses, parseWeapon, preparedLimit,
+  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, limitedUses, parseWeapon,
   type LimitedUse, type SheetCharacter,
 } from "./sheetData";
 import { CoinChip, CoinPurse } from "../components/CoinPurse";
@@ -95,6 +97,7 @@ export default function Sheet() {
   const canEdit = true;
 
   const [c, setC] = useState<Sheet | undefined>(isDemo ? demoChar : undefined);
+  const { rules: R, ready: rulesReady } = useRules(c?.ruleset);
   const [error, setError] = useState("");
   const [toast, setToast] = useState<Toast>();
   const [history, setHistory] = useState<Toast[]>([]);
@@ -119,6 +122,9 @@ export default function Sheet() {
   const [campOwner, setCampOwner] = useState<string>();
   const [campMembers, setCampMembers] = useState<string[]>([]);
   const [lvlDraft, setLvlDraft] = useState<Partial<Sheet> | null>(null); // level-up waiting for its spell picks
+  const [wizard, setWizard] = useState<"" | "level" | "subclass">(""); // level-up / subclass wizard
+  const [imported, setImported] = useState<ContentEntry[]>([]);           // own imported subclasses + feats
+  const [campLevel, setCampLevel] = useState<number>();
   const [dmRolls, setDmRolls] = useState<RollRecord[]>([]);
   const [changeLog, setChangeLog] = useState<HistoryEntry[]>([]);
   const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
@@ -147,6 +153,7 @@ export default function Sheet() {
       setSettings(camp ? settingsOf(camp) : undefined);
       setCampOwner(camp?.ownerId);
       setCampMembers(camp?.members ?? []);
+      setCampLevel(typeof camp?.level === "number" ? camp.level : undefined);
       if (paramUid) setPlayerName(camp?.memberNames?.[paramUid]);
     }, () => setSettings(undefined));
   }, [campaignId, paramUid, isDemo]);
@@ -181,6 +188,18 @@ export default function Sheet() {
     return () => { live = false; };
   }, [allowHomebrew, ownSheet, user]);
 
+  // Imported subclasses and feats (level-up wizard): own packs, outside a campaign or if the campaign allows imports.
+  const inCampaign = !!campaignId;
+  useEffect(() => {
+    if (!ownSheet || !user || (inCampaign && !allowHomebrew)) { setImported([]); return; }
+    let live = true;
+    listPacks(user.uid)
+      .then((packs) => Promise.all(packs.filter((p) => p.counts.subclass || p.counts.feat).map((p) => loadEntries(user.uid, p.id))))
+      .then((lists) => { if (live) setImported(lists.flat().filter((e) => e.type === "subclass" || e.type === "feat")); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [allowHomebrew, ownSheet, user, inCampaign]);
+
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   useEffect(() => {
     tabBar.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -198,7 +217,7 @@ export default function Sheet() {
     );
   }
   if (error) return <div className="sh-page"><p className="sh-error">{error}</p><Link to="/characters">Zurück</Link></div>;
-  if (!c || !id) return <div className="sh-page muted">Lädt…</div>;
+  if (!c || !id || !rulesReady) return <div className="sh-page muted">Lädt…</div>;
 
   // ---- Derived values (old documents may lack optional or even list fields) ----
   const equipment = c.equipment ?? [];
@@ -215,7 +234,7 @@ export default function Sheet() {
   const deathSaves = c.deathSaves ?? { success: 0, fail: 0 };
 
   const prof = profBonus(c.level);
-  const cls = getClass(c.className);
+  const cls = R.getClass(c.className);
   const hitDie = cls?.hitDie ?? 8;
   const hitDiceUsed = Math.min(c.level, c.hitDiceUsed ?? 0);
   const alert = features.some((f) => f.startsWith("Alert"));
@@ -224,17 +243,18 @@ export default function Sheet() {
   const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
   const skillMod = (s: string) => mod(c.abilities[SKILLS[s]])
     + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack);
-  const expertiseMax = expertiseCount(c.className, c.level);
+  const expertiseMax = R.expertiseCount(c.className, c.level);
   const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
-  const slots = spellSlots(c.className, c.level);
-  const equipmentAc = armorClass(equipment, c.abilities, c.className, c.level, c.subclass);
-  const classFeatures = featuresFor(c.className, c.level, c.subclass);
-  const otherFeatures = features.filter((f) => !isClassFeatureName(c.className, f));
+  const slots = R.spellSlots(c.className, c.level);
+  const equipmentAc = R.armorClass(equipment, c.abilities, c.className, c.level, c.subclass);
+  const classFeatures = R.featuresFor(c.className, c.level, c.subclass);
+  const otherFeatures = features.filter((f) => !R.isClassFeatureName(c.className, f));
   const color = classColor(c.className);
-  const hpPct = c.maxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / c.maxHp) * 100)) : 0;
-  const background = BACKGROUNDS.find((b) => b.name === c.background);
-  const species = SPECIES.find((s) => s.name === c.species);
+  const effectiveMaxHp = R.exhaustionMaxHp(c.maxHp, exhaustion);
+  const hpPct = effectiveMaxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / effectiveMaxHp) * 100)) : 0;
+  const background = R.backgrounds.find((b) => b.name === c.background);
+  const species = R.species.find((s) => s.name === c.species);
   const casterMod = cls?.caster ? mod(c.abilities[cls.caster]) : 0;
   const spellAtk = casterMod + prof;
   const spellDc = 8 + casterMod + prof;
@@ -249,7 +269,7 @@ export default function Sheet() {
     : [fmtHours(rest.shortHours ?? 1), fmtHours(rest.longHours ?? 8)];
   const mayRest = canEdit && (isDm || (rest.playersMayRest ?? true));
   const longRestHp = rest.longRestHp ?? "all";
-  const longRestHitDice = rest.longRestHitDice ?? "all";
+  const longRestHitDice = settings ? rest.longRestHitDice ?? (R.id === "5e-2014" ? "half" : "all") : R.id === "5e-2014" ? "half" : "all";
   const showXp = settings?.progression === "xp";
   const xp = c.xp ?? 0;
   // Player in a campaign without "freies Bearbeiten": class, spells, expertise … change only with a level-up
@@ -282,11 +302,12 @@ export default function Sheet() {
     campaignId: isDemo ? null : c.campaignId ?? null,
   });
   const d20 = (label: string, bonus: number, kind: RollKind) => {
-    const total = bonus - 2 * exhaustion;
-    const r = rollDice(`1d20${total >= 0 ? "+" : ""}${total}`);
+    const effect = R.exhaustionD20((kind === "attack" || kind === "spell") ? "attack" : kind === "save" ? "save" : kind === "initiative" ? "initiative" : kind === "deathsave" ? "deathsave" : "skill", exhaustion);
+    const total = bonus + effect.bonus;
+    const r = rollDice(`${effect.disadvantage ? "2d20kl1" : "1d20"}${total >= 0 ? "+" : ""}${total}`);
     announce(r, label, kind);
     rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
-      detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${exhaustion ? ` −${2 * exhaustion} Exhaustion` : ""}` });
+      detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
   const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage") => {
@@ -299,7 +320,7 @@ export default function Sheet() {
   };
 
   const healBy = (n: number, extra: Partial<Sheet> = {}) =>
-    patch({ currentHp: Math.min(c.maxHp, c.currentHp + n), ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}), ...extra });
+    patch({ currentHp: Math.min(effectiveMaxHp, c.currentHp + n), ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}), ...extra });
 
   const amountNum = Math.max(0, Math.floor(Number(amount) || 0));
   // Damage consumes temporary Hit Points first.
@@ -350,35 +371,30 @@ export default function Sheet() {
     }
   };
 
-  const levelUp = async () => {
-    const method = settings?.hpMethod ?? "average";
-    const avg = hitDie / 2 + 1;
-    const next = c.level + 1;
-    if (!window.confirm(`Auf Level ${next} aufsteigen? Hit Points: ${method === "roll" ? `d${hitDie} würfeln (einmalig)` : method === "max" ? "Maximalwert" : "Durchschnittswert"}.`)) return;
-    // The subclass comes with the level-up write (rules allow it only together with level + 1).
-    const needSub = next >= SUBCLASS_LEVEL && !c.subclass ? subclassOf(c.className) : undefined;
-    const base: Partial<Sheet> = advance(c, next, needSub ?? c.subclass);
-    let delta = 0;
-    if (method === "roll") {
-      const r = await levelUpDie(next);
-      delta = r - avg;
-      rollToast({ label: `Level Up – Hit Points (d${hitDie})`, total: Math.max(1, r + mod(c.abilities.con)), detail: `d${hitDie} (${r}) ${fmtMod(mod(c.abilities.con))} · 🔒 gespeichert` });
-    } else if (method === "max") delta = hitDie - avg;
-    if (delta && base.maxHp !== undefined) {
-      base.maxHp = Math.max(1, base.maxHp + delta);
-      base.currentHp = Math.max(0, Math.min(base.maxHp, (base.currentHp ?? c.currentHp) + delta));
-    }
-    if (cls?.caster && editLocked) {
-      // Spell picks for the new level go into the same write as level + 1.
-      setLvlDraft({ ...base, spells: [...spells], preparedSpells: c.preparedSpells });
-      setSearch("");
-      setSheet("manage");
+  // Level-up: the guided wizard (LevelUp.tsx). In a DM-controlled campaign a player levels up only up to the
+  // campaign level, when the DM released it ("Gruppe aufsteigen") or – with XP progression – once the XP suffice.
+  const xpEnough = c.level < 20 && xp >= XP_TABLE[Math.min(19, c.level)];
+  const levelBlocked = editLocked && !c.pendingLevelUp
+    && (showXp ? !xpEnough : campLevel !== undefined && c.level >= campLevel);
+  const levelUp = () => {
+    if (levelBlocked) {
+      showToast({ label: "Stufenaufstieg gesperrt", detail: showXp ? `Noch ${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString("de-AT")} XP bis Stufe ${c.level + 1}.` : "Der DM gibt den nächsten Stufenaufstieg frei (Gruppe aufsteigen)." });
       return;
     }
-    patch(base);
-    if (ownerUid && id && !isDemo && user) {
-      logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(base), { summary: `Level Up auf ${next}` });
-    }
+    setWizard("level");
+  };
+  /** Rolls the level-up HP die once (locked roll) and shows it. */
+  const rollHpDie = async (level: number) => {
+    const r = await levelUpDie(level);
+    rollToast({ label: rollLabel.levelUpHp(level, hitDie), total: r, detail: `d${hitDie} (${r}) · 🔒 gespeichert` });
+    return r;
+  };
+  /** One write for the whole level-up (rules: level-up keys only with level + 1, or a first subclass). */
+  const commitLevelUp = async (p: Partial<Character>, summary: string) => {
+    if (isDemo || !ownerUid || !id) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
+    await patchCharacter(ownerUid, id, p);
+    if (user) logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
+    if (c.campaignId && (p.level || p.subclass)) refreshOwnRef(c.campaignId, id, { level: p.level ?? c.level }).catch(() => {});
   };
   const finishLevelUp = () => {
     if (!lvlDraft) return;
@@ -448,7 +464,7 @@ export default function Sheet() {
     setMenuOpen(false);
     if (!window.confirm(`Lange Rast (${longLabel}): ${longRestHp === "all" ? "alle Hit Points" : "halbe Hit Points"}, ${longRestHitDice === "all" ? "alle" : "die Hälfte der"} Hit Dice und alle Spell Slots zurück?`)) return;
     const regain = longRestHitDice === "all" ? c.level : Math.max(1, Math.floor(c.level / 2));
-    const hp = longRestHp === "all" ? c.maxHp : Math.min(c.maxHp, c.currentHp + Math.floor(c.maxHp / 2));
+    const hp = longRestHp === "all" ? effectiveMaxHp : Math.min(effectiveMaxHp, c.currentHp + Math.floor(effectiveMaxHp / 2));
     patch({
       currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "",
       hitDiceUsed: Math.max(0, hitDiceUsed - regain), deathSaves: { success: 0, fail: 0 },
@@ -462,7 +478,7 @@ export default function Sheet() {
     const { coins: typed, items: next } = splitEquipment(list);
     const fold = legacyCoins || COIN_KEYS.some((k) => typed[k]);
     patch({
-      equipment: next, ac: armorClass(next, c.abilities, c.className, c.level, c.subclass),
+      equipment: next, ac: R.armorClass(next, c.abilities, c.className, c.level, c.subclass),
       ...(fold ? { coins: addCoins(purse, typed) } : {}),
     } as Partial<Sheet>);
   };
@@ -524,7 +540,7 @@ export default function Sheet() {
   // ---- Spells ----
   const hbFor = (name: string) => homebrew.find((e) => e.name === name);
   const info = (name: string): SpellInfo | undefined => {
-    const s = getSpell(name);
+    const s = R.getSpell(name);
     if (s) return s;
     const e = hbFor(name);
     if (!e) return undefined;
@@ -539,8 +555,8 @@ export default function Sheet() {
   const isWizard = c.className === "Wizard";
   const prepared = c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0);
   const castable = spells.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s));
-  const cantripMax = cantripLimit(c.className, c.level);
-  const prepMax = preparedLimit(c.className, c.level);
+  const cantripMax = R.cantrips(c.className, c.level);
+  const prepMax = R.spellCount(c.className, c.level, c.abilities).count;
   const bookMax = 6 + 2 * (c.level - 1);
   const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
   const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
@@ -550,9 +566,9 @@ export default function Sheet() {
   const pLevel = lvlDraft?.level ?? c.level;
   const pSpells = lvlDraft?.spells ?? spells;
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
-  const pMaxSpellLevel = lvlDraft ? spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
-  const pCantripMax = cantripLimit(c.className, pLevel);
-  const pPrepMax = preparedLimit(c.className, pLevel);
+  const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
+  const pCantripMax = R.cantrips(c.className, pLevel);
+  const pPrepMax = R.spellCount(c.className, pLevel, c.abilities).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
   const pCantripCount = pSpells.filter((s) => levelOf(s) === 0).length;
   const pBookCount = pSpells.filter((s) => levelOf(s) > 0).length;
@@ -698,10 +714,10 @@ export default function Sheet() {
   const combatStats = (
     <section className="sh-stats" aria-label="Kampfwerte">
       <HpTag className="sh-hp" {...(canEdit ? { onClick: () => setSheet("hp") } : {})}
-        aria-label={`Hit Points ${c.currentHp} von ${c.maxHp}${canEdit ? ", tippen für Schaden oder Heilung" : ""}`}>
+        aria-label={`Hit Points ${c.currentHp} von ${effectiveMaxHp}${canEdit ? ", tippen für Schaden oder Heilung" : ""}`}>
         <span className="sh-label">Hit Points</span>
         <span className="sh-hp-nums">
-          <strong>{c.currentHp}</strong><span className="sh-hp-sep">/</span><span>{c.maxHp}</span>
+          <strong>{c.currentHp}</strong><span className="sh-hp-sep">/</span><span>{effectiveMaxHp}</span>
           {tempHp > 0 && <span className="sh-temp">+{tempHp} temp</span>}
         </span>
         <span className="sh-hp-bar"><span style={{ width: `${hpPct}%`, background: hpPct > 50 ? "var(--ok)" : hpPct > 20 ? "var(--gold)" : "var(--accent)" }} /></span>
@@ -730,7 +746,7 @@ export default function Sheet() {
         <span className="sh-label">Initiative</span>
       </button>
       <div className="sh-stat">
-        <strong className="sh-stat-val">{Math.max(0, c.speed - 5 * exhaustion)}<small>ft</small></strong>
+        <strong className="sh-stat-val">{R.exhaustionSpeed(c.speed, exhaustion)}<small>ft</small></strong>
         <span className="sh-label">Speed</span>
       </div>
       <div className="sh-stat">
@@ -1017,7 +1033,7 @@ export default function Sheet() {
           onClick={() => patch({ inspiration: !c.inspiration })}>{c.inspiration ? "★ Aktiv" : "☆ Keine"}</button>
       </div>
       <div className="sh-extra-row">
-        <span>Exhaustion <small className="muted">(−2 auf d20-Tests, −5 ft Speed pro Stufe)</small></span>
+        <span>Exhaustion <small className="muted">({R.exhaustionText})</small></span>
         <div className="row">
           <button className="sh-mini" disabled={!canEdit || exhaustion === 0} onClick={() => patch({ exhaustion: exhaustion - 1 })} aria-label="Exhaustion senken">−</button>
           <strong className="sh-count">{exhaustion}/6</strong>
@@ -1108,7 +1124,10 @@ export default function Sheet() {
           <div className="sh-actions">
             <button className="sh-rest" disabled={!mayRest} onClick={() => setSheet("short")} title={mayRest ? `Kurze Rast (${shortLabel})` : "Rasten löst der Spielleiter aus"}>☾ Kurze Rast</button>
             <button className="sh-rest" disabled={!mayRest} onClick={longRest} title={mayRest ? `Lange Rast (${longLabel})` : "Rasten löst der Spielleiter aus"}>☀ Lange Rast</button>
-            {c.level < 20 && cls ? <button className="primary sh-lvl" onClick={levelUp}>Level Up</button> : <span />}
+            {c.level < 20 && cls
+              ? <button className={`primary sh-lvl${levelBlocked ? " blocked" : ""}`} onClick={levelUp} aria-disabled={levelBlocked}
+                  title={levelBlocked ? "Der DM gibt den Stufenaufstieg frei" : "Stufenaufstieg"}>Level Up</button>
+              : <span />}
             <div className="sh-menu-wrap">
               <button className="sh-more" aria-label="Weitere Aktionen" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>⋯</button>
               {menuOpen && (
@@ -1146,17 +1165,17 @@ export default function Sheet() {
         </div>
       )}
 
-      {canEdit && c.level >= SUBCLASS_LEVEL && !c.subclass && subclassOf(c.className) && !pending && (
+      {canEdit && !isDm && c.pendingLevelUp && c.level < 20 && (
+        <div className="sh-levelup-banner">
+          <span><strong>Stufenaufstieg freigegeben!</strong> Der DM hat die Gruppe auf die nächste Stufe gebracht.</span>
+          <button className="primary" onClick={() => setWizard("level")}>Stufenaufstieg starten</button>
+        </div>
+      )}
+
+      {canEdit && !c.subclass && c.level >= subclassLevelFor(c.className, c.ruleset) && subclassOptions(c.className, imported, true, R.id).length > 0 && !pending && (
         <div className="sh-banner">
-          <span>Ab Level {SUBCLASS_LEVEL} hast du eine Subclass.</span>
-          <button className="primary" onClick={() => {
-            const p = advance(c, c.level, subclassOf(c.className));
-            // Locked campaign: the subclass outside a level-up goes to the DM as a request.
-            if (editLocked && user) patch({ pendingEdit: { changes: p, at: Date.now(), by: user.uid, byName: user.displayName ?? "" } });
-            else patch(p);
-          }}>
-            {subclassOf(c.className)} wählen{editLocked ? " (Antrag an DM)" : ""}
-          </button>
+          <span>Ab Stufe {subclassLevelFor(c.className, c.ruleset)} hast du eine Unterklasse.</span>
+          <button className="primary" onClick={() => setWizard("subclass")}>Unterklasse wählen</button>
         </div>
       )}
 
@@ -1253,7 +1272,7 @@ export default function Sheet() {
         <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
           <div className="sh-sheet" role="dialog" aria-label="Hit Points ändern" onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>Hit Points</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
-            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {c.maxHp}{tempHp > 0 && <span className="sh-temp"> +{tempHp} temp</span>}</div>
+            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp}{tempHp > 0 && <span className="sh-temp"> +{tempHp} temp</span>}</div>
             <input type="number" inputMode="numeric" min={0} autoFocus value={amount} placeholder="Betrag"
               aria-label="Betrag" onChange={(e) => setAmount(e.target.value)} />
             <div className="sh-sheet-btns">
@@ -1272,9 +1291,9 @@ export default function Sheet() {
         <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
           <div className="sh-sheet" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
-            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {c.maxHp} HP</div>
+            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
             <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(c.abilities.con))})</p>
-            <button onClick={spendHitDie} disabled={hitDiceUsed >= c.level || c.currentHp >= c.maxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
+            <button onClick={spendHitDie} disabled={hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
             <button className="primary" onClick={finishShortRest}>Rast beenden</button>
             <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten mit „Kurze Rast“ werden zurückgesetzt.</small>
           </div>
@@ -1307,7 +1326,7 @@ export default function Sheet() {
             <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
             <div className="sh-picker">
               {pickLevels.map((l) => {
-                const list = classSpells(c.className, l).filter((s) => !q || s.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
+                const list = R.classSpells(c.className, l).filter((s) => !q || s.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
                 if (!list.length) return null;
                 return (
                   <div key={l}>
@@ -1415,6 +1434,23 @@ export default function Sheet() {
             ) : <p className="muted">Für diesen Zauber liegen keine SRD-Daten vor.</p>}
           </div>
         </div>
+      )}
+
+      {wizard && (
+        <LevelUp
+          c={c}
+          mode={wizard}
+          hpMethod={settings?.hpMethod}
+          featsAllowed={settings ? settings.feats !== false : true}
+          allowImported={!c.campaignId || allowHomebrew}
+          imported={imported}
+          homebrewSpells={homebrew.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
+            .map((e) => ({ name: e.name, level: e.level ?? 1 }))}
+          ruleset={c.ruleset}
+          rollHp={rollHpDie}
+          onCommit={commitLevelUp}
+          onClose={() => setWizard("")}
+        />
       )}
 
       {toast && (

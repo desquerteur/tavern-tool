@@ -11,10 +11,13 @@ export interface Character {
   id?: string;
   ownerId: string;
   name: string;
+  /** Rules version: "5e-2014" (SRD 5.1) or "5e-2024" (SRD 5.2); missing = 2024 (src/rules getRuleset). */
+  ruleset?: "5e-2014" | "5e-2024";
   className: string;      // e.g. "Fighter"
   subclass?: string;
   species: string;        // SRD 5.2 "species" (race)
   background: string;
+  backgroundSkills?: string[];
   level: number;
   abilities: Abilities;   // final scores incl. bonuses
   maxHp: number;
@@ -35,13 +38,15 @@ export interface Character {
   // How the ability scores came about (kept so an edit cannot re-roll or switch method).
   abilityMethod?: "array" | "pointbuy" | "roll" | "manual";
   abilityBase?: Abilities;                              // before background bonuses
-  abilityBonus?: { plus2: Ability | ""; plus1: Ability | "" };
+  abilityBonus?: { plus2: Ability | ""; plus1: Ability | ""; choice?: Ability[] };
   abilitySlots?: Record<Ability, number | null>;        // ability -> index into array / rolled totals
   abilityRolls?: { dice: number[]; drop: number }[];    // copy of the locked 4d6 sets
   rollScope?: string;                                   // rolls.ts scopeId()
   appearance?: string;
   backstory?: string;
   preparedSpells?: string[];
+  /** The DM released a level-up ("Gruppe aufsteigen"); the sheet opens the level-up wizard. */
+  pendingLevelUp?: boolean;
   /** Mechanical change waiting for the DM (campaign without "freies Bearbeiten"). */
   pendingEdit?: PendingEdit | null;
   /** Coin purse (Geldbeutel); legacy characters carry coins as "15 GP" items in equipment instead. */
@@ -67,7 +72,7 @@ export interface HistoryEntry {
 }
 
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
-export const LOCKED_KEYS = ["className", "species", "background", "savingThrows", "skillProficiencies",
+export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "abilities", "spells", "expertise", "features", "maxHp"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS];

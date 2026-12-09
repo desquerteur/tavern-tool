@@ -291,6 +291,22 @@ const SUBCLASSES: Record<string, { name: string; features: Row[] }> = {
 
 export const subclassOf = (className: string): string | undefined => SUBCLASSES[className]?.name;
 
+/** SRD subclass of a class with all its features (level-up wizard). */
+export function srdSubclass(className: string): { name: string; features: Feature[] } | undefined {
+  const sub = SUBCLASSES[className];
+  return sub ? { name: sub.name, features: rows(sub.features, true) } : undefined;
+}
+
+/** Class (and SRD subclass) features gained exactly at `level`. */
+export function featuresAt(className: string, level: number, subclass?: string): Feature[] {
+  return featuresFor(className, level, subclass).filter((f) => f.level === level);
+}
+
+/** Levels at which the class gains Ability Score Improvement (19 = Epic Boon). */
+export function asiLevels(className: string): number[] {
+  return [...(CLASS_ROWS[className] ?? []).filter(([, n]) => n === "Ability Score Improvement").map(([l]) => l), 19];
+}
+
 /** All class and subclass features gained up to `level`, in level order. */
 export function featuresFor(className: string, level: number, subclass?: string): Feature[] {
   const sub = SUBCLASSES[className];

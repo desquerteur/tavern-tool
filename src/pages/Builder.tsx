@@ -14,20 +14,17 @@ import { emitRoll } from "../lib/rollEvents";
 import {
   LEVEL_UP_KEYS, LOCKED_KEYS, MECHANICAL_KEYS, fmtMod, mod, type Abilities, type Ability, type Character,
 } from "../lib/types";
-import {
-  ABILITIES, ABILITY_NAMES, BACKGROUNDS, CLASSES, SKILLS, SPECIES, STANDARD_ARRAY,
-  getClass, profBonus,
-} from "../data/srd";
-import { SCHOLAR_SKILLS, SUBCLASS_LEVEL, expertiseCount, spellSlots, subclassOf } from "../data/progression";
-import { ALL_SPELLS } from "../data/spellDetails";
+import { ABILITIES, ABILITY_NAMES, SKILLS, STANDARD_ARRAY, profBonus } from "../data/srd";
+import { SCHOLAR_SKILLS } from "../data/progression";
 import { BACKGROUND_META, SPECIES_META, classMeta } from "../data/classMeta";
-import { armorClass, maxHitPoints } from "../lib/rules";
+
+import { DEFAULT_RULESET, RULESETS, fitsRuleset, normalizeRuleset, loadRules, useRules, type Ruleset } from "../rules";
 import { add as addCoins, normalize as normalizeCoins, splitEquipment } from "../lib/coins";
 import "./Character.css";
 
-type StepId = "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
+type StepId = "rules" | "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
 const STEP_LABELS: Record<StepId, string> = {
-  class: "Klasse", species: "Spezies", abilities: "Attribute", background: "Hintergrund",
+  rules: "Regelwerk", class: "Klasse", species: "Spezies", abilities: "Attribute", background: "Hintergrund",
   equipment: "Ausrüstung", spells: "Zauber", finish: "Fertig",
 };
 const DEFAULT_SCORES: Abilities = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
@@ -36,25 +33,7 @@ const ALL_EIGHT: Abilities = { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 };
 const POINT_COST: Record<number, number> = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
 const POINT_BUDGET = 27;
 
-/** SRD 5.2 class tables: cantrips known [lvl1-3, lvl4-9, lvl10+]. */
-const CANTRIPS: Record<string, [number, number, number]> = {
-  Bard: [2, 3, 4], Cleric: [3, 4, 5], Druid: [2, 3, 4], Sorcerer: [4, 5, 6], Warlock: [2, 3, 4], Wizard: [3, 4, 5],
-};
-const FULL_PREP = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22];
-const HALF_PREP = [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15];
-/** SRD 5.2 class tables: prepared spells (level 1+) per character level. */
-const PREPARED: Record<string, number[]> = {
-  Bard: FULL_PREP, Cleric: FULL_PREP, Druid: FULL_PREP,
-  Sorcerer: [2, 4, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20, 21, 22],
-  Warlock: [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15],
-  Wizard: [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25],
-  Paladin: HALF_PREP, Ranger: HALF_PREP,
-};
-/** SRD 5.2 starting-gold alternative (instead of the equipment package). */
-const CLASS_GOLD: Record<string, number> = {
-  Barbarian: 75, Bard: 90, Cleric: 110, Druid: 50, Fighter: 155, Monk: 50,
-  Paladin: 150, Ranger: 150, Rogue: 100, Sorcerer: 50, Warlock: 100, Wizard: 55,
-};
+// Class tables (cantrips, prepared/known spells, starting gold) come from the rules engine (src/rules).
 const SCHOOLS = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
 const TIMES = [["action", "Action"], ["bonus", "Bonus Action"], ["reaction", "Reaction"], ["long", "Länger"]] as const;
 
@@ -71,6 +50,7 @@ interface CampaignSettings {
   allowedClasses?: string[];
   allowedSpecies?: string[];
   allowedBackgrounds?: string[];
+  ruleset?: string;
 }
 interface SpellCard {
   name: string; level: number; school: string; castingTime: string; ritual: boolean; concentration: boolean;
@@ -90,8 +70,6 @@ const timeKind = (t: string) => {
   const s = t.toLowerCase();
   return s.includes("bonus") ? "bonus" : s.includes("reaction") ? "reaction" : s.includes("action") ? "action" : "long";
 };
-const cantripMax = (cls: string, level: number) => CANTRIPS[cls]?.[level >= 10 ? 2 : level >= 4 ? 1 : 0] ?? 0;
-const preparedMax = (cls: string, level: number) => PREPARED[cls]?.[clampLevel(level) - 1] ?? 0;
 
 /** Selectable card with class-colored stripe; tapping the head expands details. */
 function ChoiceCard(props: {
@@ -134,7 +112,11 @@ export default function Builder() {
   const navigate = useNavigate();
   // Dev-only preview (signed out) for screenshots: /builder?preview&step=spells&cls=Wizard&level=3
   const preview = import.meta.env.DEV && params.has("preview");
-  const [stepId, setStepId] = useState<StepId>(() => (preview ? (params.get("step") as StepId) || "class" : "class"));
+  const [stepId, setStepId] = useState<StepId>(() =>
+    preview ? (params.get("step") as StepId) || "class" : !id && !campaignParam ? "rules" : "class");
+  // Rules version: chosen first for a solo character; a campaign dictates it; an existing character keeps its own.
+  const [ruleset, setRuleset] = useState<Ruleset>(() => normalizeRuleset(params.get("ruleset") ?? DEFAULT_RULESET));
+  const { rules: R, ready: rulesReady } = useRules(ruleset);
   const [existing, setExisting] = useState<Character>();
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
@@ -150,7 +132,10 @@ export default function Builder() {
   const [plus2, setPlus2] = useState<Ability | "">("");
   const [plus1, setPlus1] = useState<Ability | "">("");
   const [classSkills, setClassSkills] = useState<string[]>([]);
-  const [humanSkill, setHumanSkill] = useState("");
+  // Free skill picks of the species (2024 Human: 1, 2014 Half-Elf: 2) and free +1 picks (2014 Half-Elf).
+  const [speciesSkills, setSpeciesSkills] = useState<string[]>([]);
+  const [asiPicks, setAsiPicks] = useState<Ability[]>([]);
+  // 2014 custom background (SRD 5.1 has only the Acolyte): own name plus two skills.
   const [spells, setSpells] = useState<string[]>([]);
   const [subclass, setSubclass] = useState("");
   const [expertise, setExpertise] = useState<string[]>([]);
@@ -217,15 +202,24 @@ export default function Builder() {
 
   useEffect(() => {
     if (!id || !user) return;
-    getDoc(characterRef(user.uid, id)).then((snap) => {
+    getDoc(characterRef(user.uid, id)).then(async (snap) => {
       if (!snap.exists()) {
         setError("Charakter nicht gefunden.");
       } else {
         const c = snap.data() as Character;
-        const bgSkills = BACKGROUNDS.find((b) => b.name === c.background)?.skills ?? [];
-        const own = c.skillProficiencies.filter((s) => !bgSkills.includes(s));
-        const cls = getClass(c.className);
-        const extra = c.species === "Human" && cls && own.length > cls.skillCount ? own[own.length - 1] : "";
+        const rs = normalizeRuleset(c.ruleset);
+        const r = await loadRules(rs);
+        const sp = r.getSpecies(c.species);
+        const bg = r.getBackground(c.background);
+        const custom = rs === "5e-2014" && !bg && Boolean(c.background) && Boolean(c.backgroundSkills?.length);
+        const bgSkills = bg?.skills ?? (custom ? c.backgroundSkills ?? [] : []);
+        const own = c.skillProficiencies.filter((s) => !bgSkills.includes(s) && !(sp?.skills ?? []).includes(s));
+        const cls = r.getClass(c.className);
+        // Species skill picks are stored after the class skills.
+        const extraCount = sp?.skillChoice && cls ? Math.max(0, Math.min(sp.skillChoice, own.length - cls.skillCount)) : 0;
+        const extras = extraCount ? own.slice(own.length - extraCount) : [];
+        setRuleset(rs);
+        setAsiPicks((c.abilityBonus?.choice ?? []) as Ability[]);
         setExisting(c);
         setName(c.name);
         setLevel(c.level);
@@ -248,8 +242,8 @@ export default function Builder() {
         }
         setAppearance(c.appearance ?? "");
         setBackstory(c.backstory ?? "");
-        setClassSkills(own.filter((s) => s !== extra));
-        setHumanSkill(extra);
+        setClassSkills(own.filter((s) => !extras.includes(s)));
+        setSpeciesSkills(extras);
         setSpells(c.spells);
         setSubclass(c.subclass ?? "");
         setExpertise(c.expertise ?? []);
@@ -268,7 +262,7 @@ export default function Builder() {
       setCampaignOwner(data.ownerId);
       setCampaignMembers(data.members ?? []);
       if (s.allowHomebrew === undefined && typeof data.allowHomebrew === "boolean") s.allowHomebrew = data.allowHomebrew;
-      setSettings(s);
+      setSettings(s); if (!id) setRuleset(normalizeRuleset(s.ruleset));
       if (!id && s.startLevel) setLevel(clampLevel(s.startLevel));
       const allowed = s.abilityMethods?.length ? s.abilityMethods : null;
       if (!id && allowed && !allowed.includes("standard")) {
@@ -288,9 +282,9 @@ export default function Builder() {
     return () => { alive = false; };
   }, [user, settings.allowHomebrew]);
 
-  const cls = getClass(className);
+  const cls = R.getClass(className);
   const isCaster = Boolean(cls?.caster);
-  const steps: StepId[] = ["class", "species", "abilities", "background", "equipment", ...(isCaster ? ["spells" as const] : []), "finish"];
+  const steps: StepId[] = [...(!id && !campaignId ? ["rules" as const] : []), "class", "species", "abilities", "background", "equipment", ...(isCaster ? ["spells" as const] : []), "finish"];
   const stepIndex = Math.max(0, steps.indexOf(stepId));
   const step = steps[stepIndex];
 
@@ -306,22 +300,22 @@ export default function Builder() {
     window.scrollTo({ top: 0 });
   }
 
-  const homebrewSpecies = settings.allowHomebrew ? homebrew.filter((e) => e.type === "race") : [];
-  const homebrewBackgrounds = settings.allowHomebrew ? homebrew.filter((e) => e.type === "background") : [];
-  const srdSpecies = SPECIES.find((s) => s.name === speciesName);
+  const homebrewSpecies = settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "race") : [];
+  const homebrewBackgrounds = settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "background") : [];
+  const srdSpecies = R.species.find((s) => s.name === speciesName);
   const hbSpecies = homebrewSpecies.find((e) => e.name === speciesName);
   const species = srdSpecies ?? (hbSpecies
     ? { name: hbSpecies.name, speed: Number(/\d+/.exec(hbSpecies.info.Speed ?? "")?.[0] ?? 30), traits: [] as string[] }
     : undefined);
-  const srdBackground = BACKGROUNDS.find((b) => b.name === backgroundName);
+  const srdBackground = R.backgrounds.find((b) => b.name === backgroundName);
   const hbBackground = homebrewBackgrounds.find((e) => e.name === backgroundName);
   const background = srdBackground ?? (hbBackground
     ? { name: hbBackground.name, abilities: [...ABILITIES], skills: [] as string[], feat: "" }
     : undefined);
 
-  const visibleClasses = CLASSES.filter((c) => !settings.allowedClasses?.length || settings.allowedClasses.includes(c.name));
-  const visibleSpecies = SPECIES.filter((s) => !settings.allowedSpecies?.length || settings.allowedSpecies.includes(s.name));
-  const visibleBackgrounds = BACKGROUNDS.filter((b) => !settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(b.name));
+  const visibleClasses = R.classes.filter((c) => !settings.allowedClasses?.length || settings.allowedClasses.includes(c.name));
+  const visibleSpecies = R.species.filter((s) => !settings.allowedSpecies?.length || settings.allowedSpecies.includes(s.name));
+  const visibleBackgrounds = R.backgrounds.filter((b) => !settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(b.name));
   // Rolled ability sets: a tumbling animation, else the locked roll, else the copy stored on the character.
   const storedRolls = existing?.abilityRolls;
   const rolls: RollSet[] = ABILITY_KEYS.map((k, i) => {
@@ -360,15 +354,16 @@ export default function Builder() {
   const pointsSpent = ABILITIES.reduce((s, a) => s + POINT_COST[pointBuy[a]], 0);
 
   const abilities = { ...base };
-  if (plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
-  if (plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
+  if (R.abilityBonusSource === "background" && plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
+  if (R.abilityBonusSource === "background" && plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
 
-  const chosenSubclass = level >= SUBCLASS_LEVEL ? subclass || undefined : undefined;
+  if (R.abilityBonusSource === "species") { for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0; for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0; }
+  const chosenSubclass = level >= R.subclassLevel(className) ? subclass || undefined : undefined;
 
   // --- hit points per campaign hpMethod (default: average) ---
   const hpMethod = settings.hpMethod ?? "average";
   const conMod = mod(abilities.con || 10);
-  const avgHp = maxHitPoints(className, level, abilities.con || 10, speciesName, chosenSubclass);
+  const avgHp = R.maxHitPoints(className, level, abilities.con || 10, speciesName, chosenSubclass);
   const avgPerLevel = cls ? Math.max(1, cls.hitDie / 2 + 1 + conMod) : 0;
   // An edit that leaves class, level, subclass and CON alone keeps the stored max HP (sheet level-ups, DM changes).
   const keepRolledHp = Boolean(existing && existing.className === className && existing.level === level);
@@ -422,40 +417,41 @@ export default function Builder() {
 
   // --- starting gold per campaign startGold.mode (default: class amount) ---
   const goldMode = settings.startGold?.mode === "rolled" ? "roll" : settings.startGold?.mode ?? "class";
-  const goldRoll = (live("gold")?.total ?? 0) * 10;
+  const goldSpec = R.startingGold(className);
+  const goldRoll = (live("gold")?.total ?? 0) * goldSpec.mult;
   const [goldBusy, setGoldBusy] = useState(false);
   const rollGold = async () => {
     setGoldBusy(true);
-    try { await rollLocked("gold", { label: "Startgold (5d4 × 10 GP)", sides: 4, count: 5 }); } catch (e) { setError((e as Error).message); }
+    try { await rollLocked("gold", { label: `Startgold (${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP)`, sides: goldSpec.sides, count: goldSpec.count }); } catch (e) { setError((e as Error).message); }
     setGoldBusy(false);
   };
-  const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0 : goldMode === "roll" ? goldRoll : CLASS_GOLD[className] ?? 0;
+  const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0 : goldMode === "roll" ? goldRoll : R.startingGold(className).fixed;
 
   const equipment = pack === "keep" && existing && existing.className === className
     ? existing.equipment
     : pack === "gold" || !cls ? [`${startGold} GP`] : cls.equipment;
-  const ac = armorClass(equipment, abilities, className, level, chosenSubclass);
+  const ac = R.armorClass(equipment, abilities, className, level, chosenSubclass);
 
   const proficient = [...new Set([
-    ...(background?.skills ?? []), ...classSkills, ...(speciesName === "Human" && humanSkill ? [humanSkill] : []),
+    ...(background?.skills ?? []), ...classSkills, ...(srdSpecies?.skills ?? []), ...(speciesSkills.length ? speciesSkills : []),
   ])];
-  const expertiseMax = expertiseCount(className, level);
+  const expertiseMax = R.expertiseCount(className, level);
   const expertiseOptions = className === "Wizard" ? proficient.filter((s) => SCHOLAR_SKILLS.includes(s)) : proficient;
   const chosenExpertise = expertise.filter((s) => expertiseOptions.includes(s)).slice(0, expertiseMax);
 
   // --- spells: only the class list up to the highest castable level (+ homebrew if allowed) ---
-  const highest = Math.max(0, ...spellSlots(className, level).map((r) => r.spellLevel));
-  const maxCantrips = cantripMax(className, level);
-  const maxPrepared = preparedMax(className, level);
+  const highest = Math.max(0, ...R.spellSlots(className, level).map((r) => r.spellLevel));
+  const maxCantrips = R.cantrips(className, level);
+  const maxPrepared = R.spellCount(className, level, abilities).count;
   const spellPool: SpellCard[] = !isCaster ? [] : [
-    ...ALL_SPELLS.filter((s) => s.classes.includes(className) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
-    ...(settings.allowHomebrew ? homebrew.filter((e) => e.type === "spell" && (e.level ?? 1) <= highest).map((e): SpellCard => ({
+    ...R.spells.filter((s) => s.classes.includes(className) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
       duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: true,
     })) : []),
   ];
-  const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? ALL_SPELLS.find((s) => s.name === n)?.level ?? 1;
+  const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? R.spells.find((s) => s.name === n)?.level ?? 1;
   const chosenCantrips = spells.filter((n) => levelOf(n) === 0).length;
   const chosenLeveled = spells.length - chosenCantrips;
   const spellsDone = !isCaster || (chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
@@ -497,7 +493,7 @@ export default function Builder() {
     setBrowse(false);
     setOpenCard("");
     if (next === backgroundName) return;
-    const skills = BACKGROUNDS.find((b) => b.name === next)?.skills ?? [];
+    const skills = R.backgrounds.find((b) => b.name === next)?.skills ?? [];
     setBackgroundName(next);
     setPlus2("");
     setPlus1("");
@@ -553,11 +549,13 @@ export default function Builder() {
     list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
   async function save() {
-    if (!user || !cls || !species || !background) return;
+    if (!user || !rulesReady || !cls || !species || !background) return;
+    if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
+    if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
     setSaving(true);
     setError("");
     const features = [
-      ...cls.features,
+      ...R.featuresFor(cls.name, level, chosenSubclass).map((f) => f.name),
       ...species.traits.map((t) => `${t} (${species.name})`),
       ...(background.feat ? [`${background.feat} (Feat)`] : []),
     ];
@@ -568,7 +566,7 @@ export default function Builder() {
       className: cls.name,
       subclass: chosenSubclass,
       species: species.name,
-      background: background.name,
+      background: background.name, ruleset,
       level,
       abilities,
       maxHp,
@@ -592,7 +590,7 @@ export default function Builder() {
       expertise: chosenExpertise,
       abilityMethod: method === "roll" && manualEntry ? "manual" : method,
       abilityBase: base,
-      abilityBonus: { plus2, plus1 },
+      abilityBonus: { plus2, plus1, choice: asiPicks },
       abilitySlots: usesPool ? slots : undefined,
       abilityRolls: rolledMethod ? rolls.map((r) => ({ dice: r.dice, drop: r.drop })) : undefined,
       rollScope: scope ? scopeId(scope) : undefined,
@@ -665,7 +663,7 @@ export default function Builder() {
     }
   }
 
-  if (user === undefined || (user && loading)) return <div className="bld-page muted">Lädt…</div>;
+  if (!rulesReady || user === undefined || (user && loading)) return <div className="bld-page muted">Lädt…</div>;
   if (user === null && !preview) {
     return (
       <div className="bld-page">
@@ -686,7 +684,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    class: Boolean(cls), species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
+    rules: rulesReady, class: Boolean(cls), species: Boolean(species), abilities: scoresComplete, background: Boolean(background),
     equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -705,13 +703,13 @@ export default function Builder() {
           );
         })}
       </div>
-      {level >= SUBCLASS_LEVEL ? (<>
+      {level >= R.subclassLevel(className) ? (<>
         <h3>Subclass</h3>
         <div className="bld-chips">
-          <button className={`bld-chip ${subclass === subclassOf(cls.name) ? "on" : ""}`}
-            onClick={() => setSubclass((s) => (s ? "" : subclassOf(cls.name)!))}>{subclassOf(cls.name)}</button>
+          <button className={`bld-chip ${subclass === R.subclassOf(cls.name) ? "on" : ""}`}
+            onClick={() => setSubclass((s) => (s ? "" : R.subclassOf(cls.name)!))}>{R.subclassOf(cls.name)}</button>
         </div>
-      </>) : <p className="muted">Subclass ab Level {SUBCLASS_LEVEL}: {subclassOf(cls.name)}</p>}
+      </>) : <p className="muted">Subclass ab Level {R.subclassLevel(className)}: {R.subclassOf(cls.name)}</p>}
       {expertiseMax > 0 && (<>
         <h3>Expertise <span className="bld-count">{chosenExpertise.length}/{expertiseMax}</span></h3>
         {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
@@ -764,6 +762,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSubclass(""); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -819,10 +818,10 @@ export default function Builder() {
             ))}
           </div>
         )}
-        {speciesName === "Human" && (
+        {(srdSpecies?.skillChoice ?? 0) > 0 && (
           <div className="card bld-options">
-            <h3>Skillful – zusätzlicher Skill</h3>
-            <select value={humanSkill} onChange={(e) => setHumanSkill(e.target.value)}>
+            <h3>Zusätzliche Skills ({speciesSkills.length}/{srdSpecies?.skillChoice})</h3>
+            <select value={speciesSkills[0] ?? ""} onChange={(e) => setSpeciesSkills((v) => v.includes(e.target.value) ? v.filter((x) => x !== e.target.value) : [...v, e.target.value].slice(-(srdSpecies?.skillChoice ?? 1)))}>
               <option value="">– wählen –</option>
               {Object.keys(SKILLS)
                 .filter((s) => !classSkills.includes(s) && !background?.skills.includes(s))
@@ -833,6 +832,7 @@ export default function Builder() {
       </>)}
 
       {step === "abilities" && (<>
+        {srdSpecies?.asiChoice && <div className="card"><h3>Volk: zusätzliche +1 ({asiPicks.length}/{srdSpecies.asiChoice.count})</h3>{ABILITIES.filter((a) => !srdSpecies.asiChoice?.exclude?.includes(a)).map((a) => <button key={a} className={asiPicks.includes(a) ? "primary" : ""} onClick={() => setAsiPicks((v) => v.includes(a) ? v.filter((x) => x !== a) : v.length < (srdSpecies.asiChoice?.count ?? 0) ? [...v, a] : v)}>{ABILITY_NAMES[a]}</button>)}</div>}
         <div className="bld-intro"><h2>Attribute</h2><p className="muted">Wähle eine Methode und verteile die Werte auf die sechs Attribute.</p></div>
         {allowedMethods.length > 1 && (
           <div className="bld-methods" role="tablist" style={{ gridTemplateColumns: `repeat(${allowedMethods.length}, 1fr)` }}>
@@ -1004,7 +1004,7 @@ export default function Builder() {
             ))}
           </div>
         )}
-        {background && !browse && (
+        {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
             <h3>Attributsboni</h3>
             {id && <p className="muted">Die gespeicherten Werte enthalten die Boni bereits. Nur wählen, wenn zusätzlich erhöht werden soll.</p>}

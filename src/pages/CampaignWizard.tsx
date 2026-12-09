@@ -1,5 +1,6 @@
+import { RULESETS, normalizeRuleset, useRules } from "../rules";
 import { useEffect, useState, type ReactNode } from "react";
-import { BACKGROUNDS, CLASSES, SPECIES } from "../data/srd";
+
 import { listPacks, loadEntries } from "../lib/contentPacks";
 import {
   DEFAULT_SETTINGS, REST_VARIANTS, clampLevel, inviteUrl, readCampaign,
@@ -86,6 +87,7 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
   const [createdId, setCreatedId] = useState<string>();
   const [link, setLink] = useState(inviteLink ?? "");
   const [imported, setImported] = useState<{ class: string[]; race: string[]; background: string[] }>({ class: [], race: [], background: [] });
+  const { rules: R } = useRules(s.ruleset);
   const set = (patch: Partial<CampaignSettings>) => setS((x) => ({ ...x, ...patch }));
 
   // Imported options (classes, species, backgrounds) from the DM's own content packs, loaded on step 3.
@@ -132,9 +134,9 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
   };
 
   const next = () => (step === lastFormStep ? submit() : setStep(step + 1));
-  const classNames = [...CLASSES.map((c) => c.name), ...imported.class.filter((n) => !CLASSES.some((c) => c.name === n))];
-  const speciesNames = [...SPECIES.map((c) => c.name), ...imported.race.filter((n) => !SPECIES.some((c) => c.name === n))];
-  const bgNames = [...BACKGROUNDS.map((c) => c.name), ...imported.background.filter((n) => !BACKGROUNDS.some((c) => c.name === n))];
+  const classNames = [...R.classes.map((c) => c.name), ...imported.class.filter((n) => !R.classes.some((c) => c.name === n))];
+  const speciesNames = [...R.species.map((c) => c.name), ...imported.race.filter((n) => !R.species.some((c) => c.name === n))];
+  const bgNames = [...R.backgrounds.map((c) => c.name), ...imported.background.filter((n) => !R.backgrounds.some((c) => c.name === n))];
 
   return (
     <div className="wiz-backdrop">
@@ -185,6 +187,7 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
             </>
           )}
 
+          {step === 0 && <label>Regelwerk<select disabled={mode !== "create"} value={normalizeRuleset(s.ruleset)} onChange={(e) => set({ ruleset: normalizeRuleset(e.target.value), allowedClasses: undefined, allowedSpecies: undefined })}>{RULESETS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select><small>Nach der Erstellung unveränderlich. Bestehende Kampagnen verwenden 2024.</small></label>}
           {step === 1 && (
             <>
               <Field label="Startlevel">

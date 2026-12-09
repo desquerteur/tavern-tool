@@ -1,3 +1,4 @@
+import { getRuleset } from "../rules";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
   query, runTransaction, setDoc, Timestamp, updateDoc, where,
@@ -26,6 +27,7 @@ export type HpMethod = "average" | "roll" | "max";
 
 /** Campaign rules set by the DM in the setup wizard (campaign doc field `settings`, DM-only writes). */
 export interface CampaignSettings {
+  ruleset?: "5e-2014" | "5e-2024";
   startLevel: number;
   startGold: { mode: "fixed" | "class" | "rolled"; gp: number };
   startEquipment: "packages" | "gold";
@@ -60,6 +62,7 @@ export interface CampaignSettings {
 }
 
 export const DEFAULT_SETTINGS: CampaignSettings = {
+  ruleset: "5e-2024",
   startLevel: 1,
   startGold: { mode: "class", gp: 0 },
   startEquipment: "packages",
@@ -372,6 +375,8 @@ export async function updateRefs(id: string, fn: (refs: CharacterRef[]) => Chara
 }
 
 export async function attachCharacter(id: string, r: CharacterRef) {
+  const [ch, camp] = await Promise.all([getDoc(doc(db, "users", r.uid, "characters", r.characterId)), getDoc(ref(id))]);
+  if (!ch.exists() || !camp.exists() || getRuleset(ch.data()) !== getRuleset(camp.data().settings)) throw new Error("Regelwerke stimmen nicht überein. Erstelle einen passenden Charakter.");
   // Character first: the rules allow campaignId only while it is empty (one campaign at a time).
   await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: id });
   await updateRefs(id, (refs) => [...refs.filter((x) => x.characterId !== r.characterId), r]);
@@ -436,6 +441,7 @@ export function checkCharacter(
   srd: { species: string[]; backgrounds: string[] },
 ): string[] {
   const diffs: string[] = [];
+  if (getRuleset(ch) !== getRuleset(settings)) diffs.push("Regelwerke stimmen nicht überein – bitte einen neuen Charakter mit dem Kampagnenregelwerk erstellen.");
   if (ch.level !== campaignLevel) diffs.push(`Level ${ch.level} statt Kampagnenlevel ${campaignLevel}`);
   if (settings.allowedClasses?.length && !settings.allowedClasses.includes(ch.className)) {
     diffs.push(`Klasse ${ch.className} ist in dieser Kampagne nicht erlaubt`);
@@ -563,32 +569,30 @@ export function hpPerLevel(className: string, con: number, method: HpMethod = "a
  * whose character doc carries no campaignId yet).
  */
 export async function levelUpParty(c: CampaignDoc) {
+  // The campaign level rises first, then every character below it gets `pendingLevelUp`: its sheet opens the
+  // guided level-up wizard (HP, subclass, ASI/feat, spells) for the player instead of a silent level bump.
+  const target = Math.min(20, (c.level ?? 1) + 1);
+  await setCampaignLevel(c.id, target);
   const failed: string[] = [];
   const refs = [...((await readCampaign(c.id))?.characterRefs ?? c.characterRefs ?? [])];
-  const updated: Record<string, CharacterRef> = {};
-  for (let i = 0; i < refs.length; i++) {
-    const r = refs[i];
+  for (const r of refs) {
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
     try {
       const snap = await getDoc(cRef);
       const ch = snap.data() as Character | undefined;
       if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
-      if (ch.level >= 20) continue;
-      const gain = hpPerLevel(ch.className, ch.abilities?.con ?? 10, settingsOf(c).hpMethod);
-      const level = ch.level + 1;
-      await updateDoc(cRef, {
-        level, maxHp: ch.maxHp + gain, currentHp: ch.currentHp + gain, updatedAt: Date.now(),
-      });
-      updated[r.characterId] = { ...r, level, className: ch.className, species: ch.species };
+      if (ch.level >= 20 || ch.level >= target) continue;
+      await updateDoc(cRef, { pendingLevelUp: true, updatedAt: Date.now() });
     } catch {
       failed.push(r.name);
     }
   }
-  // Merge into the current list: refs added meanwhile stay, only the levelled ones change.
-  await updateRefs(c.id, (current) => current.map((r) => updated[r.characterId] ?? r));
-  await setCampaignLevel(c.id, (c.level ?? 1) + 1);
   return failed;
 }
+
+/** After a player's own level-up: refresh level/subclass on their party ref (rules: own refs only). */
+export const refreshOwnRef = (id: string, characterId: string, patch: Partial<CharacterRef>) =>
+  updateRefs(id, (refs) => refs.map((r) => (r.characterId === characterId ? { ...r, ...patch } : r)));
 
 /**
  * "Rast für Gruppe" (DM): applies a short or long rest to every linked character, touching only fields the

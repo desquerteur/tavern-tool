@@ -1,0 +1,628 @@
+// "Stufenaufstieg" – guided level-up wizard opened from the sheet's Level Up button (and "Unterklasse wählen").
+// Shows only the steps that matter at the new level: Hit Points, subclass, Ability Score Improvement / feat,
+// new features with their choices, spells, summary. Everything is written in ONE update (firestore.rules
+// allows level-up keys only together with level + 1, or a first subclass on its own).
+import { useEffect, useMemo, useState } from "react";
+import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
+import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
+
+import { SCHOLAR_SKILLS, type Feature } from "../data/progression";
+import { CATEGORY_LABELS, FEATS, METAMAGIC, STYLE_ALTERNATIVES, type Feat } from "../data/feats";
+
+import { useRules, fitsRuleset } from "../rules";
+import {
+  choiceCounts, choiceTag, choicesOf, hasEpicBoons, hitDieOf, hpDieValue, hpGain, importedFeatureNames,
+  subclassLevelFor, subclassOptions, type HpMethod,
+} from "../lib/levelup";
+import { classMeta } from "../data/classMeta";
+import type { ContentEntry } from "../lib/contentPacks";
+import "./Character.css";
+import "./LevelUp.css";
+
+type StepKey = "hp" | "subclass" | "asi" | "features" | "spells" | "summary";
+const STEP_LABELS: Record<StepKey, string> = {
+  hp: "Trefferpunkte", subclass: "Unterklasse", asi: "Attribute / Feat", features: "Merkmale", spells: "Zauber", summary: "Was ist neu",
+};
+const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
+
+export interface LevelUpProps {
+  c: Character;
+  mode: "level" | "subclass";
+  hpMethod?: HpMethod;
+  featsAllowed: boolean;
+  allowImported: boolean;
+  /** Subclass and feat entries from the owner's imported content packs. */
+  imported: ContentEntry[];
+  /** Homebrew spells allowed in the campaign. */
+  homebrewSpells: { name: string; level: number }[];
+  ruleset?: string;
+  /** Rolls the HP die once (locked roll); returns the die value. */
+  rollHp: (level: number) => Promise<number>;
+  onCommit: (patch: Partial<Character>, summary: string) => Promise<void>;
+  onClose: () => void;
+}
+
+interface AsiState { kind: "asi" | "feat"; split: "2" | "11"; a?: Ability; b?: Ability; feat?: string; featAbility?: Ability }
+
+export default function LevelUp(p: LevelUpProps) {
+  const { c, mode } = p;
+  const { rules: R, ready } = useRules(p.ruleset ?? c.ruleset);
+  const cls = R.getClass(c.className);
+  const hitDie = hitDieOf(c.className);
+  const next = mode === "level" ? c.level + 1 : c.level;
+  const method: HpMethod = p.hpMethod ?? "average";
+  const features = c.features ?? [];
+  const spells = c.spells ?? [];
+
+  const subOptions = useMemo(() => subclassOptions(c.className, p.imported, p.allowImported, R.id), [c.className, p.imported, p.allowImported, R]);
+  const subLevel = subclassLevelFor(c.className, p.ruleset);
+  const needsSub = !c.subclass && next >= subLevel && subOptions.length > 0;
+
+  // ---- choices ----
+  const [rolled, setRolled] = useState<number>();
+  const [rolling, setRolling] = useState(false);
+  const [subclass, setSubclass] = useState<string>();
+  const [openSub, setOpenSub] = useState<string>();
+  const [asi, setAsi] = useState<AsiState>({ kind: "asi", split: "2" });
+  const [style, setStyle] = useState<string>();
+  const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
+  const [metaPicks, setMetaPicks] = useState<string[]>([]);
+  const [invocations, setInvocations] = useState<string[]>([]);
+  const [newSpells, setNewSpells] = useState<string[]>([]);
+  const [swapOut, setSwapOut] = useState<string>();
+  const [swapIn, setSwapIn] = useState<string>();
+  const [search, setSearch] = useState("");
+  const [lvlFilter, setLvlFilter] = useState<number | "all">("all");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const chosenSub = subclass ?? c.subclass;
+  const subInfo = subOptions.find((o) => o.name === chosenSub);
+
+  // ---- new features at this level ----
+  const newClassFeatures: Feature[] = useMemo(() => {
+    if (mode === "subclass") {
+      return subInfo ? (subInfo.srd ? R.featuresFor(c.className, c.level, subInfo.name).filter((f) => f.subclass) : subInfo.features.filter((f) => f.level <= c.level)) : [];
+    }
+    const list = R.featuresFor(c.className, next, subInfo?.srd ? subInfo.name : undefined).filter((f) => f.level === next);
+    if (subInfo && !subInfo.srd) list.push(...subInfo.features.filter((f) => f.level === next));
+    // A subclass chosen right now also brings its earlier features (e.g. 2014 rules, or a late choice).
+    if (subclass && subInfo) {
+      const earlier = (subInfo.srd ? R.featuresFor(c.className, next, subInfo.name).filter((f) => f.subclass) : subInfo.features)
+        .filter((f) => f.level < next);
+      list.unshift(...earlier);
+    }
+    return list;
+  }, [mode, subInfo, subclass, c.className, c.level, next]);
+
+  const styleFeature = mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
+  const takenStyles = choicesOf(features, "Fighting Style");
+  const styleOptions: { name: string; summary: string }[] = [
+    ...FEATS.filter((f) => f.category === "fighting-style" && !takenStyles.includes(f.name)).map((f) => R.id === "5e-2014" && f.name === "Great Weapon Fighting" ? { ...f, summary: "Bei zweihändigen Nahkampfwaffen Schadenswürfel von 1 oder 2 einmal neu würfeln." } : f),
+    ...(R.id !== "5e-2014" && STYLE_ALTERNATIVES[c.className] && !takenStyles.includes(STYLE_ALTERNATIVES[c.className].name) ? [STYLE_ALTERNATIVES[c.className]] : []),
+  ];
+
+  const expertiseNeed = mode === "level" ? Math.max(0, R.expertiseCount(c.className, next) - (c.expertise?.length ?? 0)) : 0;
+  const expertiseOptions = (c.skillProficiencies ?? []).filter((s) =>
+    !(c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
+  const counts = choiceCounts(c.className, next, R.id);
+  const metaNeed = mode === "level" ? Math.max(0, counts.metamagic - choicesOf(features, "Metamagic").length) : 0;
+  const invNeed = mode === "level" ? Math.max(0, counts.invocations - choicesOf(features, "Eldritch Invocation").length) : 0;
+  useEffect(() => { setInvocations((v) => Array.from({ length: invNeed }, (_, i) => v[i] ?? "")); }, [invNeed]);
+
+  // ---- ASI / feat ----
+  const asiStep = mode === "level" && (R.asiLevels(c.className).includes(next) || R.epicBoonLevel(c.className) === next);
+  const hasStyleFeature = ["Fighter", "Paladin", "Ranger"].includes(c.className);
+  const takenFeats = features.filter((f) => f.endsWith(" (Feat)")).map((f) => f.slice(0, -7));
+  const featOk = (f: Feat) =>
+    (f.repeatable || !takenFeats.includes(f.name))
+    && (!f.minLevel || next >= f.minLevel)
+    && (!f.ability13 || f.ability13.some((a) => c.abilities[a] >= 13))
+    && (f.category !== "epic-boon" || hasEpicBoons(p.ruleset))
+    && (f.category !== "fighting-style" || hasStyleFeature);
+  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general" })).filter(featOk) : FEATS.filter(featOk);
+  const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !takenFeats.includes(e.name)) : [];
+  const pickedFeat = featOptions.find((f) => f.name === asi.feat);
+
+  const newAbilities: Abilities = useMemo(() => {
+    const ab = { ...c.abilities };
+    if (!asiStep) return ab;
+    if (asi.kind === "asi") {
+      if (asi.split === "2" && asi.a) ab[asi.a] = Math.min(20, ab[asi.a] + 2);
+      if (asi.split === "11") {
+        if (asi.a) ab[asi.a] = Math.min(20, ab[asi.a] + 1);
+        if (asi.b && asi.b !== asi.a) ab[asi.b] = Math.min(20, ab[asi.b] + 1);
+      }
+    } else if (pickedFeat?.asi && asi.featAbility) {
+      ab[asi.featAbility] = Math.min(pickedFeat.asi.max, ab[asi.featAbility] + 1);
+    }
+    return ab;
+  }, [c.abilities, asiStep, asi, pickedFeat]);
+
+  // ---- spells ----
+  const isCaster = !!cls?.caster;
+  const slotsNow = R.spellSlots(c.className, c.level);
+  const slotsNext = R.spellSlots(c.className, next);
+  const maxSpell = slotsNext.reduce((m, r) => Math.max(m, r.spellLevel), 0);
+  const homebrewLevel = (n: string) => p.homebrewSpells.find((h) => h.name === n)?.level;
+  const levelOf = (n: string) => R.getSpell(n)?.level ?? homebrewLevel(n) ?? 1;
+  const isWizard = c.className === "Wizard";
+  const known = new Set(spells);
+  const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
+  const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
+  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
+  const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? 2 : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
+  const pool = useMemo(() => {
+    if (!isCaster) return [];
+    const srd = R.classSpells(c.className).filter((s) => s.level <= maxSpell).map((s) => ({
+      name: s.name, level: s.level, meta: `${s.school} · ${s.castingTime}`, desc: s.description, conc: s.concentration, ritual: s.ritual, hb: false,
+    }));
+    const hb = p.homebrewSpells.filter((h) => h.level <= maxSpell && !srd.some((s) => s.name === h.name))
+      .map((h) => ({ name: h.name, level: h.level, meta: "Homebrew", desc: "", conc: false, ritual: false, hb: true }));
+    return [...srd, ...hb];
+  }, [isCaster, c.className, maxSpell, p.homebrewSpells, R]);
+  const availableCantrips = pool.filter((s) => s.level === 0 && !known.has(s.name));
+  const availableLeveled = pool.filter((s) => s.level > 0 && !known.has(s.name));
+  const pickedCantrips = newSpells.filter((n) => levelOf(n) === 0);
+  const pickedLeveled = newSpells.filter((n) => levelOf(n) > 0);
+  const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
+  const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
+  const canSwap = mode === "level" && isCaster && !isWizard && leveledNow > 0;
+  const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap);
+
+  // ---- steps ----
+  const steps: StepKey[] = [
+    ...(mode === "level" ? ["hp" as const] : []),
+    ...(needsSub || mode === "subclass" ? ["subclass" as const] : []),
+    ...(asiStep ? ["asi" as const] : []),
+    "features",
+    ...(spellsStep ? ["spells" as const] : []),
+    "summary",
+  ];
+  const [stepIdx, setStepIdx] = useState(0);
+  const step = steps[Math.min(stepIdx, steps.length - 1)];
+
+  const stepDone = (s: StepKey): boolean => {
+    switch (s) {
+      case "hp": return method !== "roll" || rolled !== undefined;
+      case "subclass": return !!subclass;
+      case "asi":
+        if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
+        return !!asi.feat && (!pickedFeat?.asi || !!asi.featAbility);
+      case "features":
+        return (!styleFeature || !!style || styleOptions.length === 0)
+          && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
+          && metaPicks.length >= metaNeed
+          && invocations.filter((v) => v.trim()).length >= invNeed;
+      case "spells":
+        return pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
+      default: return true;
+    }
+  };
+  const firstOpen = steps.findIndex((s) => !stepDone(s));
+
+  // ---- result ----
+  const dieValue = mode === "level" ? hpDieValue(hitDie, method, rolled) : 0;
+  const gain = hpGain({ c, newLevel: next, dieValue, newAbilities, subclass: chosenSub, ruleset: R.id });
+  const newMaxHp = Math.max(1, c.maxHp + gain);
+  const newAc = R.armorClass(c.equipment ?? [], newAbilities, c.className, next, chosenSub);
+  const swapped = swapOut && swapIn ? { out: swapOut, in: swapIn } : undefined;
+  const finalSpells = [...spells.filter((s) => s !== swapped?.out), ...newSpells, ...(swapped ? [swapped.in] : [])];
+
+  const addedFeatures: string[] = [
+    ...(subInfo && !subInfo.srd ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
+    ...(style ? [choiceTag(style, "Fighting Style")] : []),
+    ...metaPicks.map((m) => choiceTag(m, "Metamagic")),
+    ...invocations.filter((v) => v.trim()).map((v) => choiceTag(v.trim(), "Eldritch Invocation")),
+    ...(asiStep && asi.kind === "feat" && asi.feat ? [`${asi.feat} (Feat)`] : []),
+  ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
+
+  const summaryParts = (): string[] => {
+    const out: string[] = [];
+    if (mode === "level") out.push(`Stufe ${c.level} → ${next}`);
+    if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}, gesperrt)` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
+    if (subclass) out.push(`Unterklasse: ${subclass}`);
+    if (asiStep) {
+      const diffs = ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => `${ABBR[a]} +${newAbilities[a] - c.abilities[a]}`);
+      out.push(asi.kind === "feat" ? `Feat: ${asi.feat}${diffs.length ? ` (${diffs.join(", ")})` : ""}` : `Attribute: ${diffs.join(", ")}`);
+    }
+    if (style) out.push(`Fighting Style: ${style}`);
+    if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
+    if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
+    if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
+    if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
+    if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
+    return out;
+  };
+
+  const commit = async () => {
+    if (!ready || firstOpen !== -1 || next > 20) return;
+    setBusy(true); setError("");
+    const patch: Partial<Character> = {
+      maxHp: newMaxHp,
+      currentHp: Math.max(0, Math.min(newMaxHp, c.currentHp + gain)),
+      ac: newAc,
+    };
+    if (mode === "level") patch.level = next;
+    if (subclass) patch.subclass = subclass;
+    if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
+    if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
+    if (newSpells.length || swapped) {
+      patch.spells = finalSpells;
+      if (!isWizard && c.preparedSpells) {
+        patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
+      }
+    }
+    if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
+    if (c.pendingLevelUp) patch.pendingLevelUp = false;
+    try {
+      await p.onCommit(patch, (mode === "level" ? `Stufenaufstieg auf ${next}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "));
+      p.onClose();
+    } catch (e) {
+      setError((e as Error).message || "Speichern fehlgeschlagen.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const touched = rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
+  const close = () => {
+    if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
+    p.onClose();
+  };
+
+  const rollNow = async () => {
+    setRolling(true);
+    try { setRolled(await p.rollHp(next)); } catch (e) { setError((e as Error).message); } finally { setRolling(false); }
+  };
+
+  const toggle = (list: string[], set: (v: string[]) => void, v: string, max: number) =>
+    set(list.includes(v) ? list.filter((x) => x !== v) : list.length < max ? [...list, v] : list);
+
+  const meta = classMeta(c.className);
+  const color = meta.color;
+  const conMod = mod(newAbilities.con);
+
+  if (!ready) return <div className="card">Regelwerk lädt…</div>;
+
+  // ---- render steps ----
+  const renderHp = () => (
+    <div className="stack">
+      <div className="bld-intro">
+        <h2>Trefferpunkte</h2>
+        <p className="muted">
+          {method === "roll" ? `Würfle einmal d${hitDie} – das Ergebnis wird gesperrt und gilt.`
+            : method === "max" ? `Diese Kampagne nutzt den Maximalwert (${hitDie}).`
+            : `Durchschnittswert: ${hitDie / 2 + 1} (d${hitDie}).`} Dazu kommt dein CON-Modifikator ({fmtMod(conMod)}), mindestens 1.
+        </p>
+      </div>
+      {method === "roll" && (
+        <div className="bld-hp-roll">
+          <div className="bld-dice">
+            <span className={`bld-die${rolled === undefined ? " empty" : ""}`}>{rolled ?? "?"}</span>
+          </div>
+          {rolled === undefined
+            ? <button className="primary" disabled={rolling} onClick={rollNow}>{rolling ? "Würfelt…" : `d${hitDie} würfeln (einmalig)`}</button>
+            : <span className="muted">🔒 Gesperrt – ein neuer Wurf ist nicht möglich.</span>}
+        </div>
+      )}
+      <div className="lu-big">
+        <span>Max HP</span>
+        <strong>{c.maxHp} → {method === "roll" && rolled === undefined ? "?" : newMaxHp}</strong>
+        {(method !== "roll" || rolled !== undefined) && <small>+{gain} ({dieValue} {fmtMod(conMod)}{c.species === "Dwarf" ? " +1 Dwarf" : ""}{gain - Math.max(1, dieValue + conMod) - (c.species === "Dwarf" ? 1 : 0) ? " + weitere Boni" : ""})</small>}
+      </div>
+    </div>
+  );
+
+  const renderSubclass = () => (
+    <div className="stack">
+      <div className="bld-intro">
+        <h2>Unterklasse wählen</h2>
+        <p className="muted">
+          Ab Stufe {subLevel} spezialisiert sich dein {c.className}. Die freien SRD-Regeln enthalten eine Unterklasse pro Klasse
+          {p.allowImported ? "; importierte Unterklassen aus deinen Inhaltspaketen stehen ebenfalls zur Wahl." : "; weitere kommen über den privaten Import (wenn die Kampagne importierte Inhalte erlaubt)."}
+        </p>
+      </div>
+      <div className="bld-grid">
+        {subOptions.map((o) => {
+          const sel = subclass === o.name;
+          const open = openSub === o.name || sel;
+          return (
+            <div key={o.name} className={`bld-choice${sel ? " selected" : ""}`} style={{ ["--cls" as string]: color }}>
+              <button className="bld-choice-head" onClick={() => setOpenSub(open && !sel ? undefined : o.name)} aria-expanded={open}>
+                <span className="bld-icon" aria-hidden>{meta.icon}</span>
+                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.srd ? "SRD 5.2" : `Import · ${o.source}`}</small></span>
+                {sel ? <span className="bld-check" aria-hidden>✓</span> : <span className="bld-caret" aria-hidden>{open ? "▴" : "▾"}</span>}
+              </button>
+              {open && (
+                <div className="bld-choice-details">
+                  <ul className="lu-feats">
+                    {o.features.map((f) => (
+                      <li key={`${f.level}-${f.name}`}><span className="lu-lvl">{f.level}</span><span><strong>{f.name}</strong>{f.summary && <small>{f.summary}</small>}</span></li>
+                    ))}
+                    {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
+                  </ul>
+                  {!sel && <button className="primary bld-choose" onClick={() => setSubclass(o.name)}>{o.name} wählen</button>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const abilityPick = (slot: "a" | "b") => (
+    <div className="lu-ab-grid">
+      {ABILITIES.map((a) => {
+        const inc = asi.split === "2" ? 2 : 1;
+        const full = c.abilities[a] + inc > 20;
+        const on = asi[slot] === a;
+        const other = slot === "b" ? asi.a === a : asi.split === "11" && asi.b === a;
+        return (
+          <button key={a} className={`lu-ab${on ? " on" : ""}`} disabled={full || other}
+            onClick={() => setAsi({ ...asi, [slot]: on ? undefined : a })}>
+            <span className="bld-ab-code">{ABBR[a]}</span>
+            <strong>{c.abilities[a]}{on ? ` → ${c.abilities[a] + inc}` : ""}</strong>
+            <small>{full ? "max. 20" : ABILITY_NAMES[a]}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderAsi = () => (
+    <div className="stack">
+      <div className="bld-intro">
+        <h2>{next === 19 && hasEpicBoons(p.ruleset) ? "Epic Boon oder Attribute" : "Attributswerterhöhung oder Feat"}</h2>
+        <p className="muted">Erhöhe ein Attribut um 2 oder zwei Attribute um je 1 (höchstens 20){p.featsAllowed ? " – oder wähle stattdessen ein Feat." : "."}</p>
+      </div>
+      {p.featsAllowed && (
+        <div className="bld-methods lu-two">
+          <button className={asi.kind === "asi" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "asi" })}>Attribute</button>
+          <button className={asi.kind === "feat" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "feat" })}>Feat</button>
+        </div>
+      )}
+      {asi.kind === "asi" ? (
+        <>
+          <div className="bld-methods lu-two">
+            <button className={asi.split === "2" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "2" })}>+2 auf eins</button>
+            <button className={asi.split === "11" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "11" })}>+1 / +1</button>
+          </div>
+          <div className="bld-label">{asi.split === "2" ? "Attribut +2" : "Erstes Attribut +1"}</div>
+          {abilityPick("a")}
+          {asi.split === "11" && <><div className="bld-label">Zweites Attribut +1</div>{abilityPick("b")}</>}
+        </>
+      ) : (
+        <div className="stack">
+          <div className="lu-list">
+            {featOptions.map((f) => (
+              <button key={f.name} className={`lu-row${asi.feat === f.name ? " on" : ""}`} onClick={() => setAsi({ ...asi, feat: f.name, featAbility: undefined })}>
+                <span className="lu-row-main"><strong>{f.name}</strong><small>{CATEGORY_LABELS[f.category]}{f.asi ? " · +1 Attribut" : ""}</small><span>{f.summary}</span></span>
+                <span className="bld-spell-box" aria-hidden>✓</span>
+              </button>
+            ))}
+            {importedFeats.map((f) => (
+              <button key={`imp-${f.name}`} className={`lu-row${asi.feat === f.name ? " on" : ""}`} onClick={() => setAsi({ ...asi, feat: f.name, featAbility: undefined })}>
+                <span className="lu-row-main"><strong>{f.name}</strong><small>Import · {f.source}</small><span>{f.entriesText.slice(0, 140)}{f.entriesText.length > 140 ? "…" : ""}</span></span>
+                <span className="bld-spell-box" aria-hidden>✓</span>
+              </button>
+            ))}
+          </div>
+          {pickedFeat?.asi && (
+            <>
+              <div className="bld-label">{pickedFeat.name}: Attribut +1 (max. {pickedFeat.asi.max})</div>
+              <div className="lu-ab-grid">
+                {pickedFeat.asi.abilities.map((a) => (
+                  <button key={a} className={`lu-ab${asi.featAbility === a ? " on" : ""}`} disabled={c.abilities[a] >= pickedFeat.asi!.max}
+                    onClick={() => setAsi({ ...asi, featAbility: a })}>
+                    <span className="bld-ab-code">{ABBR[a]}</span><strong>{c.abilities[a]}{asi.featAbility === a ? ` → ${c.abilities[a] + 1}` : ""}</strong><small>{ABILITY_NAMES[a]}</small>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {["Magic Initiate", "Skilled"].includes(asi.feat ?? "") && <p className="bld-hint">Die Auswahl innerhalb des Feats (Zauber bzw. Skills) trägst du danach auf dem Bogen ein.</p>}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderFeatures = () => (
+    <div className="stack">
+      <div className="bld-intro">
+        <h2>{mode === "level" ? `Neu auf Stufe ${next}` : `Merkmale: ${chosenSub ?? "Unterklasse"}`}</h2>
+        <p className="muted">{newClassFeatures.length ? "Diese Merkmale kommen dazu." : "Auf dieser Stufe kommen keine neuen Klassenmerkmale dazu."}</p>
+      </div>
+      {newClassFeatures.length > 0 && (
+        <ul className="lu-feats card">
+          {newClassFeatures.map((f) => (
+            <li key={`${f.level}-${f.name}`}>
+              <span className="lu-lvl">{f.level}</span>
+              <span><strong>{f.name}</strong>{f.subclass && <em className="bld-tag">Unterklasse</em>}{f.summary && <small>{f.summary}</small>}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {styleFeature && styleOptions.length > 0 && (
+        <div className="bld-options">
+          <h3>Fighting Style <span className="bld-count">{style ? 1 : 0}/1</span></h3>
+          <div className="lu-list">
+            {styleOptions.map((s) => (
+              <button key={s.name} className={`lu-row${style === s.name ? " on" : ""}`} onClick={() => setStyle(s.name)}>
+                <span className="lu-row-main"><strong>{s.name}</strong><span>{s.summary}</span></span>
+                <span className="bld-spell-box" aria-hidden>✓</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {expertiseNeed > 0 && (
+        <div className="bld-options">
+          <h3>Expertise <span className="bld-count">{expertisePicks.length}/{Math.min(expertiseNeed, expertiseOptions.length)}</span></h3>
+          <p className="bld-hint">Doppelter Proficiency Bonus für {expertiseNeed === 1 ? "einen Skill" : `${expertiseNeed} Skills`}, in denen du geübt bist.</p>
+          <div className="bld-chips">
+            {expertiseOptions.map((s) => (
+              <button key={s} className={`bld-chip${expertisePicks.includes(s) ? " on" : ""}`} onClick={() => toggle(expertisePicks, setExpertisePicks, s, expertiseNeed)}>
+                {s} <small className="muted">({ABBR[SKILLS[s]]})</small>
+              </button>
+            ))}
+            {!expertiseOptions.length && <span className="muted">Keine passenden Skills – trage Expertise später auf dem Bogen ein.</span>}
+          </div>
+        </div>
+      )}
+      {metaNeed > 0 && (
+        <div className="bld-options">
+          <h3>Metamagic <span className="bld-count">{metaPicks.length}/{metaNeed}</span></h3>
+          <div className="lu-list">
+            {METAMAGIC.filter((m) => (R.id !== "5e-2014" || !["Seeking Spell", "Transmuted Spell"].includes(m.name))).map((m) => R.id !== "5e-2014" && m.name === "Twinned Spell" ? { ...m, summary: "Bei geeigneten Zaubern den effektiven Grad erhöhen, um ein weiteres Ziel zu wählen." } : R.id === "5e-2014" && m.name === "Extended Spell" ? { ...m, summary: "Doppelte Wirkungsdauer (maximal 24 Stunden)." } : R.id === "5e-2014" && m.name === "Subtle Spell" ? { ...m, summary: "Ohne verbale und somatische Komponenten wirken." } : m).filter((m) => !choicesOf(features, "Metamagic").includes(m.name)).map((m) => (
+              <button key={m.name} className={`lu-row${metaPicks.includes(m.name) ? " on" : ""}`} onClick={() => toggle(metaPicks, setMetaPicks, m.name, metaNeed)}>
+                <span className="lu-row-main"><strong>{m.name}</strong><span>{m.summary}</span></span>
+                <span className="bld-spell-box" aria-hidden>✓</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {invNeed > 0 && (
+        <div className="bld-options">
+          <h3>Eldritch Invocations <span className="bld-count">{invocations.filter((v) => v.trim()).length}/{invNeed}</span></h3>
+          <p className="bld-hint">Trage die Namen der neuen Invocations ein (z. B. Agonizing Blast). Bekannt: {choicesOf(features, "Eldritch Invocation").join(", ") || "noch keine"}.</p>
+          {invocations.map((v, i) => (
+            <input key={i} value={v} maxLength={60} placeholder={`Invocation ${i + 1}`} aria-label={`Invocation ${i + 1}`}
+              onChange={(e) => setInvocations(invocations.map((x, j) => (j === i ? e.target.value : x)))} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const shown = pool
+    .filter((s) => !known.has(s.name) || newSpells.includes(s.name))
+    .filter((s) => (lvlFilter === "all" ? true : s.level === lvlFilter))
+    .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
+  const renderSpells = () => (
+    <div className="stack">
+      <div className="bld-intro">
+        <h2>Zauber</h2>
+        <p className="muted">
+          {isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
+          {" "}Höchster Zaubergrad: {maxSpell}.
+        </p>
+      </div>
+      <div className="bld-spell-tabs">
+        <div className={`bld-spell-tab${pickedCantrips.length >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{pickedCantrips.length}/{cantripTarget}</strong></div>
+        <div className={`bld-spell-tab${pickedLeveled.length >= leveledTarget ? " full" : ""}`}><span>{isWizard ? "Spellbook" : "Neue Zauber"}</span><strong>{pickedLeveled.length}/{leveledTarget}</strong></div>
+      </div>
+      {canSwap && (
+        <div className="card lu-swap">
+          <div className="bld-label">Optional: einen Zauber tauschen</div>
+          <select value={swapOut ?? ""} onChange={(e) => { setSwapOut(e.target.value || undefined); setSwapIn(undefined); }} aria-label="Zauber ersetzen">
+            <option value="">– kein Tausch –</option>
+            {spells.filter((s) => levelOf(s) > 0).map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          {swapOut && (
+            <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label="Neuer Zauber">
+              <option value="">Neuen Zauber wählen…</option>
+              {availableLeveled.filter((s) => !newSpells.includes(s.name)).map((s) => <option key={s.name} value={s.name}>{s.name} (Grad {s.level})</option>)}
+            </select>
+          )}
+        </div>
+      )}
+      <div className="bld-filters">
+        <input type="search" placeholder="Zauber suchen…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Zauber suchen" />
+      </div>
+      <div className="bld-level-chips">
+        {(["all", ...Array.from({ length: maxSpell + 1 }, (_, i) => i)] as (number | "all")[]).map((l) => (
+          <button key={String(l)} className={`bld-chip${lvlFilter === l ? " on" : ""}`} onClick={() => setLvlFilter(l)}>{l === "all" ? "Alle" : l === 0 ? "Cantrips" : `Grad ${l}`}</button>
+        ))}
+      </div>
+      <div className="bld-spells">
+        {shown.map((s) => {
+          const on = newSpells.includes(s.name);
+          const full = s.level === 0 ? pickedCantrips.length >= cantripTarget : pickedLeveled.length >= leveledTarget;
+          return (
+            <div key={s.name} className={`bld-spell${on ? " on" : ""}`}>
+              <button className="bld-spell-main" disabled={!on && full} onClick={() => setNewSpells(on ? newSpells.filter((x) => x !== s.name) : [...newSpells, s.name])}>
+                <span className="bld-spell-lvl">{s.level === 0 ? "C" : s.level}<small>{s.level === 0 ? "Cantrip" : "Grad"}</small></span>
+                <span className="bld-spell-text">
+                  <strong>{s.name}</strong>
+                  <span className="bld-spell-meta">{s.meta}</span>
+                  {s.desc && <span className="bld-spell-desc">{s.desc.slice(0, 110)}{s.desc.length > 110 ? "…" : ""}</span>}
+                  <span className="bld-spell-tags">{s.conc && <em className="bld-tag">Konzentration</em>}{s.ritual && <em className="bld-tag">Ritual</em>}{s.hb && <em className="bld-tag">HB</em>}</span>
+                </span>
+                <span className="bld-spell-box" aria-hidden>✓</span>
+              </button>
+            </div>
+          );
+        })}
+        {!shown.length && <p className="muted">Keine Zauber gefunden.</p>}
+      </div>
+    </div>
+  );
+
+  const slotText = (rows: ReturnType<typeof R.spellSlots>) => rows.map((r) => (r.key === "pact" ? `${r.total}× Grad ${r.spellLevel} (Pact)` : `${r.total}×${r.spellLevel}`)).join(" · ") || "–";
+  const renderSummary = () => (
+    <div className="stack">
+      <div className="bld-intro"><h2>Was ist neu</h2><p className="muted">Prüfe alles und bestätige mit „Aufsteigen“. Erst dann wird gespeichert.</p></div>
+      <div className="lu-diff card">
+        {mode === "level" && <div><span>Stufe</span><strong>{c.level} → {next}</strong></div>}
+        <div><span>Max HP</span><strong>{c.maxHp} → {newMaxHp}</strong></div>
+        {mode === "level" && profBonus(next) !== profBonus(c.level) && <div><span>Proficiency</span><strong>+{profBonus(c.level)} → +{profBonus(next)}</strong></div>}
+        {newAc !== c.ac && <div><span>Armor Class</span><strong>{c.ac} → {newAc}</strong></div>}
+        {isCaster && slotText(slotsNow) !== slotText(slotsNext) && <div><span>Spell Slots</span><strong>{slotText(slotsNext)}</strong></div>}
+        {ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => (
+          <div key={a}><span>{ABILITY_NAMES[a]}</span><strong>{c.abilities[a]} → {newAbilities[a]}</strong></div>
+        ))}
+      </div>
+      <ul className="lu-summary">
+        {summaryParts().filter((s) => !s.startsWith("Stufe ") && !s.startsWith("Max HP")).map((s) => <li key={s}>{s}</li>)}
+        {newClassFeatures.map((f) => <li key={`f-${f.level}-${f.name}`}>Neues Merkmal: {f.name}</li>)}
+      </ul>
+      {error && <p className="sh-error">{error}</p>}
+    </div>
+  );
+
+  const isLast = step === "summary";
+  const canNext = stepDone(step);
+
+  return (
+    <>
+    <div className="lu-backdrop" onClick={close} aria-hidden />
+    <div className="lu-overlay" role="dialog" aria-modal="true" aria-label="Stufenaufstieg" style={{ ["--cls" as string]: color }}>
+      <header className="lu-head">
+        <span className="lu-portrait" aria-hidden>{meta.icon}</span>
+        <div className="lu-title">
+          <small>{mode === "level" ? "Stufenaufstieg" : "Unterklasse wählen"}</small>
+          <strong>{c.name}</strong>
+          <span>{c.className}{chosenSub ? ` · ${chosenSub}` : ""} · Stufe {c.level}{mode === "level" ? ` → ${next}` : ""}</span>
+        </div>
+        <button className="ghost lu-close" onClick={close} aria-label="Schließen">✕</button>
+      </header>
+      <nav className="bld-steps lu-steps" aria-label="Schritte">
+        {steps.map((s, i) => (
+          <button key={s} className={`bld-step${s === step ? " current" : i < stepIdx || (stepDone(s) && i < firstOpen) ? " done" : ""}`}
+            disabled={firstOpen !== -1 && i > firstOpen} onClick={() => setStepIdx(i)}>
+            <span className="bld-step-num">{i < stepIdx && stepDone(s) ? "✓" : i + 1}</span>{STEP_LABELS[s]}
+          </button>
+        ))}
+      </nav>
+      <div className="lu-body">
+        {step === "hp" && renderHp()}
+        {step === "subclass" && renderSubclass()}
+        {step === "asi" && renderAsi()}
+        {step === "features" && renderFeatures()}
+        {step === "spells" && renderSpells()}
+        {step === "summary" && renderSummary()}
+      </div>
+      <div className="lu-bar">
+        <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? "Abbrechen" : "Zurück"}</button>
+        <span className="bld-bar-pos">{stepIdx + 1}/{steps.length}</span>
+        {isLast
+          ? <button className="primary" disabled={busy || firstOpen !== -1} onClick={commit}>{busy ? "Speichert…" : mode === "level" ? "Aufsteigen" : "Übernehmen"}</button>
+          : <button className="primary" disabled={!canNext} onClick={() => setStepIdx(stepIdx + 1)}>Weiter</button>}
+      </div>
+    </div>
+    </>
+  );
+}

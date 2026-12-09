@@ -545,10 +545,10 @@ function LevelCard({ ctx }: { ctx: Ctx }) {
       </div>
       <p className="muted">Neue Charaktere starten auf diesem Level.</p>
       <button className="primary" disabled={level >= 20} onClick={() => {
-        if (!confirm(`Alle Charaktere auf Level ${level + 1} heben? Max. HP steigen um den Durchschnitt.`)) return;
+        if (!confirm(`Gruppe auf Level ${level + 1} heben? Jeder Spieler bekommt auf seinem Bogen den Stufenaufstieg-Assistenten (HP, Unterklasse, Attribute/Feat, Zauber).`)) return;
         run(a.levelUp().then((failed) => toast(failed.length
-          ? `Aufgestiegen – nicht aktualisiert: ${failed.join(", ")}`
-          : `Die Gruppe ist jetzt Level ${level + 1}`)));
+          ? `Freigegeben – nicht erreicht: ${failed.join(", ")}`
+          : `Stufenaufstieg auf Level ${level + 1} freigegeben`)));
       }}>Gruppe aufsteigen</button>
       <RestControls ctx={ctx} />
     </section>

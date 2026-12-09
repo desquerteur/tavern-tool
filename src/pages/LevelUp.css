@@ -1,0 +1,78 @@
+/* ===== Level-up wizard (lu-) – full-screen step flow over the sheet, see style.md ===== */
+.lu-overlay { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.lu-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 12px; padding-top: calc(10px + env(safe-area-inset-top));
+  background: var(--bg-deep); border-bottom: 3px solid var(--accent); }
+.lu-portrait { flex: none; width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 22px; background: var(--cls); box-shadow: 0 0 0 2px var(--bg-deep), 0 0 0 4px var(--cls); }
+.lu-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.lu-title small { color: var(--gold); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; }
+.lu-title strong { font-family: var(--font-head); font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lu-title span { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lu-close { flex: none; width: var(--tap); min-height: var(--tap); padding: 0; font-size: 18px; }
+.lu-steps { flex: none; margin: 0; padding: 8px 12px; background: var(--bg-deep); }
+.lu-steps .bld-step:disabled { opacity: .45; }
+.lu-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px 24px; }
+.lu-body > .stack { max-width: 960px; margin: 0 auto; }
+.lu-bar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--bg-deep); border-top: 1px solid var(--line); }
+.lu-bar > button:last-child { justify-self: end; min-width: 132px; }
+.lu-bar > button:first-child { justify-self: start; min-width: 110px; }
+
+.lu-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 14px 16px; border-radius: var(--radius-lg);
+  background: var(--parchment); color: var(--ink); border: 2px solid var(--parchment-line); }
+.lu-big span { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.lu-big strong { font-family: var(--font-head); font-size: 30px; }
+.lu-big small { width: 100%; font-size: 13px; opacity: .8; }
+
+.lu-two { grid-template-columns: repeat(2, 1fr); }
+.lu-ab-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.lu-ab { flex-direction: column; gap: 2px; min-height: 76px; padding: 8px 4px; background: var(--parchment); color: var(--ink);
+  border: 2px solid var(--parchment-line); border-radius: var(--radius-lg); white-space: normal; }
+.lu-ab strong { font-family: var(--font-head); font-size: 22px; color: var(--ink); }
+.lu-ab small { font-size: 11px; opacity: .7; color: var(--ink); }
+.lu-ab.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(197,49,49,.35); }
+.lu-ab:disabled { opacity: .45; }
+
+.lu-list { display: grid; gap: 8px; grid-template-columns: 1fr; }
+.lu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; min-height: 64px; text-align: left;
+  white-space: normal; font-weight: 400; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: var(--radius-lg); }
+.lu-row.on { border-color: var(--gold); border-left-color: var(--accent); box-shadow: 0 0 0 1px var(--gold); }
+.lu-row.on .bld-spell-box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.lu-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lu-row-main strong { font-family: var(--font-head); font-size: 16px; }
+.lu-row-main small { color: var(--gold); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.lu-row-main span { color: var(--muted); font-size: 13px; }
+
+.lu-feats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.lu-feats.card { padding: 14px; }
+.lu-feats li { display: flex; gap: 12px; align-items: flex-start; }
+.lu-feats li > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lu-feats strong { font-family: var(--font-head); }
+.lu-feats small { color: var(--muted); font-size: 13px; }
+.lu-feats .bld-tag { margin-left: 6px; font-style: normal; }
+.lu-lvl { flex: none; width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-deep); border: 1px solid var(--line); font-family: var(--font-head); font-weight: 800; color: var(--gold); }
+
+.lu-swap { display: flex; flex-direction: column; gap: 8px; }
+.lu-diff { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; padding: 12px; }
+.lu-diff div { display: flex; flex-direction: column; align-items: center; padding: 10px 6px; border-radius: var(--radius); background: var(--bg-deep); border: 1px solid var(--line); text-align: center; }
+.lu-diff span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.lu-diff strong { font-family: var(--font-head); font-size: 20px; }
+.lu-summary { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+
+/* Sheet banner: DM released a level-up */
+.sh-levelup-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px;
+  border-radius: var(--radius-lg); background: rgba(214,167,66,.1); border: 1px solid var(--gold); }
+.sh-levelup-banner strong { font-family: var(--font-head); }
+
+@media (min-width: 600px) {
+  .lu-ab-grid { grid-template-columns: repeat(6, 1fr); }
+  .lu-list { grid-template-columns: repeat(2, 1fr); }
+  .lu-diff { grid-template-columns: repeat(4, 1fr); }
+}
+@media (min-width: 900px) {
+  .lu-overlay { inset: 24px max(24px, calc((100vw - 1040px) / 2)); border-radius: var(--radius-lg); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: hidden; }
+  .lu-backdrop { position: fixed; inset: 0; z-index: 119; background: rgba(0,0,0,.6); }
+  .lu-body { padding: 20px 24px 28px; }
+  .lu-bar { padding: 12px 24px; }
+}

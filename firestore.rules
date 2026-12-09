@@ -53,17 +53,40 @@ service cloud.firestore {
     }
     // campaignId: may only be set while empty (one campaign at a time) and only to a campaign the owner
     // belongs to; clearing it (leaving) is always allowed.
+    function edition(d) { return d.get("ruleset", "5e-2024"); }
+    function editionMatches(d, cid) { return edition(d) == edition(campaign(cid).get("settings", {})); }
     function campaignIdOk(uid) {
       let before = resource.data.get('campaignId', null);
       let after = request.resource.data.get('campaignId', null);
       return after == before || after == null
-        || (before == null && after is string && campaignExists(after) && uid in campaign(after).members);
+        || (before == null && after is string && campaignExists(after) && uid in campaign(after).members && editionMatches(request.resource.data, after));
+    }
+
+    // A level-up in a DM-controlled campaign: up to the campaign level, released by the DM ("Gruppe aufsteigen"
+    // sets pendingLevelUp, which this write must clear), or freely with XP progression.
+    function levelAllowed() {
+      let camp = campaign(resource.data.campaignId);
+      return (resource.data.get('pendingLevelUp', false) == true && request.resource.data.get('pendingLevelUp', false) != true)
+        || camp.get('settings', {}).get('progression', 'milestone') == 'xp'
+        || request.resource.data.get('level', 0) <= camp.get('level', 20);
+    }
+    // Choosing the first subclass on its own (character already at or above the subclass level): subclass from
+    // empty to a name plus the HP / feature changes it brings – no level, abilities, spells or expertise.
+    function firstSubclassOnly() {
+      let before = resource.data.get('subclass', null);
+      let after = request.resource.data.get('subclass', null);
+      return (before == null || before == '') && after is string && after.size() > 0 && after.size() <= 80
+        && !changed().hasAny(['level', 'abilities', 'spells', 'expertise']);
+    }
+    // pendingLevelUp is set by the DM only; the owner may just clear it.
+    function pendingLevelUpOk() {
+      return !changed().hasAny(['pendingLevelUp']) || request.resource.data.get('pendingLevelUp', false) == false;
     }
 
     match /users/{uid}/characters/{charId} {
       allow create: if isOwner(uid) && (request.resource.data.get('campaignId', null) == null
         || (campaignExists(request.resource.data.campaignId)
-            && uid in campaign(request.resource.data.campaignId).members));
+            && uid in campaign(request.resource.data.campaignId).members && editionMatches(request.resource.data, request.resource.data.campaignId)));
       allow delete: if isOwner(uid);
       allow read: if isOwner(uid)
         // members (DM + party) of the character's campaign, while its owner is still in it
@@ -72,16 +95,18 @@ service cloud.firestore {
           && uid in campaign(resource.data.campaignId).members);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && campaignIdOk(uid) && (
+      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && (
         !editLocked(uid)
         || (!changed().hasAny(lockedKeys())
-            && (!changed().hasAny(levelUpKeys()) || request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1))
+            && (!changed().hasAny(levelUpKeys())
+                || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
+                || firstSubclassOnly()))
       );
       // The campaign DM may edit anything except owner and campaign link.
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
-        && !changed().hasAny(['ownerId', 'campaignId']);
+        && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data);
 
       // Change log: owner and DM add entries, nobody edits or deletes them.
       match /history/{hid} {
@@ -102,7 +127,8 @@ service cloud.firestore {
         && request.auth.uid in request.resource.data.members;
       allow update: if signedIn() && (
         // DM: everything except handing the campaign to someone else
-        (resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == resource.data.ownerId)
+        (resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == resource.data.ownerId
+          && edition(request.resource.data.get("settings", {})) == edition(resource.data.get("settings", {})))
         // member: attach characters, edit shared notes, own display name
         || (request.auth.uid in resource.data.members
             && changed().hasOnly(['characterRefs', 'notes', 'memberNames'])

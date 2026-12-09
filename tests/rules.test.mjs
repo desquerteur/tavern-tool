@@ -266,7 +266,7 @@ describe("editing characters in a campaign", () => {
   ok("player edits name, notes, appearance", () => update("p1", CH1, { name: "N", notes: "x", appearance: "tall", backstory: "b" }));
   ok("player plays (HP, slots, equipment, prepared spells)", () =>
     update("p1", CH1, { currentHp: 2, slotsUsed: { 1: 1 }, equipment: ["Rope"], preparedSpells: ["Shield"] }));
-  ok("player levels up (level + 1 with new spells and HP)", () => update("p1", CH1, { level: 4, maxHp: 16, spells: ["Fireball"] }));
+  no("player levels up past the campaign level without a release", () => update("p1", CH1, { level: 4, maxHp: 16, spells: ["Fireball"] }));
   ok("player asks the DM for a mechanical change (pendingEdit)", () => update("p1", CH1, { pendingEdit: { changes: { className: "Wizard" } } }));
   no("player changes class without approval", () => update("p1", CH1, { className: "Wizard" }));
   no("player changes abilities without a level-up", () => update("p1", CH1, { abilities: { str: 20 } }));
@@ -283,6 +283,38 @@ describe("editing characters in a campaign", () => {
   no("player deletes a history entry", () => remove("p1", `${CH1}/history/h1`));
   no("history entry in someone else's name", () => set("p1", `${CH1}/history/h4`, { by: "dm", at: serverTimestamp() }));
   no("other player reads the history", () => getDocs(collection(db("p2"), `${CH1}/history`)));
+});
+
+describe("guided level-up and subclass choice in a DM-controlled campaign", () => {
+  const LOW = "users/p1/characters/low";     // level 2 in a level-3 campaign
+  const REL = "users/p1/characters/rel";     // level 3, DM released a level-up
+  const NOSUB = "users/p1/characters/nosub"; // level 3 without subclass
+  const HASSUB = "users/p1/characters/hassub";
+  const XPCH = "users/p1/characters/xpch";   // campaign with XP progression
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const admin = ctx.firestore();
+      const seed = (path, data) => setDoc(doc(admin, path), data);
+      await seed(LOW, character("p1", { campaignId: "c1", level: 2 }));
+      await seed(REL, character("p1", { campaignId: "c1", pendingLevelUp: true }));
+      await seed(NOSUB, character("p1", { campaignId: "c1", className: "Fighter" }));
+      await seed(HASSUB, character("p1", { campaignId: "c1", className: "Fighter", subclass: "Champion" }));
+      await seed("campaigns/xp", { ownerId: "dm", members: ["dm", "p1"], memberNames: {}, name: "XP", level: 1, settings: { progression: "xp" } });
+      await seed(XPCH, character("p1", { campaignId: "xp", level: 1 }));
+    });
+  });
+  ok("player levels up to the campaign level", () => update("p1", LOW, { level: 3, maxHp: 16, currentHp: 16 }));
+  ok("player runs a released level-up (ASI, feat, spells, expertise) and clears the release", () =>
+    update("p1", REL, { level: 4, maxHp: 18, abilities: { str: 18 }, features: ["Alert (Feat)"], spells: ["Shield"],
+      preparedSpells: ["Shield"], expertise: ["Stealth"], pendingLevelUp: false }));
+  no("released level-up that keeps the release flag", () => update("p1", REL, { level: 4, pendingLevelUp: true }));
+  no("player releases a level-up for themselves", () => update("p1", CH1, { pendingLevelUp: true }));
+  ok("DM releases a level-up (Gruppe aufsteigen)", () => update("dm", CH1, { pendingLevelUp: true }));
+  ok("XP progression: player levels up without a release", () => update("p1", XPCH, { level: 2, maxHp: 16 }));
+  ok("player picks the first subclass on its own (with HP and features)", () =>
+    update("p1", NOSUB, { subclass: "Champion", maxHp: 13, features: ["Improved Critical (Unterklasse)"] }));
+  no("first subclass together with an ability change", () => update("p1", NOSUB, { subclass: "Champion", abilities: { str: 20 } }));
+  no("player swaps an existing subclass", () => update("p1", HASSUB, { subclass: "Battle Master" }));
 });
 
 describe("one campaign per character, invites, join requests", () => {
@@ -423,4 +455,21 @@ describe("in-app feedback", () => {
   ok("user reads own screenshot", async () => { await seedFb(); await read("p1", "feedback/f1/shot/0"); });
   no("other user reads the screenshot", async () => { await seedFb(); await read("p2", "feedback/f1/shot/0"); });
   ok("admin reads the screenshot", async () => { await seedFb(); await read(ADMIN, "feedback/f1/shot/0"); });
+});
+
+describe("ruleset isolation", () => {
+  no("owner changes legacy character edition", () => update("p1", CH1, { ruleset: "5e-2014" }));
+  ok("owner explicitly tags legacy 2024 character", () => update("p1", CH1, { ruleset: "5e-2024" }));
+  no("DM changes character edition", () => update("dm", CH1, { ruleset: "5e-2014" }));
+  no("DM changes campaign edition", () => update("dm", C, { "settings.ruleset": "5e-2014" }));
+  ok("DM explicitly tags legacy 2024 campaign", () => update("dm", C, { "settings.ruleset": "5e-2024" }));
+  no("create mismatched character directly in campaign", () => set("p1", "users/p1/characters/wrong", character("p1", { campaignId: "c1", ruleset: "5e-2014" })));
+  test("mismatched solo character cannot attach; matching can", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "campaigns/old"), { ownerId: "dm", members: ["dm", "p1"], settings: { ruleset: "5e-2014" } });
+      await setDoc(doc(ctx.firestore(), "users/p1/characters/old"), character("p1", { ruleset: "5e-2014" }));
+    });
+    await assertFails(update("p1", "users/p1/characters/solo", { campaignId: "old" }));
+    await assertSucceeds(update("p1", "users/p1/characters/old", { campaignId: "old" }));
+  });
 });

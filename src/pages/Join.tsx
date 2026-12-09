@@ -8,17 +8,18 @@ import {
   type CampaignDoc, type InviteCard, type JoinRequest,
 } from "../lib/campaigns";
 import type { Character } from "../lib/types";
-import { BACKGROUNDS, SPECIES } from "../data/srd";
+import { getRules } from "../rules";
+import { rules2014 } from "../rules/2014";
 import { Banner } from "./CampaignBanner";
 import "./Campaigns.css";
 import "./Join.css";
 
 type Char = Character & { id: string; abilityMethod?: string };
-const SRD = { species: SPECIES.map((s) => s.name), backgrounds: BACKGROUNDS.map((b) => b.name) };
+
 
 /** Rules differences of a character against a campaign (empty = fits). */
 export const diffsFor = (c: Char, campaign: CampaignDoc) =>
-  checkCharacter(c, settingsOf(campaign), campaign.level ?? 1, SRD);
+  checkCharacter(c, settingsOf(campaign), campaign.level ?? 1, (() => { const r = settingsOf(campaign).ruleset === "5e-2014" ? rules2014 : getRules("5e-2024"); return { species: r.species.map((x) => x.name), backgrounds: r.backgrounds.map((x) => x.name) }; })());
 
 /* ---------- /join and /join/:token ---------- */
 
