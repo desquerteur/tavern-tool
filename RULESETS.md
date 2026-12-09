@@ -17,7 +17,7 @@ Implemented edition-specific data and calculations:
   (Life Domain, Oath of Devotion, Draconic Sorcery, Fiend Patron). These are
   derived from edition, subclass and level, never stored as selected spells.
   The 2014 Fiend instead expands the list of counted choices.
-- Circle of the Land: [SRD 5.1 p. 22](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=22) grants a
+- Circle of the Land: [SRD 5.1 pp. 21–22](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=22) grants a
   bonus Druid cantrip at Druid 2 and a permanent choice of seven SRD terrains at Druid 3.
   [SRD 5.2 p. 46](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.pdf#page=46) grants four land options
   at Druid 3, renewable after each long rest, and one slot-free leveled Circle Spell per
@@ -28,7 +28,17 @@ Implemented edition-specific data and calculations:
   the campaign DM. An eligible revised character can choose as part of a permitted
   self-rest or use a one-time choice released by a DM party rest. The server timestamp
   records the self-rest write, not proof of game-world time; general play state and
-  casting remain client-adjudicated.
+  casting remain client-adjudicated. Slot recovery unlocks at Druid 2 (2014) or
+  Druid 6 (2024); choose expended slots of grades 1–5 in the individual Short Rest
+  dialog. The combined grade cannot exceed half the Druid level, rounded up.
+  Choosing no slots does not spend the use. It refreshes on individual or DM
+  party long rests and is independent of the 2024 free Circle Spell cast.
+  Individual rests display the campaign's configured duration and honor who can
+  start a rest. Actual elapsed in-game time is adjudicated at the table.
+  The DM party Short Rest action does not collect individual recovery choices:
+  adjudicate and track those manually (mark recovered slots on the sheet), or
+  use an individual Short Rest on the Druid's sheet instead. Do not mix manual
+  and automated recovery between the same two long rests.
 - 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
   finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
@@ -42,8 +52,8 @@ This is a guided single-class SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
 effects. Feat and invocation effects, class-specific limited-use resources,
 weapon mastery choices, and every class/subclass choice are not automatically
-enforced. The slot recovery portion of Natural Recovery, Land's Aid,
-Nature's Ward and Nature's Sanctuary are not automated. Elective additional spells
+enforced. Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
+Elective additional spells
 (e.g. Lore and Evoker) and most class/species/feat spell grants and free uses are
 not derived by this workflow. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
@@ -63,7 +73,7 @@ Only SRD data is bundled, with attribution on the About page.
 ## Verification
 
 - `npx tsc -b` / `npm run build`
-- `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts tests/legacy-attacks.test.ts tests/subclass-spells.test.ts`
+- `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts tests/legacy-attacks.test.ts tests/subclass-spells.test.ts tests/land-recovery.test.ts`
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.

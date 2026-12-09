@@ -1,5 +1,5 @@
-import { runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
-import { LAND_RECOVERY, landSpells, revisedLand, type LandTerrain } from "../rules/druidLand";
+import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, revisedLand, type LandTerrain } from "../rules/druidLand";
 import type { Character } from "./types";
 
 type LandSheet = Character & {
@@ -63,5 +63,29 @@ export function claimNaturalRecovery(target: DocumentReference, name: string, le
       updatedAt: Date.now(),
     });
     return current.concentration;
+  });
+}
+
+/** Complete an individual short rest and claim its slot recovery in the same write. */
+export function finishLandRecoveryRest(
+  target: DocumentReference, actorUid: string, expectedCampaign: string | null, choice: Record<string, number>,
+  resetShortUses: (current: LandSheet) => Record<string, number>,
+) {
+  return runTransaction(target.firestore, async tx => {
+    const current = (await tx.get(target)).data() as LandSheet | undefined;
+    if (!current || (current.campaignId ?? null) !== expectedCampaign) {
+      throw new Error("Die kurze Rast ist nicht mehr aktuell.");
+    }
+    if (expectedCampaign) {
+      const campaign = (await tx.get(doc(target.firestore, "campaigns", expectedCampaign))).data();
+      if (!campaign || (campaign.ownerId !== actorUid && campaign.settings?.rest?.playersMayRest === false)) {
+        throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
+      }
+    }
+    tx.update(target, {
+      slotsUsed: recoverLandSlots(current, choice),
+      usesUsed: { ...current.usesUsed, ...resetShortUses(current), [LAND_SLOT_RECOVERY]: 1 },
+      updatedAt: Date.now(),
+    });
   });
 }

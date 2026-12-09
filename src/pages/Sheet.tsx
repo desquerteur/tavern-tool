@@ -1,11 +1,11 @@
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
-import { LAND_RECOVERY, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FieldPath, increment, onSnapshot, updateDoc } from "firebase/firestore";
-import { claimNaturalRecovery, commitLandTerrain, landChoiceSnapshot } from "../lib/landPlay";
+import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, landChoiceSnapshot } from "../lib/landPlay";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import {
@@ -108,6 +108,9 @@ export default function Sheet() {
   const [history, setHistory] = useState<Toast[]>([]);
   const [castLog, setCastLog] = useState<CastLog[]>([]);
   const [sheet, setSheet] = useState<"" | "hp" | "short" | "manage">("");
+  const [restSlots, setRestSlots] = useState<Record<string, number>>({});
+  const [shortRestBusy, setShortRestBusy] = useState(false);
+  const [shortRestError, setShortRestError] = useState("");
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [landDialog, setLandDialog] = useState<"rest" | "choice" | "cantrip">();
@@ -456,10 +459,18 @@ export default function Sheet() {
   };
 
   // ---- Rests ----
-  const restUses = () => {
+  const shortRestBudget = landRecoveryBudget(c);
+  const shortRestOptions = landRecoveryOptions(c);
+  const shortRestCost = Object.entries(restSlots).reduce((sum, [key, count]) => sum + Number(key) * count, 0);
+  const openShortRest = () => {
+    setRestSlots({});
+    setShortRestError("");
+    setSheet("short");
+  };
+  const restUses = (current: Character & { usesUsed?: Record<string, number> } = c) => {
     const next: Record<string, number> = {};
-    for (const u of uses) {
-      const used = usesUsed[u.key] ?? 0;
+    for (const u of (current.ruleset === "5e-2014" ? [] : limitedUses(current))) {
+      const used = current.usesUsed?.[u.key] ?? 0;
       if (u.reset === "long") continue;
       next[u.key] = u.reset === "short-one" ? Math.max(0, used - 1) : 0;
     }
@@ -474,7 +485,31 @@ export default function Sheet() {
     }
     patch({ ...extra, ...Object.fromEntries(Object.entries(next).map(([key, value]) => [`usesUsed.${key}`, value])) });
   };
-  const finishShortRest = () => {
+  const finishShortRest = async () => {
+    if (!mayRest || shortRestBusy) return;
+    if (shortRestCost) {
+      setShortRestBusy(true);
+      setShortRestError("");
+      try {
+        if (isDemo || !ownerUid) {
+          patch({ slotsUsed: recoverLandSlots(c, restSlots),
+            usesUsed: { ...usesUsed, ...restUses(), [LAND_SLOT_RECOVERY]: 1 } });
+        } else if (user) {
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, restUses);
+        } else {
+          return;
+        }
+      } catch (e) {
+        setShortRestError((e as Error).message);
+        setRestSlots({});
+        return;
+      } finally {
+        setShortRestBusy(false);
+      }
+      setSheet("");
+      showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Spell Slots durch Natural Recovery erneuert` });
+      return;
+    }
     const p: Partial<Sheet> = {};
     if (c.className === "Warlock") {
       p.slotsUsed = { ...(c.slotsUsed ?? {}), pact: 0 };
@@ -517,7 +552,11 @@ export default function Sheet() {
     setMenuOpen(false);
     if (revisedTerrain) { openLand("rest"); return; }
     if (!window.confirm(restText)) return;
-    patch(longRestPatch());
+    if (legacyRules && (shortRestBudget || Object.hasOwn(usesUsed, LAND_SLOT_RECOVERY))) {
+      patchUses({ [LAND_SLOT_RECOVERY]: 0 }, longRestPatch());
+    } else {
+      patch(longRestPatch());
+    }
     restToast();
   };
   const commitLand = async () => {
@@ -1249,7 +1288,7 @@ export default function Sheet() {
         </div>
         {canEdit && (
           <div className="sh-actions">
-            <button className="sh-rest" disabled={!mayRest} onClick={() => setSheet("short")} title={mayRest ? `Kurze Rast (${shortLabel})` : "Rasten löst der Spielleiter aus"}>☾ Kurze Rast</button>
+            <button className="sh-rest" disabled={!mayRest} onClick={openShortRest} title={mayRest ? `Kurze Rast (${shortLabel})` : "Rasten löst der Spielleiter aus"}>☾ Kurze Rast</button>
             <button className="sh-rest" disabled={!mayRest} onClick={longRest} title={mayRest ? `Lange Rast (${longLabel})` : "Rasten löst der Spielleiter aus"}>☀ Lange Rast</button>
             {c.level < 20 && cls
               ? <button className={`primary sh-lvl${levelBlocked ? " blocked" : ""}`} onClick={levelUp} aria-disabled={levelBlocked}
@@ -1427,13 +1466,42 @@ export default function Sheet() {
       )}
 
       {sheet === "short" && canEdit && (
-        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
-          <div className="sh-sheet" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
+        <div className="sh-sheet-backdrop" onClick={() => !shortRestBusy && setSheet("")}>
+          <div className="sh-sheet tall" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
             <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(c.abilities.con))})</p>
-            <button onClick={spendHitDie} disabled={hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
-            <button className="primary" onClick={finishShortRest}>Rast beenden</button>
+            <button onClick={spendHitDie} disabled={shortRestBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
+            {shortRestBudget > 0 && (
+              <fieldset className="sh-recovery" disabled={shortRestBusy || !mayRest}>
+                <legend>Natural Recovery · Spell Slots</legend>
+                {usesUsed[LAND_SLOT_RECOVERY]
+                  ? <small className="muted">Verbraucht bis zur nächsten langen Rast.</small>
+                  : !shortRestOptions.length ? <small className="muted">Keine geeigneten verbrauchten Spell Slots.</small>
+                  : <>
+                    <small className="muted" aria-live="polite">Gewählte Slot-Grade: {shortRestCost}/{shortRestBudget} · 1× pro langer Rast</small>
+                    {shortRestOptions.map(({ key, spellLevel, used }) => (
+                      <label key={key}>Grad {spellLevel} ({used} verbraucht)
+                        <select value={restSlots[key] ?? 0} onChange={(e) => {
+                          const count = Number(e.target.value);
+                          setRestSlots((prev) => {
+                            const next = { ...prev };
+                            if (count) next[key] = count; else delete next[key];
+                            return next;
+                          });
+                        }}>
+                          {Array.from({ length: Math.min(used, Math.floor(shortRestBudget / spellLevel)) + 1 },
+                            (_, n) => <option key={n} value={n}>{n}</option>)}
+                        </select>
+                      </label>
+                    ))}
+                  </>}
+              </fieldset>
+            )}
+            {shortRestError && <p role="alert">{shortRestError}</p>}
+            {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
+            <button className="primary" disabled={!mayRest || shortRestBusy || shortRestCost > shortRestBudget}
+              onClick={finishShortRest}>Rast beenden</button>
             <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten mit „Kurze Rast“ werden zurückgesetzt.</small>
           </div>
         </div>

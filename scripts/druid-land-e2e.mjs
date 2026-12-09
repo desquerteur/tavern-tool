@@ -154,6 +154,24 @@ try {
   const old = await persisted(doc("legacy"), player, c => c.slotsUsed?.mapValue?.fields?.["2"]?.integerValue === "1");
   assert.equal(old.landTerrain.stringValue, "Coast");
   assert.equal(old.landBonusCantrip.stringValue, "Produce Flame");
+  const short = p => p.getByRole("dialog", { name: "Kurze Rast", exact: true });
+  const used = (c, key) => Number(c.usesUsed?.mapValue?.fields?.[key]?.integerValue ?? 0);
+  const spent = (c, key) => Number(c.slotsUsed?.mapValue?.fields?.[key]?.integerValue ?? 0);
+  await b(mobile, "☾ Kurze Rast").click();
+  await short(mobile).getByLabel(/Grad 1 /).selectOption("1");
+  await short(mobile).getByLabel(/Grad 2 /).selectOption("1");
+  assert(await b(short(mobile), "Rast beenden").isDisabled());
+  await short(mobile).getByLabel(/Grad 1 /).selectOption("0");
+  await shot(mobile, "2014-slot-recovery-mobile");
+  await b(short(mobile), "Rast beenden").click();
+  await short(mobile).waitFor({ state: "hidden" });
+  await persisted(doc("legacy"), player, c => used(c, "lr:circle-slots") === 1 && spent(c, "2") === 0 && spent(c, "1") === 1);
+  await b(mobile, "☾ Kurze Rast").click();
+  await short(mobile).getByText("Verbraucht bis zur nächsten langen Rast.").waitFor();
+  await b(short(mobile), "Rast beenden").click();
+  await persisted(doc("legacy"), player, c => used(c, "lr:circle-slots") === 1);
+  await b(mobile, "☀ Lange Rast").click();
+  await persisted(doc("legacy"), player, c => used(c, "lr:circle-slots") === 0 && spent(c, "1") === 0);
   assert.equal(old.notes.stringValue, "Keep these notes");
   assert.equal(old.coins.mapValue.fields.gp.integerValue, "17");
   await shot(mobile, "2014-spells-mobile");
@@ -165,6 +183,7 @@ try {
   await open(mobile, "group", "Group Druid");
   await row(mobile, "Fire Bolt").waitFor();
   assert(await b(mobile, "☀ Lange Rast").isDisabled());
+  assert(await b(mobile, "☾ Kurze Rast").isDisabled());
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Long Rest").click();
   await desk.getByText("Long Rest für die Gruppe ausgeführt").waitFor();
@@ -188,6 +207,7 @@ try {
   assert.equal(await row(mobile, "Fire Bolt").count(), 0);
   assert.equal(await row(mobile, "Fog Cloud").count(), 1);
   assert(await b(mobile, "☀ Lange Rast").isDisabled());
+  assert(await b(mobile, "☾ Kurze Rast").isDisabled());
   assert.equal(await b(mobile, "Landtyp nach Rast wählen").count(), 0);
   await b(row(mobile, "Ray of Frost"), "Wirken").click();
   await persisted(doc("group"), player, c => c.spellCasts?.mapValue?.fields?.["Ray of Frost"]?.integerValue === "1");
@@ -214,13 +234,26 @@ try {
   assert.equal(revised.notes.stringValue, "Keep these notes");
   await b(row(desk, "Stinking Cloud"), "Cast").click();
   await desk.getByRole("button", { name: /Natural Recovery/ }).click();
-  await persisted(solo, dm, c => c.usesUsed?.mapValue?.fields?.["lr:circle-spell"]?.integerValue === "1");
+  await persisted(solo, dm, c => used(c, "lr:circle-spell") === 1);
+  await request(solo + "?updateMask.fieldPaths=slotsUsed", dm, { slotsUsed: { 1: 2, 2: 1 } });
   await b(desk, "☾ Kurze Rast").click();
-  await b(desk, "Rast beenden").click();
+  await short(desk).getByLabel(/Grad 1 /).selectOption("1");
+  await short(desk).getByLabel(/Grad 2 /).selectOption("1");
+  await shot(desk, "2024-slot-recovery-desktop");
+  // A concurrent edit can make a previously legal choice invalid; do not partially recover.
+  await request(solo + "?updateMask.fieldPaths=slotsUsed", dm, { slotsUsed: { 1: 2 } });
+  await b(short(desk), "Rast beenden").click();
+  await short(desk).getByRole("alert").waitFor();
+  await persisted(solo, dm, c => used(c, "lr:circle-slots") === 0 && spent(c, "1") === 2);
+  await short(desk).getByLabel(/Grad 1 /).selectOption("2");
+  await b(short(desk), "Rast beenden").click();
+  await short(desk).waitFor({ state: "hidden" });
+  await persisted(solo, dm, c => used(c, "lr:circle-spell") === 1 && used(c, "lr:circle-slots") === 1 && spent(c, "1") === 0);
   await desk.reload();
   await desk.getByText(/Natural Recovery: verbraucht/).waitFor();
   await chooseTerrain(desk, "☀ Lange Rast", "Landtyp", "Temperate");
   await desk.getByText(/Natural Recovery: 1× ohne Slot/).waitFor();
+  await persisted(solo, dm, c => used(c, "lr:circle-slots") === 0 && used(c, "lr:circle-spell") === 0);
   await shot(desk, "2024-spells-desktop");
   await chooseTerrain(desk, "☀ Lange Rast", "Landtyp", "Polar");
   await b(desk, "Zauber verwalten").click();
@@ -277,11 +310,25 @@ try {
   assert.equal(lateData.landBonusCantrip.stringValue, "Produce Flame");
   assert(!lateData.landTerrain);
 
+  // Under DM-only rest settings, only the DM can complete an individual short rest.
+  await request(doc("group") + "?updateMask.fieldPaths=slotsUsed", player, { slotsUsed: { 3: 1 } });
+  await desk.goto(base + "/sheet/" + player.localId + "/group-" + run);
+  await b(desk, "☾ Kurze Rast").click();
+  await short(desk).getByLabel(/Grad 3 /).selectOption("1");
+  await b(short(desk), "Rast beenden").click();
+  await short(desk).waitFor({ state: "hidden" });
+  await persisted(doc("group"), player, c => used(c, "lr:circle-slots") === 1 && spent(c, "3") === 0);
+  await desk.goto(base + "/campaigns/" + cid);
+  await b(desk, "Short Rest").click();
+  await desk.getByText("Short Rest für die Gruppe ausgeführt").waitFor();
+  await persisted(doc("group"), player, c => used(c, "lr:circle-slots") === 1);
+
   // Simulate an existing pending change (including older requests that never had
   // a terrain key). The signed-in DM applies it through the sheet UI.
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Long Rest").click();
-  await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid);
+  await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid
+    && used(c, "lr:circle-slots") === 0 && used(c, "lr:circle-spell") === 0);
   await request(doc("group") + "?updateMask.fieldPaths=pendingEdit", player, { pendingEdit: {
     changes: { className: "Rogue", subclass: "" }, by: player.localId, byName: "QA Player", at: run,
   } });
@@ -294,7 +341,7 @@ try {
 
   await build(mobile, player, 2014, "Mountain");
   await build(desk, dm, 2024, "Arid");
-  console.log("PASS: persisted legacy terrain/bonus and normal slot, DM release and stale dialog rejection, revised cantrip and free cast, solo rest and refresh, overlapping spell removal, guided advancement, late subclass, and builders for both editions.");
+  console.log("PASS: persisted legacy terrain/bonus and normal slot, DM release and stale dialog rejection, revised cantrip and free cast, transactional slot recovery in both editions, solo rest and refresh, overlapping spell removal, guided advancement, late subclass, and builders for both editions.");
 } finally {
   await browser.close();
 }

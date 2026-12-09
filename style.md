@@ -131,3 +131,8 @@ rest/repair dialogs reuse the same labeled native select and muted spell preview
 Controls use the existing color/type tokens, a 44 px minimum target, and a
 single-column layout with wrapping text on narrow screens. Sheet prompts reuse
 the existing banner and bottom-sheet dialog styles.
+
+The individual Short Rest dialog uses the existing scrollable sheet (88vh).
+Natural Recovery uses a labeled fieldset with the theme border, an 8px radius,
+8px row gaps and 8px/12px padding; slot labels and themed selects share a row
+with a 12px gap and a 4rem minimum select width. The budget and availability use the muted text token.

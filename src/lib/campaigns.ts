@@ -1,4 +1,4 @@
-import { revisedLand } from "../rules/druidLand";
+import { LAND_SLOT_RECOVERY, revisedLand } from "../rules/druidLand";
 import { getRuleset } from "../rules";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
@@ -663,6 +663,11 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
           }
           patch.slotsUsed = {};
           if (tracksClassUses) patch.usesUsed = {};
+          else if (Object.hasOwn(uses, LAND_SLOT_RECOVERY)) {
+            const remaining = { ...uses };
+            delete remaining[LAND_SLOT_RECOVERY];
+            patch.usesUsed = remaining;
+          }
           patch.spellCasts = {};
           patch.concentration = deleteField();
           const usedDice = Number(ch.hitDiceUsed ?? 0);

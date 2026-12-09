@@ -1,5 +1,6 @@
 // Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
 import type { Character } from "../lib/types";
+import { FULL_SLOTS, slotRows } from "./common";
 
 const LEGACY = {
   Arctic: [["Hold Person", "Spike Growth"], ["Sleet Storm", "Slow"], ["Freedom of Movement", "Ice Storm"], ["Commune with Nature", "Cone of Cold"]],
@@ -43,4 +44,41 @@ export function landCantripChoices(current: readonly string[], normalLimit: numb
 
 export function revisedLand(c: Pick<Character, "ruleset" | "className" | "subclass" | "level">) {
   return c.ruleset !== "5e-2014" && landTerrains(c.ruleset, c.className, c.level, c.subclass).length > 0;
+}
+
+export const LAND_SLOT_RECOVERY = "lr:circle-slots";
+type RecoverySheet = Pick<Character, "ruleset" | "className" | "subclass" | "level" | "slotsUsed"> & {
+  usesUsed?: Record<string, number>;
+};
+
+export function landRecoveryBudget(c: RecoverySheet) {
+  return c.className === "Druid" && c.subclass === LAND_CIRCLE && Number.isInteger(c.level)
+    && c.level >= (c.ruleset === "5e-2014" ? 2 : 6) && c.level <= 20 ? Math.ceil(c.level / 2) : 0;
+}
+
+export function landRecoveryOptions(c: RecoverySheet) {
+  const budget = landRecoveryBudget(c);
+  if (!budget || c.usesUsed?.[LAND_SLOT_RECOVERY]) return [];
+  return slotRows(FULL_SLOTS[c.level - 1]).flatMap(({ key, spellLevel, total }) => {
+    const used = c.slotsUsed?.[key] ?? 0;
+    return spellLevel <= 5 && spellLevel <= budget && Number.isInteger(used) && used > 0 && used <= total
+      ? [{ key, spellLevel, used }] : [];
+  });
+}
+
+/** Returns the remaining expended slots, rejecting the entire choice if it is no longer legal. */
+export function recoverLandSlots(c: RecoverySheet, choice: Readonly<Record<string, number>>) {
+  const options = landRecoveryOptions(c);
+  const remaining = { ...c.slotsUsed };
+  let cost = 0;
+  for (const [key, count] of Object.entries(choice)) {
+    const row = options.find(slot => slot.key === key);
+    if (!row || !Number.isInteger(count) || count < 1 || count > row.used) {
+      throw new Error("Die gewählten Spell Slots sind nicht mehr verfügbar.");
+    }
+    cost += count * row.spellLevel;
+    remaining[key] = row.used - count;
+  }
+  if (!cost || cost > landRecoveryBudget(c)) throw new Error("Die Auswahl überschreitet das Slot-Budget oder ist leer.");
+  return remaining;
 }
