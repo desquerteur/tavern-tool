@@ -131,6 +131,7 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-attack-head span:not(:first-child) { text-align: center; }
 .sh-attack { padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .sh-attack-name { display: flex; flex-direction: column; min-width: 0; }
+.sh-attack-damage { display: grid; gap: 4px; text-align: center; }
 .sh-attack-name strong { font-size: 15px; }
 .sh-attack-name small { font-size: 12px; color: var(--muted); }
 .sh-roll { padding: 0 6px; min-height: 40px; font: 700 15px var(--font-body); background: var(--bg-deep); border-color: var(--line); }

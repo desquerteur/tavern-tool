@@ -29,7 +29,7 @@ export const DEMO_CASTER: SheetCharacter = {
 };
 
 // ---- Weapons -------------------------------------------------------------
-export interface Weapon { dmg: string; type: string; simple?: boolean; finesse?: boolean; ranged?: boolean; thrown?: boolean; light?: boolean; range?: string; versatile?: string }
+export interface Weapon { dmg: string; type: string; simple?: boolean; finesse?: boolean; ranged?: boolean; thrown?: boolean; light?: boolean; range?: string; versatile?: string; reach?: number }
 export const WEAPONS: Record<string, Weapon> = {
   "club": { dmg: "1d4", type: "Bludgeoning", simple: true, light: true },
   "dagger": { dmg: "1d4", type: "Piercing", simple: true, finesse: true, light: true, thrown: true, range: "20/60" },
@@ -81,8 +81,8 @@ export function parseWeapon(item: string) {
   const inner = /\(([^)]+)\)/.exec(base)?.[1];
   for (const raw of [inner, base].filter(Boolean) as string[]) {
     const name = raw.replace(/^\d+\s*/, "").trim();
-    for (const key of [name, name.replace(/es$/, ""), name.replace(/s$/, "")]) {
-      if (WEAPONS[key]) return { key, weapon: WEAPONS[key], magic };
+    for (const key of [name, name.replace(/axes$/, "axe"), name.replace(/es$/, ""), name.replace(/s$/, "")]) {
+      if (Object.hasOwn(WEAPONS, key)) return { key, weapon: WEAPONS[key], magic };
     }
   }
   return undefined;

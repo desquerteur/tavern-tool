@@ -1,3 +1,4 @@
+import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { onSnapshot } from "firebase/firestore";
@@ -106,6 +107,7 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [martialArts, setMartialArts] = useState(false);
   // ?tab=purse etc. opens a tab directly (deep links, screenshots).
   const [tab, setTab] = useState<TabKey>(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
@@ -305,17 +307,17 @@ export default function Sheet() {
   const d20 = (label: string, bonus: number, kind: RollKind) => {
     const effect = R.exhaustionD20((kind === "attack" || kind === "spell") ? "attack" : kind === "save" ? "save" : kind === "initiative" ? "initiative" : kind === "deathsave" ? "deathsave" : "skill", exhaustion);
     const total = bonus + effect.bonus;
-    const r = rollDice(`${effect.disadvantage ? "2d20kl1" : "1d20"}${total >= 0 ? "+" : ""}${total}`);
+    const r = rollDice(`${effect.disadvantage ? "2d20kl1" : "1d20"}${total >= 0 ? "+" : ""}${total}`, effect.disadvantage ? "dis" : "normal");
     announce(r, label, kind);
     rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1,
-      detail: `d20 (${r.rolls[0].value}) ${fmtMod(bonus)}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
+      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
   };
   /** Damage or healing roll; returns the total. */
-  const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage") => {
+  const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage", min = kind ? 0 : 1) => {
     const r = rollDice(expr);
-    announce(r, label, rollKind);
+    const total = Math.max(min, r.total);
+    announce({ ...r, total }, label, rollKind);
     const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
-    const total = Math.max(kind ? 0 : 1, r.total);
     rollToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
     return total;
   };
@@ -766,7 +768,11 @@ export default function Sheet() {
     </div>
   );
 
-  const attacks = equipment.flatMap((item, i) => {
+  const attacks = equipment.flatMap<Omit<NonNullable<ReturnType<typeof legacyWeaponAttack>>, "ability"> & { key: string; ability?: string }>((item, i) => {
+    if (legacyRules) {
+      const a = legacyWeaponAttack(c, item, martialArts);
+      return a ? [{ ...a, key: `${item}-${i}` }] : [];
+    }
     const w = parseWeapon(item);
     if (!w) return [];
     const { weapon, magic } = w;
@@ -778,36 +784,45 @@ export default function Sheet() {
     const dmgBonus = abil + magic;
     const label = w.key.replace(/\b\w/g, (ch) => ch.toUpperCase()) + (magic ? ` +${magic}` : "");
     const dmgExpr = (dice: string) => (dice === "1" ? `${Math.max(1, 1 + dmgBonus)}` : `${dice}${dmgBonus ? (dmgBonus > 0 ? "+" : "") + dmgBonus : ""}`);
-    return [{ key: `${item}-${i}`, label, weapon, hit, dmg: dmgExpr(weapon.dmg), vers: weapon.versatile ? dmgExpr(weapon.versatile) : undefined }];
+    return [{ key: `${item}-${i}`, label, weapon, hit, ability: undefined, dmg: dmgExpr(weapon.dmg), vers: weapon.versatile ? dmgExpr(weapon.versatile) : undefined }];
   });
-  const unarmed = { hit: mod(c.abilities.str) + prof, dmg: Math.max(1, 1 + mod(c.abilities.str)) };
+  const unarmed = legacyRules ? legacyUnarmedAttack(c, martialArts) : { ability: undefined, hit: mod(c.abilities.str) + prof, dmg: String(Math.max(1, 1 + mod(c.abilities.str))) };
 
   const actionsPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">Angriffe</h4>
-      {legacyRules && <p className="muted">Waffen, waffenlose Angriffe und Klassenressourcen für {R.srd} manuell abwickeln. Zauberangriffe nutzen die ausgewählte Edition.</p>}
+      {legacyRules && c.className === "Monk" && <label className="muted">
+        <input type="checkbox" checked={martialArts} onChange={(e) => setMartialArts(e.target.checked)} />
+        {" Martial Arts (keine Rüstung, kein Schild, nur Mönchswaffen oder unbewaffnet)"}
+      </label>}
       <div className="sh-attacks">
         <div className="sh-attack-head"><span>Angriff</span><span>Treffer</span><span>Schaden</span></div>
-        {!legacyRules && attacks.map((a) => (
+        {attacks.map((a) => (
           <div key={a.key} className="sh-attack">
             <div className="sh-attack-name">
               <strong>{a.label}</strong>
-              <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range}` : "Nahkampf · 5 ft"}
-                {a.weapon.finesse ? " · Finesse" : ""}{a.vers ? ` · Versatile ${a.vers}` : ""}</small>
+              <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range}` : `Nahkampf · ${a.weapon.reach ?? 5} ft`}
+                {a.ability ? ` · ${a.ability}` : ""}{a.weapon.finesse ? " · Finesse" : ""}{a.vers && !legacyRules ? ` · Versatile ${a.vers}` : ""}</small>
             </div>
             <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack")}>{fmtMod(a.hit)}</button>
-            <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg)}>
-              {a.dmg}<small>{a.weapon.type}</small>
-            </button>
+            <div className="sh-attack-damage">
+              {a.dmg && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg!, undefined, "damage", legacyRules ? 0 : 1)}>
+                {a.dmg}<small>{a.weapon.type}</small>
+              </button>}
+              {legacyRules && a.vers && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(`${a.label} (zweihändig)`, a.weapon.type), a.vers!, undefined, "damage", 0)}>
+                {a.vers}<small>Zweihändig</small>
+              </button>}
+              {!a.dmg && <span>—</span>}
+            </div>
           </div>
         ))}
-        {!legacyRules && <div className="sh-attack">
-          <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft</small></div>
+        <div className="sh-attack">
+          <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft{unarmed.ability ? ` · ${unarmed.ability}` : ""}</small></div>
           <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack")}>{fmtMod(unarmed.hit)}</button>
-          <button className="sh-roll dmg" onClick={() => showToast({ label: rollLabel.damage("Unarmed Strike", "Bludgeoning"), total: unarmed.dmg, detail: `1 ${fmtMod(mod(c.abilities.str))}` })}>
+          <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage("Unarmed Strike", "Bludgeoning"), unarmed.dmg, undefined, "damage", legacyRules ? 0 : 1)}>
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
-        </div>}
+        </div>
         {cls?.caster && castable.filter((s) => info(s)?.attack || info(s)?.save).filter((s) => levelOf(s) === 0).map((s) => {
           const si = info(s)!;
           const dmg = damageExpr(si);
@@ -939,7 +954,7 @@ export default function Sheet() {
       {equipmentItems.length === 0 && <p className="muted">Keine Gegenstände.</p>}
       {equipmentItems.map((item, i) => (
         <div key={`${item}-${i}`} className="sh-item">
-          <span className="sh-item-ico" aria-hidden>{parseWeapon(item) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : "•"}</span>
+          <span className="sh-item-ico" aria-hidden>{(legacyRules ? parseLegacyWeapon(item) : parseWeapon(item)) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : "•"}</span>
           <span className="sh-item-name">{item}</span>
           {canEdit && <button className="sh-x" aria-label={`${item} entfernen`} onClick={() => setEquipment(equipmentItems.filter((_, x) => x !== i))}>×</button>}
         </div>

@@ -106,7 +106,7 @@ try {
 
   const dm = await browser.newPage({viewport:{width:1440,height:900}});
   dm.setDefaultTimeout(8000);
-  await account(dm,"dm");
+  const dmAccount = await account(dm,"dm");
   await dm.goto(base+"/campaigns");
   await b(dm,"Kampagne erstellen").first().click().catch(async e=>{console.error(await dm.locator("body").innerText());throw e});
   await dm.getByLabel("Name der Kampagne").fill("QA SRD 5.1 Campaign");
@@ -137,6 +137,41 @@ try {
   assert(camp.characterRefs.arrayValue.values.some(r=>r.mapValue.fields.characterId.stringValue===linked));
   await shot(p,"campaign-sheet");
   console.log("PASS separate player inherited 2014 and persisted character + party ref");
+
+  await p.getByRole("tab", { name: "Extras", exact: true }).click();
+  for (let i = 0; i < 3; i++) await b(p, "Exhaustion erhöhen").click();
+  await p.getByText("Exhaustion 3", { exact: true }).waitFor();
+  await p.reload();
+  await p.getByText("Exhaustion 3", { exact: true }).waitFor();
+  assert.equal(+(await char(linked)).exhaustion.integerValue, 3);
+  await p.getByRole("tab", { name: "Aktionen", exact: true }).click();
+  const longsword = p.locator(".sh-attack").filter({ has: p.getByText("Longsword", { exact: true }) });
+  const str = Math.floor((+c.abilities.mapValue.fields.str.integerValue - 10) / 2);
+  assert.equal(await longsword.locator(".sh-roll").first().innerText(), (str + 2 >= 0 ? "+" : "") + (str + 2));
+  await shot(p, "2014-exhausted-attacks-mobile");
+  await longsword.locator(".sh-roll").first().click();
+  // Dice animation is driven by the same event that is persisted to the campaign.
+  const overlay = p.locator(".d3-overlay:not(.d3-ph-idle)");
+  await overlay.waitFor({ state: "visible" });
+  await overlay.waitFor({ state: "hidden", timeout: 12000 });
+  await longsword.getByRole("button", { name: /Zweihändig/ }).click();
+  await overlay.waitFor({ state: "visible" });
+  await overlay.waitFor({ state: "hidden", timeout: 12000 });
+  const unarmed = p.locator(".sh-attack").filter({ has: p.getByText("Unarmed Strike", { exact: true }) });
+  await unarmed.locator(".sh-roll.dmg").click();
+  await overlay.waitFor({ state: "visible" });
+  await overlay.waitFor({ state: "hidden", timeout: 12000 });
+  const logs = (await read("campaigns/" + cid + "/rollLog", dmAccount)).documents
+    .map(d => d.fields).filter(d => d.characterId?.stringValue === linked);
+  const swordHit = logs.find(d => d.kind.stringValue === "attack");
+  assert.match(swordHit.expression.stringValue, /^2d20kl1/);
+  const dice = swordHit.dice.arrayValue.values.map(d => d.mapValue.fields);
+  assert.equal(dice.length, 2);
+  assert.equal(+dice.find(d => d.kept.booleanValue).value.integerValue, Math.min(...dice.map(d => +d.value.integerValue)));
+  assert.match(logs.find(d => d.label.stringValue.includes("zweihändig")).expression.stringValue, /^1d10/);
+  assert.equal(+logs.find(d => d.label.stringValue.includes("Unarmed Strike")).total.integerValue, Math.max(0, 1 + str));
+  console.log("PASS 2014 saved exhaustion, disadvantaged attack and 3D weapon rolls / campaign log");
+
 
   await p.goto(base + "/sheet/" + old);
   for (const level of [2,3,4]) {

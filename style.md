@@ -116,6 +116,7 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 
 ## Ruleset and guided advancement
 - Builder and campaign setup put the ruleset choice on the first step, using existing dark cards, 44 px controls and the red selected state. Existing records default to 2024; campaign rulesets are immutable.
+- 2014 attack rows retain the existing grid and roll button styling; versatile damage stacks a second button with a 4 px gap and the muted label Zweihändig. Monk Martial Arts is a native checkbox with a muted caption above the attack grid.
 - The sheet header links to its edition-specific SRD reference using the existing secondary text style.
 - Level-up uses the existing builder step pills inside a full-screen mobile overlay and a centred desktop dialog. HP rolls show the locked die; summary precedes the single commit. ASI, subclass, spells and class choices use the same cards/chips as the builder. Layout: src/pages/LevelUp.css.
 - This is a guided SRD single-class workflow, not an automatic implementation of every feature. Choice records and SRD feature descriptions remain visible for manual adjudication.

@@ -12,6 +12,8 @@ Implemented edition-specific data and calculations:
 - Species versus background ability bonuses; racial skill picks.
 - Subclass entry levels and SRD subclass progression; ASI and Epic Boon levels.
 - Spell slots, cantrip and prepared/known counts, average HP, subclass AC.
+- 2014 base weapon and unarmed rolls, class and SRD race weapon proficiency,
+  finesse, versatile damage and optional Monk Martial Arts.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
 - Guided single-level advancement: locked HP die, subclass, ASI/feat, expertise,
   fighting style, Metamagic/invocation records, spell additions/swap and summary.
@@ -28,8 +30,10 @@ records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
 are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
 monsters and items link to the official SRD landing page rather than mixing
-editions. The 2014 sheet leaves weapon rolls and class-resource tracking to
-the players; consult SRD 5.1 for those mechanics. Campaign custom rest settings
+editions. The 2014 sheet leaves class resources, fighting style bonuses,
+  situational weapon properties, special effects (such as Net restraint), and
+  other conditional damage to the players. The attack panel uses the better
+  ability for finesse, and does not infer a Monk's armor or shield from inventory. Campaign custom rest settings
 override solo edition defaults.
 
 Imported options are filtered by known edition source codes; unknown homebrew
