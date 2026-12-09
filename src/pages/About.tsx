@@ -1,5 +1,6 @@
 // "Über / Lizenzen": attributions required by the licenses we use, plus device settings.
 import { DiceAnimSetting } from "../components/Dice3DSettings";
+import { openFeedback } from "../components/Feedback";
 
 const LIBS = [
   { name: "System Reference Document 5.1", by: "Wizards of the Coast LLC", license: "CC-BY-4.0", url: "https://creativecommons.org/licenses/by/4.0/legalcode", note: "This work includes material taken from the System Reference Document 5.1 (SRD 5.1) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode. German interface summaries and data formatting are adaptations; SRD 5.1 data is sourced via Open5e and 5e-bits." },
@@ -38,9 +39,18 @@ export default function About() {
         Quellcode: <a href="https://github.com/desquerteur/tavern-tool">github.com/desquerteur/tavern-tool</a>.</p>
 
       <section className="card" style={{ margin: "16px 0" }}>
+        <h2>Mit der Community, für die Community</h2>
+        <p>Spieler und DMs bringen Ideen ein, melden Bugs und können selbst mitwirken. Die Maintainer priorisieren und entwickeln mit der Community für eure Spielrunden. Nicht jede Anfrage kann umgesetzt werden.</p>
+        <p>Die Maintainer behalten das Urheberrecht an ihrer eigenen Arbeit und die Verantwortung für Projekt und Marke. Mitwirkende behalten die Rechte an ihren eigenen Beiträgen. Die bestehende MIT-Lizenz und ihre Nutzungsrechte bleiben unverändert; eine Rechteübertragung ist nicht erforderlich.</p>
+        <p>Ideen und Bugs meldest du am besten über Feedback. Deine Meldungen sind nur für dich und den Admin sichtbar.</p>
+        <button className="primary" onClick={openFeedback}>Feedback öffnen</button>
+        <p><a href="https://github.com/desquerteur/tavern-tool/blob/main/CONTRIBUTING.md">Mitmachen: Code, Dokumentation und Tests ↗</a></p>
+      </section>
+
+      <section className="card" style={{ margin: "16px 0" }}>
         <h3>Einstellungen auf diesem Gerät</h3>
         <DiceAnimSetting />
-        <p className="muted small" style={{ marginTop: 8 }}>„Kurz“ zeigt eine schnelle 2D-Animation, „Aus“ nur das Ergebnis im Würfelfenster. Bei „Bewegung reduzieren“ im System ist „Kurz“ voreingestellt.</p>
+        <p className="muted small" style={{ marginTop: 8 }}>„An“ zeigt 3D-Würfel und ist voreingestellt. „Kurz“ zeigt eine schnelle 2D-Animation, „Aus“ nur das Ergebnis im Würfelfenster.</p>
       </section>
 
       <h2>Lizenzen</h2>
