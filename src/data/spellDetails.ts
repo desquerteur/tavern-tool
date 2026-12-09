@@ -22,7 +22,18 @@ export interface SpellDetail {
   attack?: "melee" | "ranged";
 }
 
-export const ALL_SPELLS = data as SpellDetail[];
+// SRD 5.2.1 pp. 112–113, 138, 157–159: these descriptions refer to a target's
+// attacks or a d4 modifier, not an attack or damage roll made by the caster.
+const REVISED_ROLL_FIXES: Readonly<Record<string, Partial<Pick<SpellDetail, "attack" | "damage">>>> = {
+  Bane: { attack: undefined, damage: undefined },
+  Bless: { attack: undefined, damage: undefined },
+  Guidance: { damage: undefined },
+  "Protection from Evil and Good": { attack: undefined },
+  Resistance: { damage: undefined },
+  Sanctuary: { attack: undefined },
+};
+export const ALL_SPELLS = (data as SpellDetail[]).map(spell =>
+  Object.hasOwn(REVISED_ROLL_FIXES, spell.name) ? { ...spell, ...REVISED_ROLL_FIXES[spell.name] } : spell);
 export const SPELL_DETAILS: Record<string, SpellDetail> = Object.fromEntries(ALL_SPELLS.map(s => [s.name, s]));
 export const getSpell = (name: string): SpellDetail | undefined => SPELL_DETAILS[name];
 

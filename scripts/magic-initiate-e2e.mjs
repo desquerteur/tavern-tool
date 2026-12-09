@@ -128,6 +128,8 @@ try {
   const [mobile, player] = await account("mobile", 390);
   const mobileId = await build(mobile, player);
   const path = doc(player, mobileId);
+  assert.equal(await row(mobile, "Bless", true).locator(".sh-roll").count(), 0);
+  assert.match(await row(mobile, "Sacred Flame", true).locator(".sh-dc").innerText(), /DC 10/);
   await shot(mobile, "390-noncaster");
   await free(mobile, "Bless");
   const cast = await persisted(path, player, d => uses(d) === 1);

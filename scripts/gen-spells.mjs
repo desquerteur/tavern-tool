@@ -40,3 +40,4 @@ for (const c of CLASSES) console.log(c, spells.filter(s => s.classes.includes(c)
 
 await import("./gen-lore-rules.mjs");
 await import("./gen-savant-rules.mjs");
+await import("./gen-initiate-rules.mjs");
