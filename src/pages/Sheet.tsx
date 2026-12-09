@@ -1,6 +1,7 @@
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
+import { selectedSpores, sporesFeatures, SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -14,7 +15,7 @@ import {
 import { fmtTime, lockRoll, parseScopeId, resetRolls, scopeOf, watchPlayerRolls, type RollRecord } from "../lib/rolls";
 import type { HistoryEntry } from "../lib/types";
 import { classColor, refreshOwnRef, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
-import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
+import { listPacks, loadEntries, watchPackEntries, type ContentEntry } from "../lib/contentPacks";
 import { roll as rollDice, rollDie, type RollResult } from "../lib/dice";
 import { afterRollShown, emitRoll, type RollKind } from "../lib/rollEvents";
 import { rollLabel } from "../lib/labels";
@@ -141,7 +142,8 @@ export default function Sheet() {
   const [campMembers, setCampMembers] = useState<string[]>([]);
   const [lvlDraft, setLvlDraft] = useState<Partial<Sheet> | null>(null); // level-up waiting for its spell picks
   const [wizard, setWizard] = useState<"" | "level" | "subclass">(""); // level-up / subclass wizard
-  const [imported, setImported] = useState<ContentEntry[]>([]);           // own imported subclasses + feats
+  const [privateImports, setPrivateImports] = useState<{ uid: string; entries: ContentEntry[] }>();
+  const [settingsCampaign, setSettingsCampaign] = useState<string>();
   const [campLevel, setCampLevel] = useState<number>();
   const [dmRolls, setDmRolls] = useState<RollRecord[]>([]);
   const [changeLog, setChangeLog] = useState<HistoryEntry[]>([]);
@@ -166,14 +168,15 @@ export default function Sheet() {
   // Campaign: rules (settings) and, for the DM view, the player's name.
   const campaignId = c?.campaignId;
   useEffect(() => {
-    if (!campaignId || isDemo) { setSettings(undefined); return; }
+    if (!campaignId || isDemo) { setSettings(undefined); setSettingsCampaign(undefined); return; }
     return watchCampaign(campaignId, (camp) => {
       setSettings(camp ? settingsOf(camp) : undefined);
+      setSettingsCampaign(camp ? campaignId : undefined);
       setCampOwner(camp?.ownerId);
       setCampMembers(camp?.members ?? []);
       setCampLevel(typeof camp?.level === "number" ? camp.level : undefined);
       if (paramUid) setPlayerName(camp?.memberNames?.[paramUid]);
-    }, () => setSettings(undefined));
+    }, () => { setSettings(undefined); setSettingsCampaign(undefined); });
   }, [campaignId, paramUid, isDemo]);
 
   // Roll context for the dice tray on this and later pages: this character's campaign (or none).
@@ -194,7 +197,7 @@ export default function Sheet() {
   }, [isDemo, ownerUid, id, campaignId]);
 
   // Homebrew spells from the owner's own content packs, only if the campaign allows it.
-  const allowHomebrew = !!settings?.allowHomebrew;
+  const allowHomebrew = !!campaignId && settingsCampaign === campaignId && !!settings?.allowHomebrew;
   const ownSheet = !isDemo && !!user && ownerUid === user.uid;
   useEffect(() => {
     if (!allowHomebrew || !ownSheet || !user) { setHomebrew([]); return; }
@@ -209,14 +212,12 @@ export default function Sheet() {
   // Imported subclasses and feats (level-up wizard): own packs, outside a campaign or if the campaign allows imports.
   const inCampaign = !!campaignId;
   useEffect(() => {
-    if (!ownSheet || !user || (inCampaign && !allowHomebrew)) { setImported([]); return; }
-    let live = true;
-    listPacks(user.uid)
-      .then((packs) => Promise.all(packs.filter((p) => p.counts.subclass || p.counts.feat).map((p) => loadEntries(user.uid, p.id))))
-      .then((lists) => { if (live) setImported(lists.flat().filter((e) => e.type === "subclass" || e.type === "feat")); })
-      .catch(() => {});
-    return () => { live = false; };
+    if (!ownSheet || !user || (inCampaign && !allowHomebrew)) return;
+    return watchPackEntries(user.uid, p => !!(p.counts?.subclass || p.counts?.feat),
+      entries => setPrivateImports({ uid: user.uid, entries: entries.filter(e => e.type === "subclass" || e.type === "feat") }));
   }, [allowHomebrew, ownSheet, user, inCampaign]);
+  const mayUseImports = ownSheet && (!inCampaign || allowHomebrew);
+  const imported = mayUseImports && privateImports && privateImports.uid === user?.uid ? privateImports.entries : [];
 
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   useEffect(() => {
@@ -246,7 +247,8 @@ export default function Sheet() {
   const terrains = landTerrains(R.id, c.className, c.level, c.subclass);
   const revisedTerrain = revisedLand(c);
   const hasRestChoice = revisedTerrain && !!c.campaignId && c.landRestCampaign === c.campaignId;
-  const gains = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip);
+  const spores = selectedSpores(imported, c.className, c.subclass, c.sporesPackId, mayUseImports);
+  const gains = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
   const spells = (c.spells ?? []).filter((s) => !gains.fixed.has(s));
   const features = c.features ?? [];
   const skillProfs = c.skillProficiencies ?? [];
@@ -271,7 +273,9 @@ export default function Sheet() {
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const slots = R.spellSlots(c.className, c.level);
   const equipmentAc = R.armorClass(equipment, c.abilities, c.className, c.level, c.subclass);
-  const classFeatures = R.featuresFor(c.className, c.level, c.subclass);
+  const baseFeatures = R.featuresFor(c.className, c.level, c.subclass);
+  const classFeatures = spores ? [...baseFeatures, ...sporesFeatures(spores.spores, R).filter(f => f.level <= c.level)]
+    .sort((a, b) => a.level - b.level) : baseFeatures;
   const otherFeatures = features.filter((f) => !R.isClassFeatureName(c.className, f));
   const color = classColor(c.className);
   const effectiveMaxHp = R.exhaustionMaxHp(c.maxHp, exhaustion);
@@ -680,7 +684,7 @@ export default function Sheet() {
   const isCaster = !!cls?.caster || spells.length > 0;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
   const pLevel = lvlDraft?.level ?? c.level;
-  const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass, c.landTerrain, c.landBonusCantrip);
+  const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
   const pSpells = (lvlDraft?.spells ?? spells).filter((s) => !pGains.fixed.has(s));
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
   const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
@@ -1024,7 +1028,7 @@ export default function Sheet() {
             {si?.concentration && <span className="sh-badge" title="Concentration">C</span>}
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
-            {gains.prepared.has(s) && <span className="sh-badge" title="Immer vorbereitet · zählt nicht zum Limit">UP</span>}
+            {gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
           </span>
           <small>{si ? `${si.castingTime} · ${si.range}` : "Kein SRD-Zauber"}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
@@ -1131,6 +1135,8 @@ export default function Sheet() {
   const featuresPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">{c.className}{c.subclass ? ` · ${c.subclass}` : ""}</h4>
+      {spores ? <p className="muted">Privater Import aus <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast). Effekte der Sporenmerkmale werden am Tisch verwaltet.</p>
+        : c.sporesPackId && <p className="muted">TCE-Import in diesem Bogen nicht verfügbar. Automatische Sporen-Vorteile sind deaktiviert.</p>}
       {classFeatures.length === 0 && <p className="muted">Keine Klassenmerkmale bekannt.</p>}
       {classFeatures.map((f) => (
         <details key={`${f.level}-${f.name}`} className="sh-feature">
@@ -1671,7 +1677,7 @@ export default function Sheet() {
           mode={wizard}
           hpMethod={settings?.hpMethod}
           featsAllowed={settings ? settings.feats !== false : true}
-          allowImported={!c.campaignId || allowHomebrew}
+          allowImported={mayUseImports}
           imported={imported}
           homebrewSpells={homebrew.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
             .map((e) => ({ name: e.name, level: e.level ?? 1 }))}

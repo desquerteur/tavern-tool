@@ -1,4 +1,5 @@
 import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
+import { isSporesPackId, SPORES_CIRCLE } from "../rules/druidSpores";
 import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
 
 /** The Builder's locked mechanics plus the dependent fields it writes on rebuild. */
@@ -20,7 +21,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign"];
+const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -55,6 +56,12 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   if (current.landBonusCantrip
     && !(after.ruleset === "5e-2014" && after.className === "Druid" && after.subclass === LAND_CIRCLE && after.level >= 2)) {
     fields.landBonusCantrip = undefined;
+  }
+  if (after.sporesPackId !== undefined && (!isSporesPackId(after.sporesPackId) || after.className !== "Druid"
+    || after.subclass !== SPORES_CIRCLE || !Number.isInteger(after.level)
+    || after.level < (after.ruleset === "5e-2014" ? 2 : 3) || after.level > 20)) {
+    if (Object.hasOwn(request.changes, "sporesPackId")) throw invalidEdit();
+    fields.sporesPackId = undefined;
   }
   // The pending request can never issue or consume a still-valid DM rest release.
   const remainsRevisedLand = revisedLand(after);

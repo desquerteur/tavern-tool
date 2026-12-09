@@ -124,6 +124,13 @@ Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter 
 - Level-up uses the existing builder step pills inside a full-screen mobile overlay and a centred desktop dialog. HP rolls show the locked die; summary precedes the single commit. ASI, subclass, spells and class choices use the same cards/chips as the builder. Layout: src/pages/LevelUp.css.
 - This is a guided SRD single-class workflow, not an automatic implementation of every feature. Choice records and SRD feature descriptions remain visible for manual adjudication.
 
+### Private Circle of Spores
+
+Reuse existing Builder chips (`.bld-chip` / `.on`), Level-up choice cards
+(`.bld-choice`) and Sheet feature accordions (`.sh-feature`). The inline muted
+source/status hint uses the standard text and link colors and spacing. No new
+colors, fonts, imagery, or responsive breakpoints.
+
 ### Circle of the Land choices
 
 The builder class step, guided advancement feature step, and character-sheet

@@ -619,3 +619,39 @@ describe("Circle of the Land selection and campaign rest authorization", () => {
   });
 
 });
+describe("private TCE Circle of Spores", () => {
+  const pid = "sporesValidPack12345";
+  const wrong = "otherUserPack1234567";
+  const meta = uid => `users/${uid}/content/${pid}`;
+  const spores = (extra = {}) => character("p1", { className: "Druid", subclass: "Circle of Spores", sporesPackId: pid, ...extra });
+  test("a valid owned pack links at the right level, and the DM cannot read its text", async () => {
+    await assertSucceeds(set("p1", meta("p1"), { sporesVersion: 1 }));
+    await assertSucceeds(set("p1", meta("p1") + "/items/0", { json: "synthetic" }));
+    await assertFails(read("dm", meta("p1") + "/items/0"));
+    await assertFails(set("p1", CH3.replace("p3", "p1"), spores({ level: 2 })));
+    await assertSucceeds(set("p1", "users/p1/characters/legacy-spores", spores({ ruleset: "5e-2014", level: 2 })));
+    await assertSucceeds(set("p1", "users/p1/characters/revised-spores", spores()));
+  });
+  test("rejects foreign/missing pack, non-TCE metadata, and invalid class", async () => {
+    await assertSucceeds(set("p2", `users/p2/content/${wrong}`, { sporesVersion: 1 }));
+    await assertSucceeds(set("p1", meta("p1"), { counts: { subclass: 1 } }));
+    const path = "users/p1/characters/spores";
+    await assertFails(set("p1", path, spores({ sporesPackId: wrong })));
+    await assertFails(set("p1", path, spores()));
+    await assertSucceeds(update("p1", meta("p1"), { sporesVersion: 1 }));
+    await assertFails(set("p1", path, spores({ className: "Wizard" })));
+    await assertSucceeds(set("p1", path, spores({ sporesPackId: null }))); // unrelated homebrew name is not reserved
+  });
+  test("blocks assignments while imports are off; retained reference does not block later play edits", async () => {
+    await assertSucceeds(set("p1", meta("p1"), { sporesVersion: 1 }));
+    const path = "users/p1/characters/spores";
+    await assertFails(set("p1", path, spores({ campaignId: "c1" })));
+    await assertSucceeds(update("dm", C, { "settings.allowHomebrew": true }));
+    await assertSucceeds(set("p1", path, spores({ campaignId: "c1", subclass: "", sporesPackId: null })));
+    await assertSucceeds(update("p1", path, { subclass: "Circle of Spores", sporesPackId: pid }));
+    await assertSucceeds(update("dm", C, { "settings.allowHomebrew": false }));
+    await assertSucceeds(remove("p1", meta("p1")));
+    await assertSucceeds(update("p1", path, { notes: "This ordinary sheet edit still works." }));
+    await assertFails(update("dm", path, { sporesPackId: wrong }));
+  });
+});

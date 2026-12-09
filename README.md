@@ -51,6 +51,7 @@ Firebase Hosting serves the real files before the SPA rewrite). `src/components/
 - This work includes material from the System Reference Documents 5.1 and 5.2 ("SRD 5.1" / "SRD 5.2") by Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. Both are licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Interface summaries and data formatting are adaptations.
 - Only SRD content is shipped with this app. Users may import their own content packs (e.g. homebrew JSON); these are stored privately in the user's own Firestore documents and are never bundled or hosted publicly.
 - The rules tab filters bundled and privately imported entries by edition and links to the official SRD for additional reference. No non-SRD book text is bundled.
+- For **Circle of Spores**, see [the private TCE import requirements](RULESETS.md#circle-of-spores-private-import). An account or book purchase is not an export or permission to upload its contents here.
 - World maps: [Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator) (MIT License, © Max Haniyeu (Azgaar)), self-hosted under `public/azgaar/` with its license.
 - Tavern Tool is not affiliated with, endorsed or sponsored by Wizards of the Coast or D&D Beyond. "Dungeons & Dragons" and "D&D Beyond" are trademarks of their owners.
 

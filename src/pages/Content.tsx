@@ -86,9 +86,10 @@ export default function Content() {
   return (
     <div className="page content-page">
       <h1>Inhalte importieren</h1>
+      <p className="muted">Für Zirkel der Sporen (TCE) brauchst du eine kompatible private JSON-Datei mit den Unterklassen-, Merkmals- und Zauberdaten. Tavern Tool bietet weder eine Datei noch einen Export von D&amp;D Beyond an.</p>
       <p className="card content-note">
-        🔒 Importierte Inhalte bleiben <strong>privat in deinem Konto</strong>. Importiere nur eigene oder lizenzierte Inhalte
-        (z. B. dein Homebrew). Unterstützt wird JSON im 5etools-Datenformat mit Listen wie {CONTENT_TYPES.join(", ")}.
+        🔒 Importierte Inhalte bleiben <strong>privat in deinem Konto</strong>. Importiere nur Material, das du hier verwenden darfst
+        (z. B. dein eigenes Homebrew oder ausdrücklich dafür lizenzierte Inhalte). Unterstützt wird JSON im 5etools-Datenformat mit Listen wie {CONTENT_TYPES.join(", ")}.
       </p>
 
       {user === undefined && <p className="muted">Lädt …</p>}

@@ -1,15 +1,16 @@
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
+import { selectedSpores, sporesImports, SPORES_BOOK, SPORES_BOOK_URL, SPORES_CIRCLE, SPORES_LABEL } from "../rules/druidSpores";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import { characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { PENDING_EDIT_KEYS } from "../lib/pendingEdits";
 import { attachCharacter, refFromCharacter } from "../lib/campaigns";
-import { listPacks, loadEntries, type ContentEntry } from "../lib/contentPacks";
+import { watchPackEntries, type ContentEntry } from "../lib/contentPacks";
 import { rollDie } from "../lib/dice";
 import {
   ABILITY_KEYS, lockRoll, parseScopeId, scopeId, scopeOf, watchRolls, type RollRecord, type RollScope,
@@ -144,6 +145,7 @@ export default function Builder() {
   // 2014 custom background (SRD 5.1 has only the Acolyte): own name plus two skills.
   const [spells, setSpells] = useState<string[]>([]);
   const [subclass, setSubclass] = useState("");
+  const [sporesPackId, setSporesPackId] = useState<string>();
   const [landTerrain, setLandTerrain] = useState<LandTerrain>();
   const [landCantrip, setLandCantrip] = useState<LandCantrip>();
   const [expertise, setExpertise] = useState<string[]>([]);
@@ -169,7 +171,7 @@ export default function Builder() {
 
   // Campaign rules + homebrew
   const [settings, setSettings] = useState<CampaignSettings>({});
-  const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
+  const [packEntries, setPackEntries] = useState<{ uid: string; entries: ContentEntry[] }>();
 
   // Spell picker
   const [spellTab, setSpellTab] = useState<"cantrip" | "spell">("cantrip");
@@ -254,6 +256,7 @@ export default function Builder() {
         setSpeciesSkills(extras);
         setSpells(c.spells);
         setSubclass(c.subclass ?? "");
+        setSporesPackId(c.sporesPackId);
         setLandTerrain(c.landTerrain);
         setLandCantrip(c.landBonusCantrip);
         setExpertise(c.expertise ?? []);
@@ -287,16 +290,15 @@ export default function Builder() {
     return () => { active = false; };
   }, [campaignId, user, id]);
 
-  // Imported spells/species/backgrounds only when the DM allows homebrew.
+  // Solo characters can use the private subclass; campaigns must explicitly allow imports.
+  const allowSpores = !campaignId || (loadedCampaign === campaignId && settings.allowHomebrew === true);
   useEffect(() => {
-    if (!user || !settings.allowHomebrew) return;
-    let alive = true;
-    listPacks(user.uid)
-      .then((packs) => Promise.all(packs.map((p) => loadEntries(user.uid, p.id))))
-      .then((lists) => { if (alive) setHomebrew(lists.flat().filter((e) => ["spell", "race", "background"].includes(e.type))); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [user, settings.allowHomebrew]);
+    if (!user || !allowSpores) return;
+    return watchPackEntries(user.uid, p => !!(p.counts?.subclass
+      || (settings.allowHomebrew && (p.counts?.spell || p.counts?.race || p.counts?.background))),
+    entries => setPackEntries({ uid: user.uid, entries }));
+  }, [user, campaignId, allowSpores, settings.allowHomebrew]);
+  const homebrew = allowSpores && packEntries && packEntries.uid === user?.uid ? packEntries.entries : [];
 
   const cls = R.getClass(className);
   const isCaster = Boolean(cls?.caster);
@@ -375,6 +377,10 @@ export default function Builder() {
 
   if (R.abilityBonusSource === "species") { for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0; for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0; }
   const chosenSubclass = level >= R.subclassLevel(className) ? subclass || undefined : undefined;
+  const sporesOptions = sporesImports(homebrew, className, allowSpores);
+  const spores = selectedSpores(homebrew, className, chosenSubclass, sporesPackId, allowSpores);
+  const retainSpores = !!existing?.sporesPackId && existing.sporesPackId === sporesPackId
+    && chosenSubclass === SPORES_CIRCLE && existing.className === className;
 
   // --- hit points per campaign hpMethod (default: average) ---
   const hpMethod = settings.hpMethod ?? "average";
@@ -463,7 +469,7 @@ export default function Builder() {
   const beforeGains = subclassSpellBenefits(R, className, level, chosenSubclass);
   const bonusChoices = landCantripChoices(spells, R.cantrips(className, level));
   const bonus = beforeGains.bonusCantrips ? (landCantrip ?? existing?.landBonusCantrip) : undefined;
-  const gains = subclassSpellBenefits(R, className, level, chosenSubclass, terrain, bonus);
+  const gains = subclassSpellBenefits(R, className, level, chosenSubclass, terrain, bonus, spores?.spores);
   const chosenSpells = spells.filter((n) => !gains.fixed.has(n));
   const maxCantrips = R.cantrips(className, level);
   const landDone = (!terrains.length || !!terrain) && (!gains.bonusCantrips || !!bonus);
@@ -508,6 +514,7 @@ export default function Builder() {
     setClassSkills([]);
     setSpells([]);
     setSubclass("");
+    setSporesPackId(undefined);
     setLandTerrain(undefined);
     setLandCantrip(undefined);
     setExpertise([]);
@@ -581,6 +588,7 @@ export default function Builder() {
 
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
+    if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
@@ -597,6 +605,7 @@ export default function Builder() {
       name: name.trim(),
       className: cls.name,
       subclass: chosenSubclass,
+      sporesPackId: spores?.packId ?? (retainSpores ? sporesPackId : undefined),
       landTerrain: terrain,
       landBonusCantrip: bonus,
       ...(existing?.landRestCampaign && !revisedLand({ ruleset: R.id, className, subclass: chosenSubclass, level }) ? { landRestCampaign: null } : {}),
@@ -749,8 +758,20 @@ export default function Builder() {
         <h3>Subclass</h3>
         <div className="bld-chips">
           <button className={`bld-chip ${subclass === R.subclassOf(cls.name) ? "on" : ""}`}
-            onClick={() => setSubclass((s) => (s ? "" : R.subclassOf(cls.name)!))}>{R.subclassOf(cls.name)}</button>
+            onClick={() => { setSubclass((s) => s === R.subclassOf(cls.name) ? "" : R.subclassOf(cls.name)!); setSporesPackId(undefined); }}>{R.subclassOf(cls.name)}</button>
+          {sporesOptions.map((e, i) => <button key={e.packId} aria-pressed={sporesPackId === e.packId}
+            className={`bld-chip ${sporesPackId === e.packId ? "on" : ""}`}
+            onClick={() => {
+              const selected = sporesPackId === e.packId;
+              setSubclass(selected ? "" : SPORES_CIRCLE);
+              setSporesPackId(selected ? undefined : e.packId);
+            }}>{SPORES_CIRCLE} · {SPORES_LABEL}{sporesOptions.length > 1 ? ` (${i + 1})` : ""}</button>)}
         </div>
+        {className === "Druid" && allowSpores && <p className="muted">
+          {sporesOptions.length ? <>Originalquelle: <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast). In den 2024-Regeln als Legacy-Unterklasse ab Stufe 3.</>
+            : <>Zirkel der Sporen ist über einen kompatiblen <Link to="/content">privaten Import</Link> verfügbar. Importiere nur Inhalte, die du hier verwenden darfst.</>}
+        </p>}
+        {retainSpores && !spores && <p className="muted">{SPORES_CIRCLE}: Der gespeicherte TCE-Import ist nicht verfügbar. Automatische Vorteile sind deaktiviert.</p>}
       </>) : <p className="muted">Subclass ab Level {R.subclassLevel(className)}: {R.subclassOf(cls.name)}</p>}
       {terrains.length > 0 && <TerrainChoice options={terrains} value={terrain} onChange={setLandTerrain} edition={R.id}
         level={level} disabled={terrainEditLocked} />}
@@ -808,7 +829,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSubclass(""); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSubclass(""); setSporesPackId(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1113,7 +1134,7 @@ export default function Builder() {
         <div className="bld-intro">
           <h2>Zauber wählen</h2>
           <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
-          {gains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...gains.prepared].join(", ")}.</p>}
+          {gains.prepared.size > 0 && <p className="muted">{spores ? "Bonus-Cantrip und immer vorbereitete Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {[...gains.prepared].join(", ")}.</p>}
           {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
           {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
 
@@ -1226,7 +1247,7 @@ export default function Builder() {
                 <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
-            {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · Immer vorbereitet: {[...gains.prepared].join(", ")}</>}</p>}
+            {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · {spores ? "Sporen-Zauber" : "Immer vorbereitet"}: {[...gains.prepared].join(", ")}</>}</p>}
             {missing.length > 0
               ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
               : <p className="bld-ready">Alles bereit – speichere deinen Charakter.</p>}

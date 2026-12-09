@@ -5,6 +5,7 @@ import { landCantripChoices, landTerrains, type LandCantrip, type LandTerrain } 
 // new features with their choices, spells, summary. Everything is written in ONE update (firestore.rules
 // allows level-up keys only together with level + 1, or a first subclass on its own).
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
+import { SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { useEffect, useMemo, useState } from "react";
 import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
@@ -57,13 +58,13 @@ export default function LevelUp(p: LevelUpProps) {
   const features = c.features ?? [];
 
   const subOptions = useMemo(() => subclassOptions(c.className, p.imported, p.allowImported, R.id), [c.className, p.imported, p.allowImported, R]);
-  const subLevel = subclassLevelFor(c.className, p.ruleset);
+  const subLevel = subclassLevelFor(c.className, R.id);
   const needsSub = !c.subclass && next >= subLevel && subOptions.length > 0;
 
   // ---- choices ----
   const [rolled, setRolled] = useState<number>();
   const [rolling, setRolling] = useState(false);
-  const [subclass, setSubclass] = useState<string>();
+  const [subclassId, setSubclassId] = useState<string>();
   const [terrain, setTerrain] = useState<LandTerrain | undefined>(c.landTerrain);
   const [bonus, setBonus] = useState<LandCantrip | undefined>(c.landBonusCantrip);
   const [openSub, setOpenSub] = useState<string>();
@@ -80,16 +81,19 @@ export default function LevelUp(p: LevelUpProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const priorOption = subOptions.find(o => o.name === c.subclass && o.packId === c.sporesPackId);
+  const selectedOption = subclassId ? subOptions.find(o => o.id === subclassId) : undefined;
+  const subclass = selectedOption?.name;
+  const subInfo = selectedOption ?? priorOption;
   const chosenSub = subclass ?? c.subclass;
-  const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub, terrain, bonus), [R, c.className, next, chosenSub, terrain, bonus]);
-  const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip);
+  const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores), [R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores]);
+  const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, priorOption?.spores);
   const terrains = landTerrains(R.id, c.className, next, chosenSub);
   const needsTerrain = terrains.length > 0 && !c.landTerrain;
   const needsBonus = gains.bonusCantrips > 0 && !c.landBonusCantrip;
   const bonusChoices = landCantripChoices(c.spells ?? [], R.cantrips(c.className, c.level));
   const addedPrepared = [...gains.prepared].filter((s) => !prior.prepared.has(s));
   const spells = (c.spells ?? []).filter((s) => !gains.fixed.has(s));
-  const subInfo = subOptions.find((o) => o.name === chosenSub);
 
   // ---- new features at this level ----
   const newClassFeatures: Feature[] = useMemo(() => {
@@ -222,7 +226,7 @@ export default function LevelUp(p: LevelUpProps) {
   const finalSpells = [...new Set([...spells.filter((s) => s !== swapped?.out), ...newSpells, ...(swapped ? [swapped.in] : [])])];
 
   const addedFeatures: string[] = [
-    ...(subInfo && !subInfo.srd ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
+    ...(subInfo && !subInfo.srd && !subInfo.spores ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
     ...(style ? [choiceTag(style, "Fighting Style")] : []),
     ...metaPicks.map((m) => choiceTag(m, "Metamagic")),
     ...invocations.filter((v) => v.trim()).map((v) => choiceTag(v.trim(), "Eldritch Invocation")),
@@ -244,7 +248,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
     if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
     if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
-    if (addedPrepared.length) out.push(`Immer vorbereitet: ${addedPrepared.join(", ")}`);
+    if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
     if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
     return out;
@@ -260,6 +264,7 @@ export default function LevelUp(p: LevelUpProps) {
     };
     if (mode === "level") patch.level = next;
     if (subclass) patch.subclass = subclass;
+    if (selectedOption?.packId) patch.sporesPackId = selectedOption.packId;
     if (needsTerrain && terrain) patch.landTerrain = terrain;
     if (needsBonus && bonus) patch.landBonusCantrip = bonus;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
@@ -342,24 +347,25 @@ export default function LevelUp(p: LevelUpProps) {
       </div>
       <div className="bld-grid">
         {subOptions.map((o) => {
-          const sel = subclass === o.name;
-          const open = openSub === o.name || sel;
+          const sel = subclassId === o.id;
+          const open = openSub === o.id || sel;
           return (
-            <div key={o.name} className={`bld-choice${sel ? " selected" : ""}`} style={{ ["--cls" as string]: color }}>
-              <button className="bld-choice-head" onClick={() => setOpenSub(open && !sel ? undefined : o.name)} aria-expanded={open}>
+            <div key={o.id} className={`bld-choice${sel ? " selected" : ""}`} style={{ ["--cls" as string]: color }}>
+              <button className="bld-choice-head" onClick={() => setOpenSub(open && !sel ? undefined : o.id)} aria-expanded={open}>
                 <span className="bld-icon" aria-hidden>{meta.icon}</span>
-                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.srd ? R.srd : `Import · ${o.source}`}</small></span>
+                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.label ?? (o.srd ? R.srd : `Import · ${o.source}`)}</small></span>
                 {sel ? <span className="bld-check" aria-hidden>✓</span> : <span className="bld-caret" aria-hidden>{open ? "▴" : "▾"}</span>}
               </button>
               {open && (
                 <div className="bld-choice-details">
+                  {o.spores && <p className="muted">Legacy-Quelle: <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast).</p>}
                   <ul className="lu-feats">
                     {o.features.map((f) => (
-                      <li key={`${f.level}-${f.name}`}><span className="lu-lvl">{f.level}</span><span><strong>{f.name}</strong>{f.summary && <small>{f.summary}</small>}</span></li>
+                      <li key={`${f.level}-${f.name}`}><span className="lu-lvl">{f.level}</span><span><strong>{f.name}</strong>{f.summary && !o.spores && <small>{f.summary}</small>}</span></li>
                     ))}
                     {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclass(o.name); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
                 </div>
               )}
             </div>
@@ -526,7 +532,7 @@ export default function LevelUp(p: LevelUpProps) {
           {isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
           {" "}Höchster Zaubergrad: {maxSpell}.
         </p>
-        {addedPrepared.length > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {addedPrepared.join(", ")}.</p>}
+        {addedPrepared.length > 0 && <p className="muted">{subInfo?.spores ? "Sporen-Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {addedPrepared.join(", ")}.</p>}
       </div>
       <div className="bld-spell-tabs">
         <div className={`bld-spell-tab${pickedCantrips.length >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{pickedCantrips.length}/{cantripTarget}</strong></div>

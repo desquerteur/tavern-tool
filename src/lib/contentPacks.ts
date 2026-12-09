@@ -2,8 +2,9 @@
 // users/{uid}/content/{packId}            -> meta
 // users/{uid}/content/{packId}/items/{n}  -> chunk of entries (JSON string)
 // Nothing is bundled with the app; users bring their own data.
-import { collection, deleteDoc, doc, getDocs, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "./firebase";
+import { parseSporesImport, type SporesImport } from "../rules/druidSpores";
 
 export const CONTENT_TYPES = ["spell", "monster", "class", "subclass", "race", "background", "feat", "item", "condition"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
@@ -29,6 +30,9 @@ export interface ContentEntry {
   cr?: string;
   info: Record<string, string>;
   entriesText: string;
+  spores?: SporesImport;
+  /** Resolved from the private Firestore path on read, never trusted from imported JSON. */
+  packId?: string;
 }
 
 export interface ContentPack {
@@ -38,6 +42,7 @@ export interface ContentPack {
   chunks: number;
   total: number;
   counts: Partial<Record<ContentType, number>>;
+  sporesVersion?: number;
 }
 
 type Raw = Record<string, unknown>;
@@ -274,7 +279,10 @@ export function parsePack(json: unknown): ContentEntry[] {
         ? { ...raw, name: raw.name ? `${raw.raceName} (${raw.name})` : raw.raceName }
         : raw;
       const e = normalize(type, named, features);
-      if (e) out.push(e);
+      if (e) {
+        const spores = type === "subclass" ? parseSporesImport(raw, features, entriesToText) : undefined;
+        out.push(spores ? { ...e, spores } : e);
+      }
     }
   }
   if (!out.length) {
@@ -313,7 +321,10 @@ export async function savePack(uid: string, name: string, entries: ContentEntry[
     await setDoc(doc(ref, "items", String(i)), { json: chunks[i] });
   }
   // Meta is written last, so a half-finished upload never shows up as a pack.
-  await setDoc(ref, { name, createdAt: Date.now(), chunks: chunks.length, total: entries.length, counts });
+  await setDoc(ref, {
+    name, createdAt: Date.now(), chunks: chunks.length, total: entries.length, counts,
+    ...(entries.filter(e => e.spores?.version === 1).length === 1 ? { sporesVersion: 1 } : {}),
+  });
 }
 
 export async function listPacks(uid: string): Promise<ContentPack[]> {
@@ -325,7 +336,31 @@ export async function listPacks(uid: string): Promise<ContentPack[]> {
 
 export async function loadEntries(uid: string, packId: string): Promise<ContentEntry[]> {
   const snap = await getDocs(collection(db, "users", uid, "content", packId, "items"));
-  return snap.docs.flatMap((d) => JSON.parse(d.data().json as string) as ContentEntry[]);
+  return snap.docs.flatMap((d) => (JSON.parse(d.data().json as string) as ContentEntry[]).map(e => ({ ...e, packId })));
+}
+
+/** Imports are immutable in the app. Follow private pack metadata so deletion revokes grants in open sheets. */
+export function watchPackEntries(uid: string, include: (pack: ContentPack) => boolean, update: (entries: ContentEntry[]) => void) {
+  let generation = 0;
+  let previous: ContentEntry[] = [];
+  const stop = onSnapshot(collection(db, "users", uid, "content"), (snap) => {
+    const current = ++generation;
+    const packs = snap.docs
+      .map(d => ({ ...(d.data() as Omit<ContentPack, "id">), id: d.id }))
+      .filter(include)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const ids = new Set(packs.map(p => p.id));
+    const metadata = new Set(packs.filter(p => p.sporesVersion === 1).map(p => p.id));
+    const withVerifiedMetadata = (entries: ContentEntry[]) => entries.map(e => e.spores && !metadata.has(e.packId ?? "")
+      ? { ...e, spores: undefined } : e);
+    update(withVerifiedMetadata(previous.filter(e => e.packId && ids.has(e.packId))));
+    void Promise.all(packs.map(p => loadEntries(uid, p.id).catch(() => []))).then(lists => {
+      if (current !== generation) return;
+      previous = lists.flat();
+      update(withVerifiedMetadata(previous));
+    });
+  }, () => { ++generation; previous = []; update([]); });
+  return () => { ++generation; stop(); };
 }
 
 export async function deletePack(uid: string, packId: string): Promise<void> {

@@ -18,6 +18,8 @@ export interface Character {
   ruleset?: "5e-2014" | "5e-2024";
   className: string;      // e.g. "Fighter"
   subclass?: string;
+  /** Owner's private TCE import identifier; not its rule text. */
+  sporesPackId?: string;
   /** SRD 5.1 permanent terrain or the currently prepared SRD 5.2 land. */
   landTerrain?: LandTerrain;
   /** SRD 5.1 level 2 selection; derived onto the sheet, not stored a second time in spells. */
@@ -85,7 +87,7 @@ export interface HistoryEntry {
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
-export const LEVEL_UP_KEYS = ["level", "subclass", "abilities", "spells", "expertise", "features", "maxHp"] as const;
+export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "expertise", "features", "maxHp"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip"];
 
 export interface Campaign {

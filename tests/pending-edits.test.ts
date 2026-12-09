@@ -54,6 +54,15 @@ test("Land choices remain editable and legacy cleanup is derived from the transa
   });
 });
 
+test("an approved rebuild clears a now-inapplicable Spores reference", () => {
+  const request = makeRequest({ subclass: LAND_CIRCLE });
+  const sheet = makeSheet(request, { subclass: "Circle of Spores", sporesPackId: "testpack".padEnd(20, "1"),
+    landTerrain: undefined, landRestCampaign: undefined });
+  assert.deepEqual(pendingEditFields(sheet, request, "player"), { subclass: LAND_CIRCLE, sporesPackId: undefined });
+  const invalid = makeRequest({ subclass: LAND_CIRCLE, sporesPackId: "bad" });
+  assert.throws(() => pendingEditFields({ ...sheet, pendingEdit: invalid }, invalid, "player"), /ungültige Felder/);
+});
+
 test("approval validates request ownership and restricts writes to rebuild mechanics", () => {
   const valid = makeRequest({ level: 5 });
   assert.throws(() => pendingEditFields(makeSheet(valid), valid, "other"), /ungültige Felder/);

@@ -41,7 +41,7 @@ service cloud.firestore {
     }
     // ... and the ones a level-up (level + 1) may change as well.
     function levelUpKeys() {
-      return ['level', 'subclass', 'abilities', 'spells', 'expertise', 'features', 'maxHp'];
+      return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'expertise', 'features', 'maxHp'];
     }
     // The owner's character sits in a campaign whose DM controls mechanical edits.
     function editLocked(uid) {
@@ -144,8 +144,32 @@ service cloud.firestore {
           || (revisedLand(after) && landChoiceAfterDMRest(before, after)));
     }
 
+    // The marker is a pointer to a private, user-supplied pack, not a proof of entitlement.
+    function sporesShape(d) {
+      let pack = d.get('sporesPackId', null);
+      return pack == null || (pack is string && pack.matches('^[A-Za-z0-9]{20}$')
+        && d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of Spores'
+        && d.get('level', 0) is int && d.level <= 20
+        && ((edition(d) == '5e-2014' && d.level >= 2) || (edition(d) == '5e-2024' && d.level >= 3)));
+    }
+    function validSporesAssignment(uid, d) {
+      let pack = d.get('sporesPackId', null);
+      let cid = d.get('campaignId', null);
+      return pack == null || (
+        (cid == null || (cid is string && campaignExists(cid)
+          && campaign(cid).get('settings', {}).get('allowHomebrew', campaign(cid).get('allowHomebrew', false)) == true))
+        && get(/databases/$(database)/documents/users/$(uid)/content/$(pack)).data.get('sporesVersion', 0) == 1
+      );
+    }
+    function sporesUpdateOk(uid) {
+      let after = request.resource.data;
+      // Disable use in the client when policy changes or the pack is deleted, without blocking edits or rests.
+      return sporesShape(after) && (!changed().hasAny(['sporesPackId']) || validSporesAssignment(uid, after));
+    }
+
     match /users/{uid}/characters/{charId} {
       allow create: if isOwner(uid) && validLandState(request.resource.data)
+        && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
         && (request.resource.data.get('campaignId', null) == null
         || (campaignExists(request.resource.data.campaignId)
@@ -163,7 +187,7 @@ service cloud.firestore {
         && landLongRest(uid, resource.data, request.resource.data);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && (
+      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid) && (
         !editLocked(uid)
         || (!changed().hasAny(lockedKeys())
             && (!changed().hasAny(levelUpKeys())
@@ -175,7 +199,7 @@ service cloud.firestore {
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && landStateUpdateOk() && (!changed().hasAny(['landRestAt'])
+        && landStateUpdateOk() && sporesUpdateOk(uid) && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
 
       // Change log: owner and DM add entries, nobody edits or deletes them.

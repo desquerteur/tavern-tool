@@ -1,0 +1,112 @@
+{
+  "subclass": [
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "name": "Circle of Spores",
+      "shortName": "Spores",
+      "additionalSpells": [
+        {
+          "known": {
+            "2": [
+              "chill touch#c"
+            ]
+          },
+          "prepared": {
+            "3": [
+              "blindness/deafness",
+              "gentle repose"
+            ],
+            "5": [
+              "animate dead",
+              "gaseous form"
+            ],
+            "7": [
+              "blight",
+              "confusion"
+            ],
+            "9": [
+              "cloudkill",
+              "contagion"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "subclassFeature": [
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Circle Spells",
+      "level": 2,
+      "entries": [
+        "Synthetic fixture text 1: this is not published rule text."
+      ]
+    },
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Halo of Spores",
+      "level": 2,
+      "entries": [
+        "Synthetic fixture text 2: this is not published rule text."
+      ]
+    },
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Symbiotic Entity",
+      "level": 2,
+      "entries": [
+        "Synthetic fixture text 3: this is not published rule text."
+      ]
+    },
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Fungal Infestation",
+      "level": 6,
+      "entries": [
+        "Synthetic fixture text 4: this is not published rule text."
+      ]
+    },
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Spreading Spores",
+      "level": 10,
+      "entries": [
+        "Synthetic fixture text 5: this is not published rule text."
+      ]
+    },
+    {
+      "className": "Druid",
+      "classSource": "PHB",
+      "source": "TCE",
+      "subclassShortName": "Spores",
+      "subclassSource": "TCE",
+      "name": "Fungal Body",
+      "level": 14,
+      "entries": [
+        "Synthetic fixture text 6: this is not published rule text."
+      ]
+    }
+  ]
+}

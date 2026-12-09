@@ -3,6 +3,7 @@
 // on the character's ruleset (2014 = SRD 5.1, 2024 = SRD 5.2) once src/rules provides it.
 import { SUBCLASS_LEVEL, asiLevels, type Feature } from "../data/progression";
 import { getRules, fitsRuleset } from "../rules";
+import { isTceSporesEntry, sporesFeatures, sporesImports, SPORES_LABEL, type SporesImport } from "../rules/druidSpores";
 import { getClass } from "../data/srd";
 import { metamagicCount, invocationCount } from "../data/feats";
 import type { ContentEntry } from "./contentPacks";
@@ -55,11 +56,15 @@ export function subclassOptions(className: string, imported: ContentEntry[], all
   const R = getRules(ruleset);
   const name = R.subclassOf(className);
   const srd = name ? { name, features: R.featuresFor(className, 20, name).filter((f) => f.subclass) } : undefined;
-  const out: { name: string; source: string; features: Feature[]; srd: boolean; text?: string }[] = [];
-  if (srd) out.push({ ...srd, source: R.srd, srd: true });
+  const out: { id: string; name: string; source: string; label?: string; features: Feature[]; srd: boolean; packId?: string; spores?: SporesImport }[] = [];
+  if (srd) out.push({ ...srd, id: srd.name, source: R.srd, srd: true });
   if (allowImported) {
-    for (const s of importedSubclasses(imported.filter((e) => fitsRuleset(e.source, R.id)), className)) {
-      if (!out.some((o) => o.name === s.name)) out.push({ name: s.name, source: s.source, features: s.features, srd: false, text: s.text });
+    for (const s of importedSubclasses(imported.filter((e) => !isTceSporesEntry(e) && fitsRuleset(e.source, R.id)), className)) {
+      if (!out.some((o) => o.name === s.name)) out.push({ id: `import:${s.name}`, name: s.name, source: s.source, features: s.features, srd: false });
+    }
+    for (const e of sporesImports(imported, className, true)) {
+      out.push({ id: `spores:${e.packId}`, name: e.name, source: e.source, label: SPORES_LABEL,
+        features: sporesFeatures(e.spores, R), srd: false, packId: e.packId, spores: e.spores });
     }
   }
   return out;

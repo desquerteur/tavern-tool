@@ -70,15 +70,48 @@ Imported options are filtered by known edition source codes; unknown homebrew
 sources fit either edition. Users remain responsible for their imported content.
 Only SRD data is bundled, with attribution on the About page.
 
+## Circle of Spores private import
+
+**Source:** Wizards of the Coast, [Tasha’s Cauldron of Everything (2020), Druid](https://www.dndbeyond.com/sources/dnd/tcoe).
+Import via **Inhalte** only if you have permission to use the material in Tavern Tool. Private
+storage does not grant rights, and the app does not download, export, or verify your D&D Beyond purchases.
+No paid rule text or import file is shipped. The test fixture contains invented placeholder text.
+
+The narrow 5etools-compatible import requires a `subclass` entry for `Circle of Spores` / `Spores`,
+source `TCE`, parent `Druid` / `PHB`; the corresponding `subclassFeature` records in the same file;
+and its fixed `additionalSpells` metadata. This is not a generic importer for arbitrary dependency
+files, inline feature records, UA, or the `GGR` printing. Older packs must be reimported to obtain the
+new metadata. The parser recognizes the declared source and schema; it cannot authenticate ownership.
+
+Builder and guided level-up offer the same legacy subclass starting at Druid 2 (2014) or Druid 3
+(2024), as described in the [official 2024 compatibility notes](https://www.dndbeyond.com/forums/d-d-beyond-general/release-issues-support/204813-players-handbook-issues-and-support-thread).
+The sheet shows the private feature details at their effective unlock levels (entry features, then 6,
+10 and 14). It adds the bonus cantrip and the always-prepared spells at Druid levels 3, 5, 7 and 9
+without spending class picks, using the active edition’s SRD spell definitions and normal spell
+slots. No unlicensed spell descriptions are fetched or copied.
+
+Solo play or a campaign that allows imported content is required. The character stores only the
+chosen pack reference, not its text. Other campaign members, including the DM, do not gain access to
+that pack. A character can join an imports-disabled campaign, but retains only its saved subclass
+reference there: its private features and automatic grants are inactive. Removing the pack or disabling
+imports also suspends those grants without rewriting the sheet, including any overlapping ordinary
+spell preparation. A same-named import does not replace the pack; existing characters are never
+silently converted.
+
+Halo reactions and saves, Symbiotic Entity and its Wild Shape cost, bonus damage and temporary HP,
+Fungal Infestation uses and summoned creatures, Spreading Spores zones, and Fungal Body immunities
+and critical-hit exceptions are adjudicated at the table. The app does not alter combat state for
+these features.
+
 ## Verification
 
 - `npx tsc -b` / `npm run build`
-- `node --import ./tests/ts-hooks.mjs --test tests/ruleset.test.ts tests/legacy-attacks.test.ts tests/subclass-spells.test.ts tests/land-recovery.test.ts`
+- `node --import ./tests/ts-hooks.mjs --test tests/*.test.ts`
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
   Start Vite on port 8080 with `VITE_USE_EMULATOR=1`, then run
-  `node scripts/ruleset-e2e.mjs <artifact-dir>` and
+  `node scripts/ruleset-e2e.mjs <artifact-dir>`, `node scripts/druid-spores-e2e.mjs <artifact-dir>`, and
   `node scripts/druid-land-e2e.mjs <artifact-dir>`. Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 
