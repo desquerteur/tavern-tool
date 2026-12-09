@@ -1,3 +1,4 @@
+import type { Timestamp } from "firebase/firestore";
 import type { LandCantrip, LandTerrain } from "../rules/druidLand";
 
 // Shared data model. Firestore paths:
@@ -23,6 +24,8 @@ export interface Character {
   landBonusCantrip?: LandCantrip;
   /** Campaign ID authorizing one SRD 5.2 land choice after a DM-started long rest. */
   landRestCampaign?: string | null;
+  /** Server commit time of the latest revised Land rest, including DM grant issuance. */
+  landRestAt?: Timestamp;
   species: string;        // SRD 5.2 "species" (race)
   background: string;
   backgroundSkills?: string[];

@@ -4,7 +4,8 @@ import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSp
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { onSnapshot, serverTimestamp } from "firebase/firestore";
+import { FieldPath, increment, onSnapshot, updateDoc } from "firebase/firestore";
+import { claimNaturalRecovery, commitLandTerrain, landChoiceSnapshot } from "../lib/landPlay";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import {
@@ -42,7 +43,6 @@ import "./Sheet.css";
 /** All optional play-state fields live directly on the character doc (DM may write them for group rests). */
 type Sheet = SheetCharacter & {
   hitDiceUsed?: number;
-  landRestAt?: ReturnType<typeof serverTimestamp>;
   deathSaves?: { success: number; fail: number };
   exhaustion?: number;
   inspiration?: boolean;
@@ -111,6 +111,7 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [landDialog, setLandDialog] = useState<"rest" | "choice" | "cantrip">();
+  const landSnapshot = useRef<ReturnType<typeof landChoiceSnapshot>>(undefined);
   const [terrainPick, setTerrainPick] = useState<LandTerrain>();
   const [cantripPick, setCantripPick] = useState<LandCantrip>();
   const [landBusy, setLandBusy] = useState(false);
@@ -127,6 +128,9 @@ export default function Sheet() {
   const [xpAdd, setXpAdd] = useState("");
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const recoveryBusy = useRef(false);
+  const [claimingRecovery, setClaimingRecovery] = useState(false);
+  const [castError, setCastError] = useState("");
   const [search, setSearch] = useState("");
   const [playerName, setPlayerName] = useState<string>();
   const [settings, setSettings] = useState<CampaignSettings>();
@@ -452,23 +456,33 @@ export default function Sheet() {
   };
 
   // ---- Rests ----
-  const restUses = (kind: "short" | "long") => {
+  const restUses = () => {
     const next: Record<string, number> = {};
-    if (kind === "short" && usesUsed[LAND_RECOVERY]) next[LAND_RECOVERY] = usesUsed[LAND_RECOVERY];
     for (const u of uses) {
       const used = usesUsed[u.key] ?? 0;
-      if (kind === "long" || u.reset === "short") continue;               // fully regained
-      next[u.key] = u.reset === "short-one" ? Math.max(0, used - 1) : used;
+      if (u.reset === "long") continue;
+      next[u.key] = u.reset === "short-one" ? Math.max(0, used - 1) : 0;
     }
     return next;
   };
+  // Update individual counters so other abilities and short rests cannot erase a
+  // Natural Recovery claim made in another tab.
+  const patchUses = (next: Record<string, number>, extra: Partial<Sheet> = {}) => {
+    if (isDemo || !ownerUid) {
+      if (canEdit) setC(prev => prev ? { ...prev, ...extra, usesUsed: { ...prev.usesUsed, ...next } } : prev);
+      return;
+    }
+    patch({ ...extra, ...Object.fromEntries(Object.entries(next).map(([key, value]) => [`usesUsed.${key}`, value])) });
+  };
   const finishShortRest = () => {
-    const p: Partial<Sheet> = legacyRules ? {} : { usesUsed: restUses("short") };
+    const p: Partial<Sheet> = {};
     if (c.className === "Warlock") {
       p.slotsUsed = { ...(c.slotsUsed ?? {}), pact: 0 };
       p.spellCasts = {};
     }
-    if (Object.keys(p).length) patch(p);
+    const next = legacyRules ? {} : restUses();
+    if (Object.keys(next).length) patchUses(next, p);
+    else if (Object.keys(p).length) patch(p);
     setSheet("");
     showToast({ label: "Kurze Rast beendet", detail: legacyRules ? shortLabel : `${shortLabel} · Short-Rest-Fähigkeiten zurückgesetzt` });
   };
@@ -478,18 +492,21 @@ export default function Sheet() {
     healBy(n, { hitDiceUsed: hitDiceUsed + 1 });
   };
   const restText = `Lange Rast (${longLabel}): ${longRestHp === "all" ? "alle Hit Points" : "halbe Hit Points"}, ${longRestHitDice === "all" ? "alle" : "die Hälfte der"} Hit Dice und alle Spell Slots zurück?`;
-  const longRestPatch = (): Partial<Sheet> => {
-    const regain = longRestHitDice === "all" ? c.level : Math.max(1, Math.floor(c.level / 2));
-    const hp = longRestHp === "all" ? effectiveMaxHp : Math.min(effectiveMaxHp, c.currentHp + Math.floor(effectiveMaxHp / 2));
+  const longRestPatch = (current: Sheet = c): Partial<Sheet> => {
+    const regain = longRestHitDice === "all" ? current.level : Math.max(1, Math.floor(current.level / 2));
+    const fatigue = Math.max(0, Math.min(6, current.exhaustion ?? 0));
+    const maxHp = R.exhaustionMaxHp(current.maxHp, fatigue);
+    const hp = longRestHp === "all" ? maxHp : Math.min(maxHp, current.currentHp + Math.floor(maxHp / 2));
     return {
       currentHp: hp, tempHp: 0, slotsUsed: {}, ...(!legacyRules && { usesUsed: {} }), spellCasts: {}, concentration: "",
-      hitDiceUsed: Math.max(0, hitDiceUsed - regain), deathSaves: { success: 0, fail: 0 },
-      exhaustion: Math.max(0, exhaustion - 1),
+      hitDiceUsed: Math.max(0, Math.min(current.level, current.hitDiceUsed ?? 0) - regain), deathSaves: { success: 0, fail: 0 },
+      exhaustion: Math.max(0, fatigue - 1),
     };
   };
   const restToast = () => showToast({ label: "Lange Rast beendet", detail: legacyRules
     ? `${longLabel} · Hit Points und Slots erneuert` : `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   const openLand = (mode: typeof landDialog) => {
+    landSnapshot.current = landChoiceSnapshot(c);
     setLandError("");
     setTerrainPick(c.landTerrain);
     setCantripPick(c.landBonusCantrip);
@@ -506,24 +523,24 @@ export default function Sheet() {
   const commitLand = async () => {
     if (!canEdit || !landDialog || landBusy) return;
     const mode = landDialog;
-    const p: Partial<Sheet> = {};
-    if (mode === "cantrip") {
-      if (!cantripPick || c.landBonusCantrip || !gains.bonusCantrips) return;
-      p.landBonusCantrip = cantripPick;
-    } else {
-      if (!terrainPick || !terrains.includes(terrainPick)) return;
-      if (mode === "rest") {
-        if (!mayRest || !revisedTerrain) return;
-        Object.assign(p, longRestPatch(), { landRestAt: serverTimestamp() });
-      } else if (c.landTerrain && !hasRestChoice) return;
-      if (terrainPick !== c.landTerrain) p.landTerrain = terrainPick;
-      if (hasRestChoice) p.landRestCampaign = null;
-    }
-    const summary = mode === "cantrip" ? `Bonus-Cantrip: ${cantripPick}` : `Circle of the Land: ${terrainPick}${mode === "rest" || hasRestChoice ? " · Lange Rast" : ""}`;
+    if (mode === "cantrip" ? !cantripPick || c.landBonusCantrip || !gains.bonusCantrips
+      : !terrainPick || !terrains.includes(terrainPick) || (mode === "rest" && (!mayRest || !revisedTerrain))) return;
+    const expected = landSnapshot.current;
+    const released = !!expected?.campaign && expected.grant === expected.campaign;
+    const summary = mode === "cantrip" ? `Bonus-Cantrip: ${cantripPick}` : `Circle of the Land: ${terrainPick}${mode === "rest" || released ? " · Lange Rast" : ""}`;
     setLandBusy(true);
     setLandError("");
     try {
-      await commitLevelUp(p, summary);
+      if (mode === "cantrip" && cantripPick) await commitLevelUp({ landBonusCantrip: cantripPick }, summary);
+      else if (terrainPick && expected) {
+        if (isDemo || !ownerUid) {
+          await commitLevelUp({ landTerrain: terrainPick, ...(mode === "rest" && longRestPatch()) }, summary);
+        } else {
+          await commitLandTerrain(characterRef(ownerUid, id), expected, terrainPick, mode === "rest" ? longRestPatch : undefined);
+          if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined,
+            [mode === "rest" ? "landRestAt" : "landTerrain"], { summary });
+        }
+      }
       setLandDialog(undefined);
       if (mode === "rest") restToast();
     } catch (e) {
@@ -573,17 +590,18 @@ export default function Sheet() {
   };
   const toggleUse = (u: LimitedUse, index: number) => {
     const used = usesUsed[u.key] ?? 0;
-    patch({ usesUsed: { ...usesUsed, [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) } });
+    patchUses({ [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) });
   };
   const spendUse = (u: LimitedUse) => {
     const used = usesUsed[u.key] ?? 0;
     if (used >= u.max) return;
-    const next = { ...usesUsed, [u.key]: used + 1 };
+    const next = { [u.key]: used + 1 };
     if (u.key === "Second Wind") {
       const n = rollExpr("Second Wind", `1d10+${c.level}`, "heal");
-      healBy(n, { usesUsed: next });
+      patchUses(next, { currentHp: Math.min(effectiveMaxHp, c.currentHp + n),
+        ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}) });
     } else {
-      patch({ usesUsed: next });
+      patchUses(next);
       showToast({ label: `${u.name} genutzt`, detail: `${u.max - used - 1} von ${u.max} übrig` });
     }
   };
@@ -646,19 +664,38 @@ export default function Sheet() {
   const mayRecoverCast = (name: string) => revisedTerrain && c.level >= 6 && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   /** Spends the selected resource, counts the cast and handles Concentration. */
-  const castWith = (name: string, row?: SlotRow, recovery = false) => {
-    if (!castable.includes(name) || (recovery && !mayRecoverCast(name))) return;
+  const castWith = async (name: string, row?: SlotRow, recovery = false) => {
+    if (!canEdit || recoveryBusy.current || !castable.includes(name) || (recovery && !mayRecoverCast(name))) return;
     const s = info(name);
     const lvl = s?.level ?? 1;
-    const p: Partial<Sheet> = { spellCasts: { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 } };
+    const p: Partial<Sheet> = {};
     if (row) p.slotsUsed = { ...(c.slotsUsed ?? {}), [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
-    if (recovery) p.usesUsed = { ...usesUsed, [LAND_RECOVERY]: 1 };
-    let note = "";
-    if (s?.concentration) {
-      if (conc && conc !== name) note = ` · Konzentration auf ${conc} endet`;
-      p.concentration = name;
+    if (s?.concentration) p.concentration = name;
+    let previousConcentration = conc;
+    if (isDemo || !ownerUid) {
+      p.spellCasts = { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 };
+      if (recovery) p.usesUsed = { ...usesUsed, [LAND_RECOVERY]: 1 };
+      patch(p);
+    } else if (recovery) {
+      recoveryBusy.current = true;
+      setClaimingRecovery(true);
+      setCastError("");
+      try {
+        previousConcentration = (await claimNaturalRecovery(characterRef(ownerUid, id), name, lvl, !!s?.concentration)) ?? "";
+      } catch (e) {
+        setCastError((e as Error).message || "Natural Recovery konnte nicht gespeichert werden.");
+        return;
+      } finally {
+        recoveryBusy.current = false;
+        setClaimingRecovery(false);
+      }
+    } else {
+      // Keep general casting client-adjudicated, but don't overwrite a concurrent cast count.
+      void updateDoc(characterRef(ownerUid, id), new FieldPath("spellCasts", name), increment(1),
+        "updatedAt", Date.now(), ...Object.entries(p).flat()).catch((e: Error) => setError(e.message));
     }
-    patch(p);
+    const note = s?.concentration && previousConcentration && previousConcentration !== name
+      ? ` · Konzentration auf ${previousConcentration} endet` : "";
     const label = lvl === 0 ? `${name} gewirkt (Cantrip)` : row ? `${name} gewirkt (Grad ${row.spellLevel})` : recovery ? `${name} gewirkt (Natural Recovery)` : `${name} als Ritual gewirkt`;
     showToast({ label, kind: "cast", detail: `${s?.castingTime ?? ""}${s?.range ? ` · ${s.range}` : ""}${note}` });
     setCastLog((log) => [{ key: Date.now(), spell: name, level: lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : recovery ? "Natural Recovery" : "Ritual",
@@ -671,7 +708,7 @@ export default function Sheet() {
     if ((s?.level ?? 1) === 0) { castWith(name); return; }
     const opts = slotOptions(name);
     if (opts.length === 1 && !s?.ritual && !mayRecoverCast(name)) { castWith(name, opts[0]); return; }
-    if (opts.length || s?.ritual || mayRecoverCast(name)) setCastFor(name);
+    if (opts.length || s?.ritual || mayRecoverCast(name)) { setCastError(""); setCastFor(name); }
   };
   const canCast = (name: string) => canEdit && (levelOf(name) === 0 || slotOptions(name).length > 0 || !!info(name)?.ritual || mayRecoverCast(name));
 
@@ -684,8 +721,8 @@ export default function Sheet() {
 
   // Spell picker (class list up to the highest castable level, plus homebrew if allowed).
   const togglePick = (name: string, lvl: number) => {
-    if (pGains.prepared.has(name)) return;
     const has = pSpells.includes(name);
+    if (pGains.fixed.has(name) || (!has && pGains.prepared.has(name))) return;
     if (!has && spellPickFull(lvl)) return;
     const next: Partial<Sheet> = has
       ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
@@ -1176,7 +1213,7 @@ export default function Sheet() {
   // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
   const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLowerCase();
-  const pickable = subclassSpellChoices(R, c.className, pGains);
+  const pickable = subclassSpellChoices(R, c.className, pGains, pSpells);
   const hbSpells = homebrew.filter((e) => !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
 
@@ -1426,7 +1463,7 @@ export default function Sheet() {
               <span>bis Grad {pMaxSpellLevel}</span>
             </div>
             {pGains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...pGains.prepared].join(", ")}.</p>}
-            {pSpells.some(n => pGains.temporary.has(n)) && <p className="muted">Bereits normal gewählte Circle Spells bleiben für einen späteren Landwechsel vorgemerkt.</p>}
+            {pSpells.some(n => pGains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
             <input value={search} placeholder="Zauber suchen" aria-label="Zauber suchen" onChange={(e) => setSearch(e.target.value)} />
             <div className="sh-picker">
               {pickLevels.map((l) => {
@@ -1443,7 +1480,7 @@ export default function Sheet() {
                           <label className="sh-pick-main">
                             <input type="checkbox" checked={has} disabled={spellsLocked || (!has && full)} onChange={() => togglePick(s.name, l)} />
                             <span>{s.name}{s.concentration && <span className="sh-badge">C</span>}{s.ritual && <span className="sh-badge r">R</span>}
-                              <small>{s.school} · {s.castingTime}</small></span>
+                              <small>{s.school} · {s.castingTime}{pGains.temporary.has(s.name) && " · auch durch aktives Land vorbereitet"}</small></span>
                           </label>
                           {isWizard && l > 0 && has && (
                             <button className={`sh-toggle sm ${pPrepared.includes(s.name) ? "on" : ""}`}
@@ -1506,19 +1543,20 @@ export default function Sheet() {
       )}
 
       {castFor && (
-        <div className="sh-sheet-backdrop" onClick={() => setCastFor(undefined)}>
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>
           <div className="sh-sheet" role="dialog" aria-label={`${castFor} wirken`} onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>{castFor} wirken</h3><button className="sh-x" aria-label="Schließen" onClick={() => setCastFor(undefined)}>×</button></div>
+            <div className="sh-sheet-head"><h3>{castFor} wirken</h3><button className="sh-x" aria-label="Schließen" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
             <p className="muted">Wähle den Slot-Grad{castInfo?.higherLevels ? " – höherer Grad verstärkt den Zauber:" : ":"}</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
             {castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
             <div className="sh-slotpick">
               {slots.filter((r) => r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
-                <button key={r.key} disabled={free(r) <= 0} onClick={() => castWith(castFor, r)}>
+                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => castWith(castFor, r)}>
                   <strong>Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
                 </button>
               ))}
-              {mayRecoverCast(castFor) && <button onClick={() => castWith(castFor, undefined, true)}><strong>Natural Recovery</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
-              {castInfo?.ritual && <button onClick={() => castWith(castFor)}><strong>Ritual</strong><small>ohne Slot, +10 min</small></button>}
+              {mayRecoverCast(castFor) && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, true)}><strong>Natural Recovery</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
+              {castInfo?.ritual && <button disabled={claimingRecovery} onClick={() => castWith(castFor)}><strong>Ritual</strong><small>ohne Slot, +10 min</small></button>}
             </div>
           </div>
         </div>

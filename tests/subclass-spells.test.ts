@@ -83,3 +83,15 @@ test("legacy bonus cantrip grants never duplicate the normal spell picker", () =
   assert(g.fixed.has("Guidance"));
   assert(!choices(rules2014, "Druid", g).some(s => s.name === "Guidance"));
 });
+
+test("an overlapping ordinary preparation can be removed without losing the active land grant", () => {
+  const sub = "Circle of the Land";
+  const polar = benefits(rules2024, "Druid", 6, sub, "Polar");
+  assert(rules2024.getSpell("Fog Cloud")?.classes.includes("Druid"));
+  assert(polar.temporary.has("Fog Cloud"));
+  assert(!polar.fixed.has("Fog Cloud"));
+  assert(choices(rules2024, "Druid", polar, ["Fog Cloud"]).some(s => s.name === "Fog Cloud"));
+  assert(!choices(rules2024, "Druid", polar, []).some(s => s.name === "Fog Cloud"));
+  assert(polar.prepared.has("Fog Cloud"));
+  assert(!benefits(rules2024, "Druid", 6, sub, "Arid").prepared.has("Fog Cloud"));
+});

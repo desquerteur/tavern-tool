@@ -168,7 +168,20 @@ try {
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Long Rest").click();
   await desk.getByText("Long Rest für die Gruppe ausgeführt").waitFor();
-  await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid && !c.slotsUsed?.mapValue?.fields?.["2"]);
+  const firstGrant = await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid && !c.slotsUsed?.mapValue?.fields?.["2"]);
+  await b(mobile, "Landtyp nach Rast wählen").click();
+  const stale = mobile.getByRole("dialog");
+  await stale.getByLabel("Landtyp").selectOption("Tropical");
+  await b(desk, "Long Rest").click();
+  const secondGrant = await persisted(doc("group"), player, c => c.landRestAt?.timestampValue
+    && c.landRestAt.timestampValue !== firstGrant.landRestAt.timestampValue);
+  await b(stale, "Auswahl speichern").click();
+  await stale.getByText(/nicht mehr aktuell/).waitFor();
+  const unconsumed = await request(doc("group"), player);
+  assert.equal(unconsumed.landRestAt.timestampValue, secondGrant.landRestAt.timestampValue);
+  assert.equal(unconsumed.landRestCampaign.stringValue, cid);
+  assert.equal(unconsumed.landTerrain.stringValue, "Arid");
+  await b(stale, "Schließen").click();
   await chooseTerrain(mobile, "Landtyp nach Rast wählen", "Landtyp", "Polar", "2024-dm-choice-mobile");
   await mobile.reload();
   await row(mobile, "Ray of Frost").waitFor();
@@ -185,7 +198,8 @@ try {
   assert(!group.slotsUsed.mapValue.fields?.["3"], "Natural Recovery must not spend a normal slot");
   await shot(mobile, "2024-group-persisted-mobile");
 
-  await request(`users/${dm.localId}/characters/solo-${run}`, dm, druid(dm, "Solo Druid", { level: 6, landTerrain: "Arid", slotsUsed: { 3: 1 } }));
+  await request(`users/${dm.localId}/characters/solo-${run}`, dm, druid(dm, "Solo Druid", { level: 6, landTerrain: "Arid", slotsUsed: { 3: 1 },
+    spells: ["Guidance", "Mending", "Produce Flame", "Healing Word", "Fog Cloud", "Entangle"] }));
   const solo = `users/${dm.localId}/characters/solo-${run}`;
   await open(desk, "solo", "Solo Druid");
   await row(desk, "Fireball").waitFor();
@@ -208,6 +222,19 @@ try {
   await chooseTerrain(desk, "☀ Lange Rast", "Landtyp", "Temperate");
   await desk.getByText(/Natural Recovery: 1× ohne Slot/).waitFor();
   await shot(desk, "2024-spells-desktop");
+  await chooseTerrain(desk, "☀ Lange Rast", "Landtyp", "Polar");
+  await b(desk, "Zauber verwalten").click();
+  const picker = desk.getByRole("dialog", { name: "Zauber verwalten" });
+  const overlap = picker.getByRole("checkbox", { name: /Fog Cloud/ });
+  assert(await overlap.isChecked());
+  await overlap.click();
+  await persisted(solo, dm, c => !c.spells.arrayValue.values.some(v => v.stringValue === "Fog Cloud"));
+  await picker.getByRole("checkbox", { name: /Fog Cloud/ }).waitFor({ state: "hidden" });
+  await b(picker, "Schließen").click();
+  await row(desk, "Fog Cloud").waitFor();
+  await chooseTerrain(desk, "☀ Lange Rast", "Landtyp", "Temperate");
+  await row(desk, "Fog Cloud").waitFor({ state: "hidden" });
+
   // Existing 2014 Druid advancing into the terrain choice, rather than repairing
   // a pre-populated level afterwards.
   await request(doc("advance"), player, druid(player, "Druid Advancement", {
@@ -267,7 +294,7 @@ try {
 
   await build(mobile, player, 2014, "Mountain");
   await build(desk, dm, 2024, "Arid");
-  console.log("PASS: persisted legacy terrain/bonus and normal slot, DM release, revised cantrip and free cast, solo rest and refresh, guided advancement, late subclass, and builders for both editions.");
+  console.log("PASS: persisted legacy terrain/bonus and normal slot, DM release and stale dialog rejection, revised cantrip and free cast, solo rest and refresh, overlapping spell removal, guided advancement, late subclass, and builders for both editions.");
 } finally {
   await browser.close();
 }

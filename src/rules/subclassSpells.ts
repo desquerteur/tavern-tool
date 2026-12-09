@@ -65,7 +65,8 @@ export function subclassSpellBenefits(rules: RulesEngine, className: string, lev
   };
 }
 
-export function subclassSpellChoices(rules: RulesEngine, className: string, benefits: ReturnType<typeof subclassSpellBenefits>) {
-  return rules.spells.filter(s => !benefits.prepared.has(s.name)
-    && (s.classes.includes(className) || benefits.expanded.has(s.name)));
+export function subclassSpellChoices(rules: RulesEngine, className: string, benefits: ReturnType<typeof subclassSpellBenefits>, selected: readonly string[] = []) {
+  return rules.spells.filter(s => (benefits.temporary.has(s.name) && selected.includes(s.name))
+    || (!benefits.prepared.has(s.name) && (s.classes.includes(className) || benefits.expanded.has(s.name))));
+
 }

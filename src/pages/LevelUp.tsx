@@ -179,7 +179,7 @@ export default function LevelUp(p: LevelUpProps) {
   const pickedLeveled = newSpells.filter((n) => levelOf(n) > 0);
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
-  const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0 && !gains.temporary.has(n));
+  const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap);
 
   // ---- steps ----
@@ -537,7 +537,7 @@ export default function LevelUp(p: LevelUpProps) {
           <div className="bld-label">Optional: einen Zauber tauschen</div>
           <select value={swapOut ?? ""} onChange={(e) => { setSwapOut(e.target.value || undefined); setSwapIn(undefined); }} aria-label="Zauber ersetzen">
             <option value="">– kein Tausch –</option>
-            {spells.filter((s) => levelOf(s) > 0 && !gains.temporary.has(s)).map((s) => <option key={s} value={s}>{s}</option>)}
+            {spells.filter((s) => levelOf(s) > 0).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           {swapOut && (
             <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label="Neuer Zauber">

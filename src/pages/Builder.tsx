@@ -471,7 +471,7 @@ export default function Builder() {
   const terrainEditLocked = !!existing?.landTerrain && (R.id !== "5e-2014" || !dmReview);
   const { count: maxPrepared, kind: spellCountKind } = R.spellCount(className, level, abilities);
   const spellPool: SpellCard[] = !isCaster ? [] : [
-    ...subclassSpellChoices(R, className, gains).filter((s) => s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...subclassSpellChoices(R, className, gains, chosenSpells).filter((s) => s.level <= highest && (s.level > 0 || maxCantrips > 0)),
     ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
@@ -493,6 +493,7 @@ export default function Builder() {
   function toggleSpell(s: SpellCard) {
     setSpells((list) => {
       if (list.includes(s.name)) return list.filter((n) => n !== s.name);
+      if (gains.prepared.has(s.name)) return list;
       const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
       return full ? list : [...list, s.name];
     });
@@ -1112,7 +1113,7 @@ export default function Builder() {
           <h2>Zauber wählen</h2>
           <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
           {gains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...gains.prepared].join(", ")}.</p>}
-          {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">Bereits normal gewählte Circle Spells bleiben für einen späteren Landwechsel vorgemerkt.</p>}
+          {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
           {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
 
         </div>

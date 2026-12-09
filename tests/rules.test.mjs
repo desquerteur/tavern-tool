@@ -1,4 +1,6 @@
 // Firestore security rules tests. Run with `npm run test:rules` (needs Java and the Firebase CLI).
+import "./ts-hooks.mjs";
+import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
@@ -6,6 +8,8 @@ import {
   arrayRemove, arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc,
   setLogLevel, Timestamp, updateDoc, where, writeBatch,
 } from "firebase/firestore";
+
+const { claimNaturalRecovery, commitLandTerrain, landChoiceSnapshot } = await import("../src/lib/landPlay.ts");
 
 const TOKEN = "tok_abcdefghijklmnop";
 
@@ -564,6 +568,42 @@ describe("Circle of the Land selection and campaign rest authorization", () => {
     await update("p1", CH1, { campaignId: deleteField(), landRestCampaign: deleteField() });
     await update("p1", CH1, { campaignId: "c1" });
     return assertFails(update("p1", CH1, { landTerrain: "Tropical", landRestCampaign: null }));
+  });
+  test("an open Land dialog cannot consume a newer release from the same DM campaign", async () => {
+    await prep(false);
+    const issue = () => update("dm", CH1, { landRestCampaign: "c1", landRestAt: serverTimestamp() });
+    await issue();
+    const previous = landChoiceSnapshot((await read("p1", CH1)).data());
+    await issue();
+    const current = landChoiceSnapshot((await read("p1", CH1)).data());
+    assert(!previous.issuedAt.isEqual(current.issuedAt));
+    await assert.rejects(commitLandTerrain(at("p1", CH1), previous, "Polar"), /nicht mehr aktuell/);
+    const pending = (await read("p1", CH1)).data();
+    assert.equal(pending.landTerrain, "Arid");
+    assert.equal(pending.landRestCampaign, "c1");
+    await commitLandTerrain(at("p1", CH1), current, "Polar");
+    await assert.rejects(commitLandTerrain(at("p1", CH1), current, "Tropical"), /nicht mehr aktuell/);
+    const saved = (await read("p1", CH1)).data();
+    assert.equal(saved.landTerrain, "Polar");
+    assert.equal(saved.landRestCampaign, null);
+  });
+  test("concurrent Natural Recovery claims spend only one free cast and no spell slot", async () => {
+    await prep(false, { level: 6, usesUsed: { "Wild Shape": 1 }, spellCasts: { Entangle: 2 } });
+    const target = () => at("p1", CH1);
+    await assert.rejects(claimNaturalRecovery(target(), "Fire Bolt", 0, false), /nicht für/);
+    await assert.rejects(claimNaturalRecovery(target(), "Fog Cloud", 1, true), /nicht für/);
+    const results = await Promise.allSettled([
+      claimNaturalRecovery(target(), "Blur", 2, true),
+      claimNaturalRecovery(target(), "Burning Hands", 1, false),
+    ]);
+    assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+    assert.match(results.find(r => r.status === "rejected").reason.message, /bereits verbraucht/);
+    const chosen = results[0].status === "fulfilled" ? "Blur" : "Burning Hands";
+    const saved = (await read("p1", CH1)).data();
+    assert.deepEqual(saved.usesUsed, { "Wild Shape": 1, "lr:circle-spell": 1 });
+    assert.deepEqual(saved.spellCasts, { Entangle: 2, [chosen]: 1 });
+    assert.deepEqual(saved.slotsUsed, { 1: 1 });
+    assert.equal(saved.concentration, chosen === "Blur" ? "Blur" : undefined);
   });
   ok("approved class rebuild discards obsolete terrain and rest release, not edition or other data", async () => {
     await prep(false);

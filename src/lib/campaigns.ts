@@ -2,7 +2,7 @@ import { revisedLand } from "../rules/druidLand";
 import { getRuleset } from "../rules";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
-  query, runTransaction, setDoc, Timestamp, updateDoc, where,
+  query, runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
@@ -643,30 +643,34 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
   for (const r of c.characterRefs ?? []) {
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
     try {
-      const snap = await getDoc(cRef);
-      const ch = snap.data() as (Character & Record<string, unknown>) | undefined;
-      if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
-      const tracksClassUses = getRuleset(ch) === "5e-2024";
-      const uses = (ch.usesUsed ?? {}) as Record<string, number>;
-      const patch: Record<string, unknown> = { updatedAt: Date.now() };
-      if (kind === "short") {
-        const slots = { ...(ch.slotsUsed ?? {}) };
-        if (slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
-        if (tracksClassUses) patch.usesUsed = Object.fromEntries(Object.entries(uses).map(([k, v]) => [k, k.startsWith("sr:") ? 0 : v]));
-      } else {
-        patch.currentHp = s.rest.longRestHp === "all"
-          ? ch.maxHp
-          : Math.min(ch.maxHp, ch.currentHp + Math.ceil(ch.maxHp / 2));
-        if (revisedLand(ch)) patch.landRestCampaign = c.id;
-        patch.slotsUsed = {};
-        if (tracksClassUses) patch.usesUsed = {};
-        patch.spellCasts = {};
-        patch.concentration = deleteField();
-        const usedDice = Number(ch.hitDiceUsed ?? 0);
-        patch.hitDiceUsed = s.rest.longRestHitDice === "all" ? 0 : Math.max(0, usedDice - Math.max(1, Math.floor(ch.level / 2)));
-        if (typeof ch.exhaustion === "number" && ch.exhaustion > 0) patch.exhaustion = ch.exhaustion - 1;
-      }
-      await updateDoc(cRef, patch);
+      await runTransaction(db, async tx => {
+        const ch = (await tx.get(cRef)).data() as (Character & Record<string, unknown>) | undefined;
+        if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
+        const tracksClassUses = getRuleset(ch) === "5e-2024";
+        const uses = (ch.usesUsed ?? {}) as Record<string, number>;
+        const patch: Record<string, unknown> = { updatedAt: Date.now() };
+        if (kind === "short") {
+          const slots = { ...(ch.slotsUsed ?? {}) };
+          if (slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
+          if (tracksClassUses) patch.usesUsed = Object.fromEntries(Object.entries(uses).map(([k, v]) => [k, k.startsWith("sr:") ? 0 : v]));
+        } else {
+          patch.currentHp = s.rest.longRestHp === "all"
+            ? ch.maxHp
+            : Math.min(ch.maxHp, ch.currentHp + Math.ceil(ch.maxHp / 2));
+          if (revisedLand(ch)) {
+            patch.landRestCampaign = c.id;
+            patch.landRestAt = serverTimestamp();
+          }
+          patch.slotsUsed = {};
+          if (tracksClassUses) patch.usesUsed = {};
+          patch.spellCasts = {};
+          patch.concentration = deleteField();
+          const usedDice = Number(ch.hitDiceUsed ?? 0);
+          patch.hitDiceUsed = s.rest.longRestHitDice === "all" ? 0 : Math.max(0, usedDice - Math.max(1, Math.floor(ch.level / 2)));
+          if (typeof ch.exhaustion === "number" && ch.exhaustion > 0) patch.exhaustion = ch.exhaustion - 1;
+        }
+        tx.update(cRef, patch);
+      });
     } catch {
       failed.push(r.name);
     }
