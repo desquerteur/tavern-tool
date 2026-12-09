@@ -3,6 +3,7 @@
 Single source of truth for the look. Any design change updates this file first. Own name, own icons, own art – never D&D Beyond logos, art or copied assets. The look is *in the spirit of* a dark, clean character-sheet app: charcoal UI, red accent, parchment panels.
 
 ## Principles
+- Feedback screenshot tools wrap onto additional rows on small screens; never hide editing or undo controls in a horizontal scrolling toolbar.
 - **Mobile first.** Design at 390 px wide, then enhance at `min-width: 900px` (desktop). No horizontal scrolling at any width.
 - Touch targets ≥ 44 px (`--tap`). Inputs use 16 px text (prevents iOS zoom).
 - German UI, English SRD rule terms (Hit Points, Armor Class, Spell Slots …).

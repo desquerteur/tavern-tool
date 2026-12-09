@@ -39,7 +39,7 @@
 
 /* Editor */
 .fb-editor { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; }
-.fb-tools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.fb-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .fb-tools button { flex: 0 0 auto; min-height: var(--tap); display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line); }
 .fb-tools button.on { border-color: var(--gold); color: var(--gold); }
 .fb-tools-sep { flex: 1 0 4px; }
