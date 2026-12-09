@@ -953,6 +953,7 @@ describe("2024 background Magic Initiate", () => {
 });
 
 test("locked Hunter advances with an Acolyte replacement and only a long rest refreshes it", async () => {
+  const { claimMagicInitiate } = await import("../src/lib/magicInitiatePlay.ts");
   const ref = "users/p1/characters/acolyte-hunter-combined";
   const feat = { ability: "wis", cantrip1: "Sacred Flame", cantrip2: "Light", spell: "Bless" };
   const prey = { prey: "Colossus Slayer" };

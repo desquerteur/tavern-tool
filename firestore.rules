@@ -108,6 +108,15 @@ service cloud.firestore {
     }
     // Existing picks are immutable outside a permitted rest. Even a free rebuild
     // keeps dormant picks, so removing/re-adding a subclass or tier is not a swap.
+    // Skip full Hunter validation on an unrelated sheet. Presence of either
+    // stored field still requires validation, including dormant picks and deletes.
+    function hunterUpdateOk() {
+      let after = request.resource.data;
+      return after.get('className', '') != 'Ranger'
+        && !('hunterChoices' in after) && !('hunterChoices' in resource.data)
+        && !('hunterRestAt' in after) && !('hunterRestAt' in resource.data)
+        || hunterProgressOk();
+    }
     function hunterProgressOk() {
       let keys = changed();
       return !('hunterRestAt' in keys) && (
@@ -183,7 +192,8 @@ service cloud.firestore {
             : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
     }
     function initiateChoiceOk(before, after) {
-      return !changed().hasAny(['magicInitiate', 'background'])
+      return (!('magicInitiate' in before) && !('magicInitiate' in after))
+        || !changed().hasAny(['magicInitiate', 'background'])
         || (!('magicInitiate' in after)
           ? (!('magicInitiate' in before) || !initiateBackground(after))
           : ('magicInitiate' in before && before.background == after.background
@@ -344,12 +354,15 @@ service cloud.firestore {
           && loreSpellFits(edition(d), pair[0], bardLevel) && loreSpellFits(edition(d), pair[1], bardLevel);
       }
       function loreStateUpdateOk() {
-        return !changed().hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
+        return !('loreSpells' in request.resource.data) || !changed().hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
           || validLoreState(request.resource.data, !('loreSpells' in resource.data));
       }
       // A missing feature can be completed once, even in a locked campaign. A stored 2024
       // pair can change by one spell only on a level-up; 2014 choices cannot be rebuilt in place.
       function loreTransitionOk() {
+        return (!('loreSpells' in resource.data) && !('loreSpells' in request.resource.data)) || loreChangedPairOk();
+      }
+      function loreChangedPairOk() {
         let before = resource.data;
         let after = request.resource.data;
         let old = before.get('loreSpells', []);
@@ -407,7 +420,8 @@ service cloud.firestore {
       function savantUpdateOk() {
         let before = resource.data;
         let after = request.resource.data;
-        return !changed().hasAny(['savantSpells', 'className', 'subclass', 'level', 'spells'])
+        return (after.get('className', '') != 'Wizard' && !('savantSpells' in after))
+          || !changed().hasAny(['savantSpells', 'className', 'subclass', 'level', 'spells'])
           || (!savantEvoker(after) ? !('savantSpells' in after)
             : savantEvoker(before) ? savantExistingUpdate(before, after)
             : savantInitialUpdate(after));
@@ -458,11 +472,11 @@ service cloud.firestore {
           && uid in campaign(resource.data.campaignId).members);
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
-      allow update: if isOwner(uid) && changed().hasAny(['landRestAt'])
+      allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])
         && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
         && landLongRest(uid, resource.data, request.resource.data);
       // This separate route can never carry a level-up/rebuild or another subclass's state.
-      allow update: if signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid);
+      allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
       allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
@@ -471,7 +485,7 @@ service cloud.firestore {
               && (!changed().hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && hunterProgressOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
         && initiateChoiceOk(resource.data, request.resource.data)
         && initiateUseOk(uid, resource.data, request.resource.data, false);
       // The campaign DM may edit anything except owner and campaign link.
@@ -479,7 +493,7 @@ service cloud.firestore {
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
-        && hunterProgressOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && hunterUpdateOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
         && initiateChoiceOk(resource.data, request.resource.data)
         && initiateUseOk(request.auth.uid, resource.data, request.resource.data, true) && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
