@@ -210,7 +210,7 @@ export async function createCampaign(user: User, name: string, description: stri
     invite: { active: true, token, expiresAt: null },
   };
   const id = (await addDoc(collection(db, "campaigns"), data)).id;
-  await writeInviteCard({ ...data, id });
+  await refreshInviteCard(id);
   return id;
 }
 
@@ -246,9 +246,8 @@ export function parseInviteInput(input: string) {
 export const inviteExpired = (inv?: { expiresAt?: Timestamp | null }) =>
   !!inv?.expiresAt && inv.expiresAt.toMillis() <= Date.now();
 
-/** Writes the public card for the campaign's current token (DM only). */
-async function writeInviteCard(c: Omit<CampaignDoc, "id"> & { id: string }) {
-  if (!c.invite?.token) return;
+/** Builds the public card for the campaign's current token (DM only). */
+function makeInviteCard(c: CampaignDoc): InviteCard {
   const card: InviteCard = {
     campaignId: c.id,
     name: c.name,
@@ -257,19 +256,25 @@ async function writeInviteCard(c: Omit<CampaignDoc, "id"> & { id: string }) {
     dmName: c.memberNames?.[c.ownerId] ?? "",
     players: c.members.filter((m) => m !== c.ownerId).length,
     createdAt: c.createdAt ?? Date.now(),
-    active: c.invite.active === true,
-    expiresAt: c.invite.expiresAt ?? null,
+    active: c.invite?.active === true,
+    expiresAt: c.invite?.expiresAt ?? null,
   };
   if (c.settings?.banner) card.banner = { palette: c.settings.banner.palette, motif: c.settings.banner.motif };
-  await setDoc(inviteRef(c.invite.token), card); // every field above is defined (Firestore rejects undefined)
+  return card;
 }
 
-/** Re-reads the campaign and refreshes its invite card (name, level, players, active, expiry). */
+function refreshInviteCard(id: string) {
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref(id));
+    if (!snap.exists()) return;
+    const c = { ...(snap.data() as CampaignDoc), id };
+    if (c.invite?.token) tx.set(inviteRef(c.invite.token), makeInviteCard(c));
+  });
+}
+
+/** DM refresh; read and write together so a concurrent join or leave cannot be overwritten with a stale count. */
 export async function syncInviteCard(id: string) {
-  const snap = await getDoc(ref(id));
-  if (!snap.exists()) return;
-  const c = { ...(snap.data() as CampaignDoc), id };
-  await writeInviteCard(c).catch(() => {});
+  await refreshInviteCard(id).catch(() => {});
 }
 
 /** DM: switch the link on/off. Old campaigns without a link get a fresh one. */
@@ -303,6 +308,18 @@ export async function getInviteCard(token: string): Promise<InviteCard | null> {
   return snap.exists() ? (snap.data() as InviteCard) : null;
 }
 
+// Joining must commit first: non-members cannot read the campaign in a transaction.
+function refreshInvitePlayerCount(id: string) {
+  return runTransaction(db, async (tx) => {
+    const c = (await tx.get(ref(id))).data() as CampaignDoc | undefined;
+    if (!c?.invite?.token) return;
+    const cardRef = inviteRef(c.invite.token);
+    const card = (await tx.get(cardRef)).data() as InviteCard | undefined;
+    const players = c.members.filter((uid) => uid !== c.ownerId).length;
+    if (card?.campaignId === id && card.players !== players) tx.update(cardRef, { players });
+  });
+}
+
 /** Join with a link token (firestore.rules: only adding yourself, current token, link on, not expired). */
 export async function joinWithToken(token: string, user: User) {
   const card = await getInviteCard(token);
@@ -318,6 +335,8 @@ export async function joinWithToken(token: string, user: User) {
     const snap = await getDoc(ref(card.campaignId)).catch(() => null);
     if (!snap?.exists()) throw new Error("Beitritt nicht möglich – der Link ist nicht mehr gültig.");
   }
+  // A refresh failure must not report a committed membership as a failed join.
+  await refreshInvitePlayerCount(card.campaignId).catch(() => {});
   return card.campaignId;
 }
 
@@ -553,7 +572,23 @@ export async function leaveCampaign(c: CampaignDoc, uid: string) {
   for (const r of mine) {
     await updateDoc(doc(db, "users", uid, "characters", r.characterId), { campaignId: deleteField() }).catch(() => {});
   }
-  await updateDoc(ref(c.id), { members: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() });
+  const campaignRef = ref(c.id);
+  const removal = { members: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() };
+  try {
+    await runTransaction(db, async (tx) => {
+      const current = (await tx.get(campaignRef)).data() as CampaignDoc | undefined;
+      if (!current?.members.includes(uid)) return;
+      const cardRef = current.invite?.token ? inviteRef(current.invite.token) : null;
+      const card = cardRef ? (await tx.get(cardRef)).data() as InviteCard | undefined : undefined;
+      tx.update(campaignRef, removal);
+      const players = current.members.filter((m) => m !== uid && m !== current.ownerId).length;
+      if (cardRef && card?.campaignId === c.id && card.players !== players) tx.update(cardRef, { players });
+    });
+  } catch (error) {
+    // Older rules may not permit the counter write yet. Keep the existing leave operation available.
+    if ((error as { code?: string }).code !== "permission-denied") throw error;
+    await updateDoc(campaignRef, removal);
+  }
 }
 
 /** HP gained per level: average (half die + 1), a roll, or the maximum, plus the Constitution modifier (min 1). */

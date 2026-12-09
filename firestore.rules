@@ -296,10 +296,24 @@ service cloud.firestore {
     }
 
     // Public invite card behind a link token: name, DM, level. Readable by anyone signed in who has the
-    // token (no listing); written by the campaign's DM. Joining itself is checked on the campaign doc.
+    // token (no listing). The DM manages the card; members can only refresh its exact player count.
     match /invites/{token} {
       allow get: if signedIn();
-      allow create, update: if isCampaignDM(request.resource.data.campaignId);
+      allow create: if isCampaignDM(request.resource.data.campaignId);
+      allow update: if signedIn()
+        && request.resource.data.campaignId == resource.data.campaignId
+        && (isCampaignDM(resource.data.campaignId) || refreshesPlayerCount());
+
+      function refreshesPlayerCount() {
+        let path = /databases/$(database)/documents/campaigns/$(resource.data.campaignId);
+        let after = getAfter(path).data;
+        // A departing member is still in get(path), but the counter must match the post-leave roster.
+        return changed().hasOnly(['players'])
+          && request.auth.uid in get(path).data.members
+          && after.invite.token == token
+          && request.resource.data.players is int
+          && request.resource.data.players == after.members.removeAll([after.ownerId]).size();
+      }
       allow delete: if isCampaignDM(resource.data.campaignId);
     }
 

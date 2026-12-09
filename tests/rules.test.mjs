@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import {
   arrayRemove, arrayUnion, Bytes, collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc,
-  setLogLevel, Timestamp, updateDoc, where,
+  setLogLevel, Timestamp, updateDoc, where, writeBatch,
 } from "firebase/firestore";
 
 const TOKEN = "tok_abcdefghijklmnop";
@@ -333,6 +333,22 @@ describe("one campaign per character, invites, join requests", () => {
   no("listing invite cards", () => getDocs(collection(db("p3"), "invites")));
   ok("DM writes an invite card", () => set("dm", "invites/" + "n".repeat(24), { campaignId: "c1", name: "X" }));
   no("player writes an invite card", () => set("p1", "invites/" + "q".repeat(24), { campaignId: "c1", name: "X" }));
+  ok("member refreshes the exact count on the current invite", () => update("p1", "invites/" + TOKEN, { players: 2 }));
+  no("member writes an inaccurate invite count", () => update("p1", "invites/" + TOKEN, { players: 99 }));
+  no("member edits invite metadata", () => update("p1", "invites/" + TOKEN, { players: 2, name: "Changed", active: false }));
+  no("non-member refreshes the count", () => update("p3", "invites/" + TOKEN, { players: 2 }));
+  no("invite ownership is immutable", () => update("dm2", "invites/" + TOKEN, { campaignId: "c2" }));
+  no("member refreshes a superseded invite", async () => {
+    await update("dm", C, { invite: { active: true, token: "n".repeat(24) } });
+    return update("p1", "invites/" + TOKEN, { players: 2 });
+  });
+  ok("departing member atomically publishes the post-removal count", () => {
+    const player = db("p1");
+    const writes = writeBatch(player);
+    writes.update(doc(player, C), { members: arrayRemove("p1"), "memberNames.p1": deleteField() });
+    writes.update(doc(player, "invites/" + TOKEN), { players: 1 });
+    return writes.commit();
+  });
   ok("DM deletes the old invite card", () => remove("dm", "invites/" + TOKEN));
   ok("player sends a join request", () => set("p1", `${C}/requests/p1__solo`, { uid: "p1", characterId: "solo", status: "pending" }));
   no("player approves own request", () => set("p1", `${C}/requests/p1__solo`, { uid: "p1", characterId: "solo", status: "approved" }));
