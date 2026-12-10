@@ -77,9 +77,12 @@ try {
   const itemRow = name => p.locator(".inv-item").filter({ has: p.locator(".inv-name strong", { hasText: name }) });
 
   async function open(id) {
-    await p.goto(base + "/characters");
-    await p.locator(`a.mc-card-body[href="/sheet/${id}"]`).click();
-    await p.getByRole("heading", { name: id, exact: true }).waitFor();
+    await p.goto(base + "/sheet/" + id);
+    await p.getByRole("heading", { name: id, exact: true }).waitFor({ timeout: 30000 }).catch(async (error) => {
+      await p.screenshot({ path: new URL("debug-open.png", shots).pathname.replace(/^\/([A-Za-z]:)/, "$1") });
+      console.error((await p.locator("body").innerText()).slice(0, 800));
+      throw error;
+    });
     await p.evaluate(async () => {
       const { onRoll } = await import("/src/lib/rollEvents.ts");
       window.itemEvents = [];

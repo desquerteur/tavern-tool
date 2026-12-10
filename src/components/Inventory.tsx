@@ -9,8 +9,10 @@ import {
 } from "../rules/items";
 import { magicRule } from "../rules/magicItems";
 import type { Ruleset } from "../rules/types";
-import { ABILITY_DE } from "../lib/labels";
 import { fmtMod, type Ability } from "../lib/types";
+
+/** Ability abbreviations as the sheet shows them (STR, DEX …). */
+const ABILITY_SHORT = Object.fromEntries((["str", "dex", "con", "int", "wis", "cha"] as Ability[]).map((a) => [a, a.toUpperCase()])) as Record<Ability, string>;
 import "./Inventory.css";
 
 const ABILITIES: Ability[] = ["str", "dex", "con", "int", "wis", "cha"];
@@ -50,9 +52,9 @@ export function statLine(x: { weapon?: ItemWeapon; armor?: ItemArmor; magic?: Sr
 
 export function effectText(e: ItemEffect): string {
   switch (e.kind) {
-    case "ability": return e.mode === "set" ? `${ABILITY_DE[e.ability]} wird ${e.value}` : `${ABILITY_DE[e.ability]} ${fmtMod(e.value)}${e.max ? ` (max ${e.max})` : ""}`;
+    case "ability": return e.mode === "set" ? `${ABILITY_SHORT[e.ability]} wird ${e.value}` : `${ABILITY_SHORT[e.ability]} ${fmtMod(e.value)}${e.max ? ` (max ${e.max})` : ""}`;
     case "ac": return `AC ${fmtMod(e.value)}${e.unarmored ? " (ohne Rüstung und Schild)" : ""}`;
-    case "save": return `Saving Throws ${e.ability ? ABILITY_DE[e.ability] + " " : ""}${fmtMod(e.value)}`;
+    case "save": return `Saving Throws ${e.ability ? ABILITY_SHORT[e.ability] + " " : ""}${fmtMod(e.value)}`;
     case "check": return `Attributswürfe ${fmtMod(e.value)}`;
     case "attack": return `Angriff ${fmtMod(e.value)}`;
     case "damage": return `Schaden ${fmtMod(e.value)}`;
@@ -562,7 +564,7 @@ function EffectRow({ effect: e, weapon, onChange, onRemove }: { effect: ItemEffe
     case "ability":
       fields = <>
         <label className="inv-field sm">Attribut<select value={e.ability} onChange={(ev) => onChange({ ...e, ability: ev.target.value as Ability })}>
-          {ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_DE[a]}</option>)}</select></label>
+          {ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_SHORT[a]}</option>)}</select></label>
         <label className="inv-field sm">Art<select value={e.mode} onChange={(ev) => onChange({ ...e, mode: ev.target.value as "bonus" | "set" })}>
           <option value="bonus">Bonus</option><option value="set">Wert setzen</option></select></label>
         {num(e.value, (value) => onChange({ ...e, value }), e.mode === "set" ? "Wert" : "Bonus", e.mode === "set" ? 1 : -10, 30)}
@@ -572,7 +574,7 @@ function EffectRow({ effect: e, weapon, onChange, onRemove }: { effect: ItemEffe
       <label className="inv-check"><input type="checkbox" checked={!!e.unarmored} onChange={(ev) => onChange({ ...e, unarmored: ev.target.checked || undefined })} /> nur ohne Rüstung/Schild</label></>; break;
     case "save": fields = <>{num(e.value, (value) => onChange({ ...e, value }), "Bonus")}
       <label className="inv-field sm">Für<select value={e.ability ?? ""} onChange={(ev) => onChange({ ...e, ability: (ev.target.value || undefined) as Ability | undefined })}>
-        <option value="">alle</option>{ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_DE[a]}</option>)}</select></label></>; break;
+        <option value="">alle</option>{ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_SHORT[a]}</option>)}</select></label></>; break;
     case "check": case "attack": case "damage": fields = num(e.value, (value) => onChange({ ...e, value }), "Bonus"); break;
     case "extraDamage": fields = <>{dice(e.dice, (d) => onChange({ ...e, dice: d }))}{typeSelect(e.type, (t) => onChange({ ...e, type: t }))}
       <label className="inv-field sm">Nur wenn (optional)<input value={e.when ?? ""} maxLength={40} placeholder="z. B. gegen Undead" onChange={(ev) => onChange({ ...e, when: ev.target.value || undefined })} /></label></>; break;
