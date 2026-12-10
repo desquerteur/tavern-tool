@@ -22,6 +22,16 @@ export const ARMOR: Record<string, { base: number; dexMax?: number }> = {
  * Best Armor Class from the carried equipment (SRD armor names and "Shield", each with an optional
  * magic suffix such as "+1"). `unarmored` gives the class/subclass formula without armor, if any.
  */
+/** Parses a free-text equipment line ("Chain Mail", "Shield +1") into armor or shield stats. */
+export function parseLegacyArmor(item: string): { shield: boolean; base: number; dexMax?: number; bonus: number; name: string } | undefined {
+  const m = /^(.*?)(?:\s*\+(\d))?$/.exec(item.trim().toLowerCase())!;
+  const name = m[1].replace(/ armor$/, "").replace(/^wooden /, "");
+  const bonus = Number(m[2] ?? 0);
+  if (name === "shield") return { shield: true, base: 2, bonus, name: item.trim() };
+  const armor = ARMOR[name];
+  return armor ? { shield: false, base: armor.base, dexMax: armor.dexMax, bonus, name: item.trim() } : undefined;
+}
+
 export function armorFromEquipment(
   equipment: string[], abilities: Abilities, unarmored: (dex: number, shield: number) => number | undefined,
 ): number {
@@ -29,12 +39,10 @@ export function armorFromEquipment(
   let armored: number | undefined;
   let shield = 0;
   for (const item of equipment) {
-    const m = /^(.*?)(?:\s*\+(\d))?$/.exec(item.trim().toLowerCase())!;
-    const name = m[1].replace(/ armor$/, "").replace(/^wooden /, "");
-    const bonus = Number(m[2] ?? 0);
-    if (name === "shield") shield = Math.max(shield, 2 + bonus);
-    const armor = ARMOR[name];
-    if (armor) armored = Math.max(armored ?? 0, armor.base + Math.min(dex, armor.dexMax ?? 99) + bonus);
+    const armor = parseLegacyArmor(item);
+    if (!armor) continue;
+    if (armor.shield) shield = Math.max(shield, armor.base + armor.bonus);
+    else armored = Math.max(armored ?? 0, armor.base + Math.min(dex, armor.dexMax ?? 99) + armor.bonus);
   }
   if (armored !== undefined) return armored + shield;
   return unarmored(dex, shield) ?? 10 + dex + shield;

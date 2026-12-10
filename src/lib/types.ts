@@ -1,6 +1,7 @@
 import type { HunterChoices } from "../rules/rangerHunter";
 import type { MagicInitiate } from "../rules/magicInitiate";
 import type { Timestamp } from "firebase/firestore";
+import type { InventoryItem } from "../rules/items";
 import type { SavantSpells } from "../rules/evocationSavant";
 import type { LandCantrip, LandTerrain } from "../rules/druidLand";
 
@@ -77,6 +78,8 @@ export interface Character {
   pendingLevelUp?: boolean;
   /** Mechanical change waiting for the DM (campaign without "freies Bearbeiten"). */
   pendingEdit?: PendingEdit | null;
+  /** Structured inventory (SRD presets and custom items) with equip/attunement state; see src/rules/items.ts. */
+  items?: InventoryItem[];
   /** Coin purse (Geldbeutel); legacy characters carry coins as "15 GP" items in equipment instead. */
   coins?: { cp: number; sp: number; ep: number; gp: number; pp: number };
   coinLog?: { t: number; delta: Partial<Record<"cp" | "sp" | "ep" | "gp" | "pp", number>>; note?: string; by?: string; byName?: string }[];

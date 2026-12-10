@@ -1,0 +1,30 @@
+{
+  "5e-2014": {
+    "version": "5.1",
+    "publisher": "Wizards of the Coast LLC",
+    "source": "https://www.dndbeyond.com/srd",
+    "pdf": "https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf",
+    "pdfSha256": "2504d2a0abb0a4d491a939be4f17910a2dde0312570ab8d208080225ccf0a1f0",
+    "retrievedVia": "Wayback Machine raw copy of the canonical URL (https://web.archive.org/web/2025id_/https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf); byte-identical, sha256 verified against the official file. The canonical host was blocked by a local web filter.",
+    "retrieved": "2026-12-10",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "scope": "Equipment chapter (weapons, armor, adventuring gear, equipment packs, tools) and Magic Items A–Z; no artwork, mounts, vehicles, trade goods or services.",
+    "extractor": "scripts/extract-items-2014.py",
+    "output": "src/data/items/srd-5e-2014.json"
+  },
+  "5e-2024": {
+    "version": "5.2.1",
+    "publisher": "Wizards of the Coast LLC",
+    "source": "https://www.dndbeyond.com/srd",
+    "pdf": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",
+    "pdfSha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+    "retrievedVia": "Wayback Machine raw copy of the canonical URL (https://web.archive.org/web/2026id_/https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf); byte-identical, sha256 verified against the official file. The canonical host was blocked by a local web filter.",
+    "retrieved": "2026-12-10",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "scope": "Equipment chapter (weapons, armor, adventuring gear, tools) and Magic Items A–Z; no artwork, mounts, vehicles, trade goods, services, crafting or poisons.",
+    "extractor": "scripts/extract-items-2024.py",
+    "output": "src/data/items/srd-5e-2024.json"
+  }
+}

@@ -13,6 +13,9 @@ import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOpti
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { selectedSpores, sporesFeatures, SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
+import Inventory from "../components/Inventory";
+import { armorClass as itemArmorClass, effectiveAbilities, itemAttacks, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
+import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { FieldPath, increment, onSnapshot, updateDoc } from "firebase/firestore";
@@ -38,7 +41,7 @@ import {
   SCHOLAR_SKILLS, type SlotRow,
 } from "../data/progression";
 import { DEMO_CHARACTER } from "../data/demo";
-import { useRules } from "../rules";
+import { normalizeRuleset, useRules } from "../rules";
 import LevelUp from "./LevelUp";
 import { subclassLevelFor, subclassOptions } from "../lib/levelup";
 import {
@@ -75,7 +78,9 @@ const TABS: [TabKey, string][] = [
   ["background", "Hintergrund"], ["notes", "Notizen"], ["extras", "Extras"],
 ];
 
-interface CriticalDamage { label: string; expression: string; hands?: string }
+interface CriticalDamage { label: string; expression: string; hands?: string; parts?: DamagePart[] }
+/** One typed component of a damage roll (weapon dice, extra fire damage …). */
+interface DamagePart { expr: string; type: string }
 interface Toast {
   key: number; label: string; total?: number; detail: string; nat20?: boolean; nat1?: boolean;
   criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
@@ -154,7 +159,9 @@ export default function Sheet() {
     return TABS.some(([k]) => k === t) ? (t as TabKey) : "actions";
   });
   const [notes, setNotes] = useState<string>();
-  const [newItem, setNewItem] = useState("");
+  // SRD item catalog: loaded with the Inventar tab or the item picker.
+  const [catalogWanted, setCatalogWanted] = useState(false);
+  const itemCatalog = useItemCatalog(normalizeRuleset(c?.ruleset), catalogWanted || tab === "inventory");
   const [xpAdd, setXpAdd] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>();
   const [initiateBusy, setInitiateBusy] = useState(false);
@@ -275,6 +282,18 @@ export default function Sheet() {
   const { coins: equipCoins, items: equipmentItems } = splitEquipment(equipment);
   const legacyCoins = equipmentItems.length !== equipment.length;
   const purse = addCoins(normalizeCoins(c.coins), equipCoins);
+  // Structured inventory: effects of equipped (and attuned) items apply to the derived values below;
+  // the stored ability scores stay the base values.
+  const items: InventoryItem[] = Array.isArray(c.items) ? c.items : [];
+  const { abilities: abil, sources: abilSources } = effectiveAbilities(R.id, c.abilities, items);
+  const ce = { ...c, abilities: abil };
+  const itemBonus = rollBonuses(R.id, items);
+  const checkItem = sum(itemBonus.check);
+  const acFor = (list: string[], inv: InventoryItem[]) => itemArmorClass({
+    edition: R.id, abilities: effectiveAbilities(R.id, c.abilities, inv).abilities, equipment: list, items: inv,
+    unarmored: (a, shield) => R.armorClass(shield ? ["Shield"] : [], a, c.className, c.level, c.subclass) - (shield ? 2 : 0) + shield,
+  });
+  const acInfo = acFor(equipmentItems, items);
   const hunterOptions = hunterGroups(c);
   const hunterMissing = hunterOptions.filter(group => !hunterPick(group, c.hunterChoices));
   const hunterCanSwap = revisedHunter(c);
@@ -306,17 +325,18 @@ export default function Sheet() {
   const legacyRules = R.id === "5e-2014";
   const alert = !legacyRules && features.some((f) => f.startsWith("Alert"));
   const champion = championRolls(R.id, c);
-  const abilityMod = (a: Ability) => mod(c.abilities[a]) + champion.checkBonus(a, prof);
-  const initiative = mod(c.abilities.dex) + (alert ? prof : champion.checkBonus("dex", prof));
+  const abilityMod = (a: Ability) => mod(abil[a]) + champion.checkBonus(a, prof) + checkItem;
+  const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
   const expertise = c.expertise ?? [];
   const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
-  const skillMod = (s: string) => mod(c.abilities[SKILLS[s]])
+  const skillMod = (s: string) => mod(abil[SKILLS[s]]) + checkItem
     + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack + champion.checkBonus(SKILLS[s], prof, jack > 0));
   const expertiseMax = R.expertiseCount(c.className, c.level);
   const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const slots = R.spellSlots(c.className, c.level);
-  const equipmentAc = R.armorClass(equipment, c.abilities, c.className, c.level, c.subclass);
+  const equipmentAc = acInfo.total;
+  const acBreakdown = acInfo.parts.map((p, i) => `${i ? (p.value < 0 ? "− " : "+ ") : ""}${p.label}${i || p.label !== "Ohne Rüstung" ? ` ${Math.abs(p.value)}` : ` ${p.value}`}`).join(" ");
   const baseFeatures = R.featuresFor(c.className, c.level, c.subclass);
   const classFeatures = spores ? [...baseFeatures, ...sporesFeatures(spores.spores, R).filter(f => f.level <= c.level)]
     .sort((a, b) => a.level - b.level) : baseFeatures;
@@ -326,12 +346,12 @@ export default function Sheet() {
   const hpPct = effectiveMaxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / effectiveMaxHp) * 100)) : 0;
   const background = R.backgrounds.find((b) => b.name === c.background);
   const species = R.species.find((s) => s.name === c.species);
-  const casterMod = cls?.caster ? mod(c.abilities[cls.caster]) : 0;
+  const casterMod = cls?.caster ? mod(abil[cls.caster]) : 0;
   const spellAtk = casterMod + prof;
   const spellDc = 8 + casterMod + prof;
-  const initiateAtk = initiate ? mod(c.abilities[initiate.ability]) + prof : 0;
+  const initiateAtk = initiate ? mod(abil[initiate.ability]) + prof : 0;
   const initiateDc = 8 + initiateAtk;
-  const uses = legacyRules ? [] : limitedUses(c);
+  const uses = legacyRules ? [] : limitedUses(ce);
   const usesUsed = c.usesUsed ?? {};
   const spellCasts = c.spellCasts ?? {};
   const conc = c.concentration || "";
@@ -396,6 +416,17 @@ export default function Sheet() {
     announce({ ...r, total }, label, rollKind);
     const dice = r.rolls.filter((d) => d.kept).map((d) => d.value).join(" + ");
     rollToast({ label, total, kind, detail: `${expr}: ${dice ? `(${dice})` : ""}${r.modifier ? ` ${fmtMod(r.modifier)}` : ""}` });
+    return total;
+  };
+
+  /** Damage roll of several typed parts (weapon + extra damage): one roll event, the toast lists each type. */
+  const rollParts = (label: string, parts: DamagePart[], min = 1) => {
+    const rolled = parts.map((p) => ({ ...p, r: rollDice(p.expr) }));
+    const total = Math.max(min, rolled.reduce((n, p) => n + p.r.total, 0));
+    const result: RollResult = { expression: parts.map((p) => p.expr).join("+"), mode: "normal", total,
+      rolls: rolled.flatMap((p) => p.r.rolls), modifier: rolled.reduce((n, p) => n + p.r.modifier, 0), nat20: false, nat1: false };
+    announce(result, label, "damage");
+    rollToast({ label, total, detail: `${rolled.map((p) => `${p.r.total} ${p.type}`).join(" + ")} · ${result.expression}` });
     return total;
   };
 
@@ -615,7 +646,7 @@ export default function Sheet() {
   };
   const spendHitDie = () => {
     if (hitDiceUsed >= c.level) return;
-    const n = rollExpr(rollLabel.hitDie(hitDie), `1d${hitDie}${fmtMod(mod(c.abilities.con)).replace("+0", "")}`, "heal");
+    const n = rollExpr(rollLabel.hitDie(hitDie), `1d${hitDie}${fmtMod(mod(abil.con)).replace("+0", "")}`, "heal");
     healBy(n, { hitDiceUsed: hitDiceUsed + 1 });
   };
   const restText = `Lange Rast (${longLabel}): ${longRestHp === "all" ? "alle Hit Points" : "halbe Hit Points"}, ${longRestHitDice === "all" ? "alle" : "die Hälfte der"} Hit Dice und alle Spell Slots zurück?`;
@@ -712,13 +743,22 @@ export default function Sheet() {
   };
 
   // Coin entries never live in the item list: legacy "15 GP" items are folded into the purse on this write.
-  const setEquipment = (list: string[]) => {
+  const setEquipment = (list: string[], inv: InventoryItem[] = items, summary?: string) => {
     const { coins: typed, items: next } = splitEquipment(list);
     const fold = legacyCoins || COIN_KEYS.some((k) => typed[k]);
     patch({
-      equipment: next, ac: R.armorClass(next, c.abilities, c.className, c.level, c.subclass),
+      equipment: next, ac: acFor(next, inv).total, ...(inv !== items && { items: inv }),
       ...(fold ? { coins: addCoins(purse, typed) } : {}),
     } as Partial<Sheet>);
+    if (summary && inv !== items) logItems(summary);
+  };
+  // Structured items: equip/attune changes recalculate the stored Armor Class.
+  const setItems = (inv: InventoryItem[], summary?: string) => {
+    patch({ items: inv, ac: acFor(equipmentItems, inv).total } as Partial<Sheet>);
+    if (summary) logItems(summary);
+  };
+  const logItems = (summary: string) => {
+    if (!isDemo && ownerUid && user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["items"], { summary: summary.slice(0, 200) });
   };
 
   // Purse: transaction on the live doc (a DM gift may land at the same time); demo stays local.
@@ -815,7 +855,7 @@ export default function Sheet() {
   const prepared = (c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
   const castable = [...new Set([...spellbook.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells])];
   const cantripMax = R.cantrips(c.className, c.level);
-  const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, c.abilities);
+  const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, abil);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
   const bookMax = 6 + 2 * (c.level - 1);
   const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
@@ -829,7 +869,7 @@ export default function Sheet() {
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
   const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
   const pCantripMax = R.cantrips(c.className, pLevel);
-  const pPrepMax = R.spellCount(c.className, pLevel, c.abilities).count;
+  const pPrepMax = R.spellCount(c.className, pLevel, abil).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
   const pCantripCount = pSpells.filter((s) => levelOf(s) === 0).length;
   const pBookCount = pSpells.filter((s) => levelOf(s) > 0).length;
@@ -936,11 +976,13 @@ export default function Sheet() {
     <section className="sh-abilities" aria-label="Attribute">
       {ABILITIES.map((a) => (
         <button key={a} className="sh-ability"
-          title={champion.checkBonus(a, prof) ? `Attributswurf ${fmtMod(abilityMod(a))} · Remarkable Athlete` : undefined}
+          title={[abilSources[a] ? `Basis ${c.abilities[a]} · ${abilSources[a]!.join(" · ")}` : "",
+            champion.checkBonus(a, prof) ? `Attributswurf ${fmtMod(abilityMod(a))} · Remarkable Athlete` : "",
+            checkItem ? `Gegenstände ${fmtMod(checkItem)} auf Attributswürfe` : ""].filter(Boolean).join("\n") || undefined}
           onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability")}>
           <span className="sh-ability-name">{desk ? ABILITY_NAMES[a] : ABBR[a]}</span>
-          <strong className="sh-ability-mod">{fmtMod(mod(c.abilities[a]))}</strong>
-          <span className="sh-ability-score">{c.abilities[a]}</span>
+          <strong className="sh-ability-mod">{fmtMod(mod(abil[a]))}</strong>
+          <span className={`sh-ability-score ${abilSources[a] ? "item" : ""}`}>{abil[a]}</span>
         </button>
       ))}
     </section>
@@ -952,9 +994,11 @@ export default function Sheet() {
       <div className="sh-saves">
         {ABILITIES.map((a) => {
           const on = saves.includes(a);
-          const bonus = mod(c.abilities[a]) + (on ? prof : 0);
+          const fromItems = itemBonus.save(a);
+          const bonus = mod(abil[a]) + (on ? prof : 0) + sum(fromItems);
           return (
-            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save")}>
+            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save")}
+              title={fromItems.length ? fromItems.map((s) => `${s.label} ${fmtMod(s.value)}`).join(" · ") : undefined}>
               <span className={`sh-dot ${on ? "on" : ""}`} aria-label={on ? "geübt" : "nicht geübt"} />
               <span className="sh-row-name">{ABBR[a]}</span>
               <strong className="sh-row-val">{fmtMod(bonus)}</strong>
@@ -1033,7 +1077,7 @@ export default function Sheet() {
           {canEdit && deathSaves.success < 3 && deathSaves.fail < 3 && <button className="primary" onClick={deathSave}>Death Save würfeln</button>}
         </div>
       )}
-      <div className="sh-stat sh-ac">
+      <div className="sh-stat sh-ac" title={`Ausrüstung: ${acBreakdown}`}>
         <span className="sh-shield"><strong>{c.ac}</strong></span>
         <span className="sh-label">Armor Class</span>
         {canEdit && equipmentAc !== c.ac && (
@@ -1068,13 +1112,13 @@ export default function Sheet() {
 
   const attacks = equipment.flatMap<Omit<NonNullable<ReturnType<typeof legacyWeaponAttack>>, "ability"> & { key: string; ability?: string }>((item, i) => {
     if (legacyRules) {
-      const a = legacyWeaponAttack(c, item, martialArts);
+      const a = legacyWeaponAttack(ce, item, martialArts);
       return a ? [{ ...a, key: `${item}-${i}` }] : [];
     }
     const w = parseWeapon(item);
     if (!w) return [];
     const { weapon, magic } = w;
-    const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
+    const str = mod(ce.abilities.str), dex = mod(ce.abilities.dex);
     const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
     const proficient = weapon.simple || MARTIAL_CLASSES.includes(c.className)
       || (["Rogue", "Bard", "Monk"].includes(c.className) && (weapon.finesse || weapon.light));
@@ -1084,11 +1128,57 @@ export default function Sheet() {
     const dmgExpr = (dice: string) => (dice === "1" ? `${Math.max(1, 1 + dmgBonus)}` : `${dice}${dmgBonus ? (dmgBonus > 0 ? "+" : "") + dmgBonus : ""}`);
     return [{ key: `${item}-${i}`, label, weapon, hit, ability: undefined, dmg: dmgExpr(weapon.dmg), vers: weapon.versatile ? dmgExpr(weapon.versatile) : undefined }];
   });
-  const unarmed = legacyRules ? legacyUnarmedAttack(c, martialArts) : { ability: undefined, hit: mod(c.abilities.str) + prof, dmg: String(Math.max(1, 1 + mod(c.abilities.str))) };
+  const unarmed = legacyRules ? legacyUnarmedAttack(ce, martialArts) : { ability: undefined, hit: mod(abil.str) + prof, dmg: String(Math.max(1, 1 + mod(abil.str))) };
+  const equippedAttacks = itemAttacks(R.id, ce, items, martialArts);
 
   const criticalOption = (label: string, type: string, damage: string | undefined, hands?: string): CriticalDamage[] => {
     const expression = damage && criticalDamageExpression(damage);
     return expression ? [{ label: rollLabel.damage(label, type) + " · Kritisch", expression, hands }] : [];
+  };
+
+  // Attack rows of equipped inventory weapons (magic bonus, extra and critical damage from item effects).
+  const typeLabel = (a: ItemAttack) => [a.weapon.type, ...a.extra.map((e) => e.type)].filter((x, i, l) => x && l.indexOf(x) === i).join(" + ");
+  const itemParts = (a: ItemAttack, dmg: string): DamagePart[] => [{ expr: dmg, type: a.weapon.type }, ...a.extra.map((e) => ({ expr: e.dice, type: e.type }))];
+  const itemCrit = (a: ItemAttack, dmg: string | undefined, hands?: string): CriticalDamage[] => {
+    if (!dmg) return [];
+    const parts: DamagePart[] = [...itemParts(a, dmg).map((p) => ({ ...p, expr: criticalDamageExpression(p.expr) ?? p.expr })),
+      ...a.crit.map((e) => ({ expr: e.dice, type: e.type }))];
+    return [{ label: rollLabel.damage(hands ? `${a.label} (zweihändig)` : a.label, typeLabel(a)) + " · Kritisch",
+      expression: parts.map((p) => p.expr).join("+"), hands, parts }];
+  };
+  const itemAttackRow = (a: ItemAttack) => {
+    const min = legacyRules ? 0 : 1;
+    const sources = [...a.hitSources.map((s) => `Angriff: ${s.label} ${fmtMod(s.value)}`), ...a.dmgSources.map((s) => `Schaden: ${s.label} ${fmtMod(s.value)}`)].join(" · ");
+    return (
+      <div key={a.key} className="sh-attack">
+        <div className="sh-attack-name" title={sources || undefined}>
+          <strong>{a.label}</strong>
+          <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range ?? ""}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range ?? ""}` : `Nahkampf · ${a.weapon.reach ?? 5} ft`}
+            {a.ability ? ` · ${a.ability}` : ""}{a.weapon.finesse ? " · Finesse" : ""}{a.vers && !legacyRules ? ` · Versatile ${withExtra(a.vers, a.extra)}` : ""}
+            {a.mastery ? ` · Mastery: ${a.mastery}` : ""}{a.crit.length ? ` · Kritisch +${a.crit.map((e) => `${e.dice} ${e.type}`).join(", ")}` : ""}</small>
+        </div>
+        <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon",
+          criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, "zweihändig")] })}>{fmtMod(a.hit)}</button>
+        <div className="sh-attack-damage">
+          {a.dmg && <button className="sh-roll dmg" onClick={() => rollParts(rollLabel.damage(a.label, typeLabel(a)), itemParts(a, a.dmg!), min)}>
+            {withExtra(a.dmg, a.extra)}<small>{typeLabel(a)}</small>
+          </button>}
+          {legacyRules && a.vers && <button className="sh-roll dmg" onClick={() => rollParts(rollLabel.damage(`${a.label} (zweihändig)`, typeLabel(a)), itemParts(a, a.vers!), 0)}>
+            {withExtra(a.vers, a.extra)}<small>Zweihändig</small>
+          </button>}
+          {!a.dmg && <span>—</span>}
+        </div>
+        {a.conditional.length > 0 && (
+          <div className="sh-attack-extra">
+            {a.conditional.map((e, i) => (
+              <button key={i} onClick={() => rollParts(rollLabel.damage(`${a.label} · ${e.when}`, e.type), [{ expr: e.dice, type: e.type }], 0)}>
+                +{e.dice} {e.type} · {e.when}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const actionsPanel = (
@@ -1122,6 +1212,7 @@ export default function Sheet() {
             </div>
           </div>
         ))}
+        {equippedAttacks.map(itemAttackRow)}
         <div className="sh-attack">
           <div className="sh-attack-name"><strong>Unarmed Strike</strong><small>Nahkampf · 5 ft{unarmed.ability ? ` · ${unarmed.ability}` : ""}</small></div>
           <button className="sh-roll" onClick={() => d20(rollLabel.attack("Unarmed Strike"), unarmed.hit, "attack", { attackSource: "unarmed",
@@ -1297,30 +1388,18 @@ export default function Sheet() {
 
   const inventoryPanel = (
     <div className="sh-panel">
-      <h4 className="sh-sub">Ausrüstung</h4>
       <button className="sh-purse-link" onClick={() => setTab("purse")}>
         <span>🪙 Geldbeutel</span><b>{fmtGp(totalGp(purse))} GM</b><span aria-hidden>›</span>
       </button>
-      {equipmentItems.length === 0 && <p className="muted">Keine Gegenstände.</p>}
-      {equipmentItems.map((item, i) => (
-        <div key={`${item}-${i}`} className="sh-item">
-          <span className="sh-item-ico" aria-hidden>{(legacyRules ? parseLegacyWeapon(item) : parseWeapon(item)) ? "⚔" : ARMOR_NAMES.test(item) ? "🛡" : "•"}</span>
-          <span className="sh-item-name">{item}</span>
-          {canEdit && <button className="sh-x" aria-label={`${item} entfernen`} onClick={() => setEquipment(equipmentItems.filter((_, x) => x !== i))}>×</button>}
-        </div>
-      ))}
-      {canEdit && (
-        <form className="sh-add" onSubmit={(e) => {
-          e.preventDefault();
-          const item = newItem.trim();
-          if (item) setEquipment([...equipmentItems, item]);
-          setNewItem("");
-        }}>
-          <input value={newItem} placeholder="Gegenstand hinzufügen" onChange={(e) => setNewItem(e.target.value)} />
-          <button type="submit" aria-label="Gegenstand hinzufügen">+</button>
-        </form>
-      )}
-      <small className="muted">Rüstung und Schild werden automatisch in die Armor Class eingerechnet.</small>
+      <Inventory edition={R.id} items={items} legacy={equipmentItems} catalog={itemCatalog} canEdit={canEdit}
+        needCatalog={() => setCatalogWanted(true)}
+        legacyIcon={(line) => ((legacyRules ? parseLegacyWeapon(line) : parseWeapon(line)) ? "⚔" : ARMOR_NAMES.test(line) ? "🛡" : "•")}
+        acLine={<p className="inv-ac" title={acBreakdown}>
+          <span>Armor Class aus Ausrüstung</span><strong>{acInfo.total}</strong>
+          <span className="muted">{acBreakdown}</span>
+          {acInfo.warnings.map((w) => <span key={w} className="warn">⚠ {w}</span>)}
+        </p>}
+        onItems={setItems} onLegacy={(list) => setEquipment(list)} onBoth={(inv, list, summary) => setEquipment(list, inv, summary)} />
     </div>
   );
 
@@ -1708,8 +1787,8 @@ export default function Sheet() {
           <div className="sh-sheet tall" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy || hunterBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
-            <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(c.abilities.con))})</p>
-            <button onClick={spendHitDie} disabled={shortRestBusy || hunterBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(c.abilities.con))})</button>
+            <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(abil.con))})</p>
+            <button onClick={spendHitDie} disabled={shortRestBusy || hunterBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(abil.con))})</button>
             {shortRestBudget > 0 && (
               <fieldset className="sh-recovery" disabled={shortRestBusy || !mayRest}>
                 <legend>Natural Recovery · Spell Slots</legend>
@@ -1954,10 +2033,10 @@ export default function Sheet() {
           <div className="sh-toast-main">
             <span className="sh-toast-label">{toast.label}</span>
             <span className="sh-toast-detail">{toast.detail}{toast.nat20 ? " · Natural 20!" : toast.nat1 ? " · Natural 1" : ""}{toast.criticalHit ? " · Kritischer Treffer!" : ""}</span>
-            {toast.criticalDamage?.map(({ label, expression, hands }) => (
+            {toast.criticalDamage?.map(({ label, expression, hands, parts }) => (
               <button key={label} className="sh-crit-damage" onClick={() => {
                 setToast(undefined);
-                rollExpr(label, expression, undefined, "damage", 0);
+                if (parts) rollParts(label, parts, 0); else rollExpr(label, expression, undefined, "damage", 0);
               }}>Kritischen Schaden würfeln{hands ? ` (${hands})` : ""} · {expression}</button>
             ))}
           </div>

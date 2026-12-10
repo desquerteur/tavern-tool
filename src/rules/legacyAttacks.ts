@@ -52,23 +52,34 @@ export function legacyWeaponAttack(c: Attacker, item: string, martialArtsEnabled
   const entry = parseLegacyWeapon(item);
   if (!entry) return undefined;
   const { key, weapon, magic } = entry;
-  const proficient = MARTIAL_CLASSES.includes(c.className)
+  return legacyAttackFor(c, key, weapon, { hit: magic, dmg: magic }, martialArtsEnabled,
+    key.replace(/\b\w/g, (letter) => letter.toUpperCase()) + (magic ? ` +${magic}` : ""));
+}
+
+/**
+ * SRD 5.1 attack with a known weapon: `key` is the lowercase SRD weapon name (for class/race
+ * proficiency lists), `bonus` the extra to-hit and damage (magic weapon, item effects).
+ * `proficientOverride` replaces the class/race lookup (custom weapons).
+ */
+export function legacyAttackFor(c: Attacker, key: string, weapon: Weapon, bonus: { hit: number; dmg: number },
+  martialArtsEnabled: boolean, label: string, proficientOverride?: boolean) {
+  const proficient = proficientOverride ?? (MARTIAL_CLASSES.includes(c.className)
     || (weapon.simple && SIMPLE.includes(c.className))
     || !!CLASS_WEAPONS[c.className]?.includes(key)
-    || !!RACE_WEAPONS[c.species]?.includes(key);
+    || !!RACE_WEAPONS[c.species]?.includes(key));
   const martialArts = martialArtsEnabled && c.className === "Monk"
     && (key === "shortsword" || (weapon.simple && !weapon.ranged && key !== "greatclub"));
   const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
   const useDex = weapon.finesse || martialArts ? dex > str : !!weapon.ranged;
-  const bonus = (useDex ? dex : str) + magic;
+  const abil = useDex ? dex : str;
   const die = (base: string) => martialArts ? betterDie(base, martialArtsDie(c.level)) : base;
   return {
     weapon,
-    label: key.replace(/\b\w/g, (letter) => letter.toUpperCase()) + (magic ? ` +${magic}` : ""),
-    hit: bonus + (proficient ? profBonus(c.level) : 0),
+    label,
+    hit: abil + bonus.hit + (proficient ? profBonus(c.level) : 0),
     ability: useDex ? "DEX" : "STR",
-    dmg: weapon.dmg ? damageExpression(die(weapon.dmg), bonus) : undefined,
-    vers: weapon.versatile ? damageExpression(die(weapon.versatile), bonus) : undefined,
+    dmg: weapon.dmg ? damageExpression(die(weapon.dmg), abil + bonus.dmg) : undefined,
+    vers: weapon.versatile ? damageExpression(die(weapon.versatile), abil + bonus.dmg) : undefined,
   };
 }
 

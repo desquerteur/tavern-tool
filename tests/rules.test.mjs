@@ -298,6 +298,26 @@ describe("editing characters in a campaign", () => {
   no("other player reads the history", () => getDocs(collection(db("p2"), `${CH1}/history`)));
 });
 
+describe("structured inventory (items)", () => {
+  const sword = { id: "a1", name: "Longsword", qty: 1, category: "weapon", srd: "longsword", equipped: true,
+    weapon: { kind: "martial", ranged: false, dmg: "1d8", type: "Slashing", properties: ["Versatile"], versatile: "1d10" } };
+  const custom = { id: "b2", name: "Glutklinge", qty: 1, category: "weapon", equipped: true, magicBonus: 1,
+    weapon: { kind: "martial", ranged: false, dmg: "1d8", type: "Slashing", properties: [] },
+    effects: [{ kind: "extraDamage", dice: "1d6", type: "Fire" }, { kind: "critDamage", dice: "1d8", type: "Cold" }] };
+  const many = Array.from({ length: 101 }, (_, i) => ({ ...sword, id: `x${i}` }));
+  ok("player equips SRD and custom items in a DM-controlled campaign (play state)", () => update("p1", CH1, { items: [sword, custom], ac: 18 }));
+  ok("solo owner writes 100 items", () => update("p1", "users/p1/characters/solo", { items: many.slice(0, 100) }));
+  no("more than 100 items", () => update("p1", "users/p1/characters/solo", { items: many }));
+  no("items that are not a list", () => update("p1", "users/p1/characters/solo", { items: { a1: sword } }));
+  ok("owner creates a character with items", () => set("p3", "users/p3/characters/new", character("p3", { items: [sword] })));
+  no("owner creates a character with an oversized item list", () => set("p3", "users/p3/characters/new2", character("p3", { items: many })));
+  ok("DM equips an item on a player's character", () => update("dm", CH1, { items: [custom] }));
+  no("DM writes a non-list inventory", () => update("dm", CH1, { items: "Longsword" }));
+  no("another player writes items on someone else's character", () => update("p2", CH1, { items: [custom] }));
+  no("a stranger writes items on a solo character", () => update("p2", CH3, { items: [sword] }));
+  no("a player still cannot raise abilities next to an item change", () => update("p1", CH1, { items: [custom], abilities: { str: 20 } }));
+});
+
 describe("guided level-up and subclass choice in a DM-controlled campaign", () => {
   const LOW = "users/p1/characters/low";     // level 2 in a level-3 campaign
   const REL = "users/p1/characters/rel";     // level 3, DM released a level-up

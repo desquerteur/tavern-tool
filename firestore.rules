@@ -46,6 +46,14 @@ service cloud.firestore {
         && d.total is int && d.at == request.time && d.get('reset', false) == false;
     }
 
+    // Structured inventory (SRD presets and custom items, src/rules/items.ts): a list of at most 100 maps.
+    // Play state like the free-text equipment, so it stays editable in DM-controlled campaigns.
+    function itemsShape(d) {
+      return !('items' in d) || (d.items is list && d.items.size() <= 100);
+    }
+    function itemsUpdateOk() {
+      return !changed().hasAny(['items']) || itemsShape(request.resource.data);
+    }
     // Character fields that only change through the builder (mechanics) ...
     function lockedKeys() {
       return ['className', 'species', 'background', 'savingThrows', 'skillProficiencies',
@@ -465,7 +473,7 @@ service cloud.firestore {
           && savantPickFits(next, key, (after.level + 1) / 2);
       }
 
-      allow create: if isOwner(uid) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
+      allow create: if isOwner(uid) && itemsShape(request.resource.data) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && (!('magicInitiate' in request.resource.data) || validInitiate(request.resource.data))
         && initiateSpent(request.resource.data) == 0
@@ -491,7 +499,7 @@ service cloud.firestore {
       allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
+      allow update: if isOwner(uid) && itemsUpdateOk() && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
         && (!editLocked(uid)
           || (!changed().hasAny(lockedKeys())
               && (!changed().hasAny(levelUpKeys())
@@ -504,7 +512,7 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.campaignId is string
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
-        && !changed().hasAny(['ownerId', 'campaignId']) && edition(request.resource.data) == edition(resource.data)
+        && !changed().hasAny(['ownerId', 'campaignId']) && itemsUpdateOk() && edition(request.resource.data) == edition(resource.data)
         && hunterUpdateOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
         && initiateChoiceOk(resource.data, request.resource.data)
         && initiateUseOk(request.auth.uid, resource.data, request.resource.data, true) && (!changed().hasAny(['landRestAt'])
