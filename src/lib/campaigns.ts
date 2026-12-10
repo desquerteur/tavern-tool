@@ -21,6 +21,8 @@ export interface CharacterRef {
   level?: number;
   className?: string;
   species?: string;
+  /** Portrait revision (src/lib/images.ts); 0 = none, missing = unknown (older refs). */
+  portraitRev?: number;
 }
 
 export type AbilityMethod = "standard" | "pointbuy" | "roll";
@@ -375,6 +377,7 @@ export const setActiveMap = (id: string, mapId: string | null) =>
 
 export const refFromCharacter = (uid: string, c: Character & { id: string }): CharacterRef => ({
   uid, characterId: c.id, name: c.name, level: c.level, className: c.className, species: c.species,
+  portraitRev: c.portraitRev ?? 0,
 });
 
 /**

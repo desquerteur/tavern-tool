@@ -1,11 +1,14 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isFeedbackAdmin } from "../lib/feedback";
 import {
   EmailAuthProvider, GoogleAuthProvider, linkWithCredential, linkWithPopup, reauthenticateWithCredential,
   sendEmailVerification, unlink, updatePassword, updateProfile, verifyBeforeUpdateEmail, type User,
 } from "firebase/auth";
-import { doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { AvatarImage } from "../components/PortraitImage";
+import { removeAvatar, saveAvatar } from "../lib/images";
+import AccountDelete from "./AccountDelete";
 import {
   auth, authError, db, isPhoneAccount, isPhoneEmail, loginMethods, logout, MIN_PASSWORD, normalizePhone, phoneToEmail,
 } from "../lib/firebase";
@@ -20,9 +23,23 @@ export default function Profile() {
   const user = useUser();
   const nav = useNavigate();
   const [, setTick] = useState(0);
+  const [deleted, setDeleted] = useState(false);
+  // Set right before the login is deleted, so the sign-out that follows does not redirect to /login.
+  const deleting = useRef(false);
   const refresh = async () => { await auth.currentUser?.reload().catch(() => {}); setTick(t => t + 1); };
 
-  useEffect(() => { if (user === null) nav("/login?next=/profile", { replace: true }); }, [user, nav]);
+  useEffect(() => { if (user === null && !deleted && !deleting.current) nav("/login?next=/profile", { replace: true }); }, [user, nav, deleted]);
+  if (deleted) {
+    return (
+      <div className="page profile-page">
+        <section className="card stack profile-section">
+          <h2>Konto gelöscht</h2>
+          <p className="login-info" role="status">Dein Konto und alle zugehörigen Daten wurden gelöscht.</p>
+          <Link className="btn" to="/characters">Zur Startseite</Link>
+        </section>
+      </div>
+    );
+  }
   if (!user) return <div className="page"><p className="muted">Lade…</p></div>;
 
   const methods = loginMethods(user);
@@ -37,13 +54,14 @@ export default function Profile() {
         <Section title="Konto">
           <div className="profile-id">
             <div className="profile-avatar">
-              {user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : (user.displayName ?? "?")[0]}
+              <AvatarImage uid={user.uid} photoURL={user.photoURL}>{(user.displayName ?? "?")[0]}</AvatarImage>
             </div>
             <div className="profile-id-text">
               <strong>{user.displayName || "Ohne Namen"}</strong>
               {!phoneAcc && user.email && <span className="muted">{user.email}</span>}
             </div>
           </div>
+          <AvatarForm user={user} />
           <NameForm user={user} onDone={refresh} />
         </Section>
 
@@ -92,6 +110,10 @@ export default function Profile() {
         <Section title="Abmelden">
           <button className="danger" onClick={async () => { await logout(); nav("/characters"); }}>Abmelden</button>
         </Section>
+
+        <Section title="Konto löschen">
+          <AccountDelete user={user} onDeleting={() => { deleting.current = true; }} onDeleted={() => setDeleted(true)} />
+        </Section>
       </div>
     </div>
   );
@@ -104,6 +126,34 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Feedback({ msg }: { msg: Msg }) {
   if (!msg) return null;
   return <p className={msg.ok ? "login-info" : "login-err"} role={msg.ok ? "status" : "alert"}>{msg.text}</p>;
+}
+
+/** Own profile picture: compressed to a 256 px WebP and stored in Firestore (src/lib/images.ts). */
+function AvatarForm({ user }: { user: User }) {
+  const [msg, setMsg] = useState<Msg>(null);
+  const [busy, setBusy] = useState(false);
+  const [hasOwn, setHasOwn] = useState(false);
+  useEffect(() => onSnapshot(doc(db, "users", user.uid, "profile", "main"),
+    (d) => setHasOwn(!!d.data()?.avatarRev), () => setHasOwn(false)), [user.uid]);
+  const act = async (fn: () => Promise<void>, ok: string) => {
+    setBusy(true); setMsg(null);
+    try { await fn(); setMsg({ ok: true, text: ok }); }
+    catch (err) { setMsg({ ok: false, text: (err as Error).message || "Das hat nicht geklappt." }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="stack">
+      <div className="row profile-avatar-actions">
+        <label className={`btn${busy ? " disabled" : ""}`}>
+          {hasOwn ? "Profilbild ändern" : "Profilbild hochladen"}
+          <input type="file" accept="image/*" className="profile-file" disabled={busy}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void act(() => saveAvatar(user.uid, f), "Profilbild gespeichert."); }} />
+        </label>
+        {hasOwn && <button type="button" className="ghost" disabled={busy} onClick={() => act(() => removeAvatar(user.uid), "Profilbild entfernt.")}>Entfernen</button>}
+      </div>
+      <Feedback msg={msg} />
+    </div>
+  );
 }
 
 function NameForm({ user, onDone }: { user: User; onDone: () => void }) {

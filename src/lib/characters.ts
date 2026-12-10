@@ -1,5 +1,5 @@
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
+  addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
@@ -37,7 +37,16 @@ export const updateCharacterFields = (uid: string, id: string, fields: Record<st
     updatedAt: Date.now(),
   });
 
-export const removeCharacter = (uid: string, id: string) => deleteDoc(characterRef(uid, id));
+/**
+ * Deletes a character with its subcollections: the doc first (firestore.rules lets the owner remove history
+ * entries once the character is gone), then change history and portrait chunks (best effort).
+ */
+export async function removeCharacter(uid: string, id: string) {
+  await deleteDoc(characterRef(uid, id));
+  const sub = await Promise.all(["history", "portrait"].map((s) =>
+    getDocs(collection(db, "users", uid, "characters", id, s)).then((q) => q.docs).catch(() => [])));
+  await Promise.all(sub.flat().map((d) => deleteDoc(d.ref).catch(() => {})));
+}
 
 // ---- Change history: users/{uid}/characters/{id}/history (owner + campaign DM, append-only) ----
 const historyCol = (uid: string, id: string) => collection(db, "users", uid, "characters", id, "history");

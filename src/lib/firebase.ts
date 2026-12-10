@@ -21,10 +21,13 @@ export const auth = getAuth(app);
 auth.languageCode = "de";
 export const db = getFirestore(app);
 
-// Local testing: VITE_USE_EMULATOR=1 npx vite  (emulators: auth 9099, firestore 8089)
+// Local testing: VITE_USE_EMULATOR=1 npx vite  (emulators: auth 9099, firestore 8089; other ports via
+// VITE_EMULATOR_AUTH_PORT / VITE_EMULATOR_FIRESTORE_PORT when two emulator sets run side by side)
 if (useEmulator) {
-  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-  connectFirestoreEmulator(db, "127.0.0.1", 8089);
+  const authPort = Number(import.meta.env.VITE_EMULATOR_AUTH_PORT) || 9099;
+  const fsPort = Number(import.meta.env.VITE_EMULATOR_FIRESTORE_PORT) || 8089;
+  connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", fsPort);
 }
 
 /** Google popup sign-in (kept for existing callers; the top bar links to /login instead). */

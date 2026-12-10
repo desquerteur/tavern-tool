@@ -339,3 +339,11 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-hunter-options legend { padding-inline: .35rem; }
 .sh-recovery label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sh-recovery select { width: auto; min-width: 4rem; }
+
+/* Owner portrait upload (style.md › Portraits): the circle is the button, a small camera badge marks it. */
+.sh-portrait-edit { position: relative; cursor: pointer; padding: 0; }
+.sh-portrait-edit:focus-within { outline: 2px solid var(--gold); outline-offset: 3px; }
+.sh-portrait-edit.busy { opacity: .6; cursor: progress; }
+.sh-portrait-cam { position: absolute; right: -6px; bottom: -6px; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; background: var(--bg-deep); border: 1px solid var(--gold); text-shadow: none; }
+.sh-portrait-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

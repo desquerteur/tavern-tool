@@ -52,7 +52,7 @@ Single source of truth for the look. Any design change updates this file first. 
 - **Login card:** single centred `.card`, max-width 420 px, 24/20 px padding, heading centred (Roboto Slab). Order like the familiar pattern: white **“Mit Google anmelden”** button (`.google-btn`: white background, #1f1f1f text, official 4-colour G icon, 48 px tall) → divider “ODER” (uppercase 13 px muted, 1 px `--line` rules each side) → segmented control **E-Mail | Telefon** (`.login-methods`: 2-column, 1 px `--line` border, active = `--surface-2` with a 3 px red inset bottom line) → form.
 - **Form:** labels stacked above inputs (gap 6 px), full-width red submit 48 px, password field with an inline ghost “Zeigen/Verbergen” toggle on the right. Register mode adds optional “Anzeigename” and “Passwort bestätigen” (min. 8 chars hint, 12 px). Links (“Passwort vergessen?”, “Registrieren/Anmelden” switch) are `button.link-btn` in `--gold`, 44 px tap height.
 - **Messages:** `.login-err` red tint (rgba(197,49,49,.14), border #6b2b2b, text #ffb3b3); `.login-info` green tint (rgba(63,155,98,.14), border #2f6b47, text #bfe8cd); `.login-note` gold tint (rgba(214,167,66,.08), border rgba(214,167,66,.35), muted text) – used for the “no SMS reset” notice on phone accounts.
-- **Profile:** `.profile-grid` of `.card` sections (auto-fit, min 360 px → 1 column on phone, max page width 960 px): Konto (56 px avatar circle, red fallback with initial; display-name form), Anmeldemethoden (`.method-list` rows on #141417 with icon, label + muted detail, ellipsis on overflow), Wiederherstellung (phone accounts only), Passwort ändern, Abmelden (`.danger`).
+- **Profile:** `.profile-grid` of `.card` sections (auto-fit, min 360 px → 1 column on phone, max page width 960 px): Konto (56 px avatar circle, red fallback with initial; display-name form), Anmeldemethoden (`.method-list` rows on #141417 with icon, label + muted detail, ellipsis on overflow), Wiederherstellung (phone accounts only), Passwort ändern, Abmelden (`.danger`), Konto löschen (see Destructive flows). Avatar upload: see Portraits & avatars.
 
 ## Components (global classes in `src/index.css`)
 - `button` / `.btn` default (dark), `.primary` (red, uppercase, bold), `.ghost`, `.danger`.
@@ -74,6 +74,15 @@ Single source of truth for the look. Any design change updates this file first. 
 
 ## Class colors (portrait circles)
 Barbarian `#b5452f`, Bard `#ab5aa8`, Cleric `#8e9aa5`, Druid `#6b8f3a`, Fighter `#7a5a3c`, Monk `#4f8fb8`, Paladin `#c9a43a`, Ranger `#3f7a52`, Rogue `#555a64`, Sorcerer `#c2414c`, Warlock `#7a4fb0`, Wizard `#3a62b5`.
+
+## Portraits & avatars (`src/components/PortraitImage.tsx`, `.portrait-img` in `src/index.css`)
+- An uploaded picture fills its existing circle (`object-fit: cover`, 50 % radius); without one the circle keeps its class colour with the initial / class icon. Same component on the sheet header, My Characters cards and campaign player cards; the top-bar and profile avatar show the own upload, else the Google photo, else the initial.
+- Sheet header (owner only): the portrait circle itself is the upload button (`.sh-portrait-edit`), a 26 px round camera badge (📷, dark fill, gold 1 px border) sits on its bottom-right edge; focus = 2 px gold outline; busy = 60 % opacity. “Porträt entfernen” lives in the ⋯ menu.
+- Profile › Konto: “Profilbild hochladen/ändern” button (file input visually hidden) + ghost “Entfernen”, status line below.
+
+## Destructive flows
+- **Konto löschen** (Profile, last section): muted explanation + `.danger` “Konto löschen …” opens `.acct-del` (bottom sheet on phone, centred 560 px dialog from 900 px, 3 px red top border). Content: bullet list of what goes; DM campaigns in a red-tinted box (`.danger-box`, border #6b2b2b) with one full-width select per campaign (“Bitte wählen …” / “Kampagne endgültig löschen” / “Leitung an … übergeben”); player campaigns in a plain box; typed confirmation “LÖSCHEN” and the password (or Google) field; live step list (done = green marker, current = gold); Abbrechen | red “Endgültig löschen” (48 px, disabled until every choice, the word and the sign-in are given).
+- **Kampagne löschen** (DM, Gruppe tab): `.card.camp-delete` with red border; typing the campaign name enables “Endgültig löschen”.
 
 ## World map (Azgaar, `src/components/AzgaarMap.css`)
 - Toolbar above the self-hosted generator iframe: name field (flexible) + red primary save button ("Speichern" / "In Kampagne speichern" – the long label only in wide containers) + "⋯".

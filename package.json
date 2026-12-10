@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-tavern \"node --test tests/rules.test.mjs\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-tavern \"node --test tests/rules.test.mjs tests/account-rules.test.mjs\""
   },
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",

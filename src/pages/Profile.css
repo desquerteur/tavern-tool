@@ -23,3 +23,35 @@
 .method-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .method-remove { flex: 0 0 auto; font-size: 13px; padding: 0 10px; }
 .add-pw { border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* Profile picture upload */
+.profile-avatar-actions { flex-wrap: wrap; gap: 8px; }
+.profile-avatar-actions > .btn, .profile-avatar-actions > button { min-height: var(--tap); display: inline-flex; align-items: center; cursor: pointer; }
+.profile-avatar-actions .disabled { opacity: .6; pointer-events: none; }
+.profile-file { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Konto löschen dialog: bottom sheet on phone, centred modal from 900 px (same pattern as Feedback). */
+.acct-del-backdrop { position: fixed; inset: 0; z-index: 140; background: rgba(10,10,12,.6); display: flex; align-items: flex-end; justify-content: center; }
+.acct-del { width: 100%; max-height: 92dvh; overflow-y: auto; background: var(--bg-deep); border-top: 3px solid var(--accent);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 0 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.acct-del-head { position: sticky; top: 0; background: var(--bg-deep); display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 12px; }
+.acct-del-head h2 { margin: 0; font-size: 20px; }
+.acct-del-x { width: var(--tap); min-height: var(--tap); padding: 0; }
+.acct-del p { margin: 0; }
+.acct-del-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.acct-del-camps { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.acct-del-camps.danger-box { border-color: #6b2b2b; background: rgba(197,49,49,.08); }
+.acct-del-camps h3 { margin: 0; font-size: 15px; }
+.acct-del-camps ul { margin: 0; padding-left: 20px; font-size: 14px; overflow-wrap: anywhere; }
+.acct-del-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.acct-del-field input, .acct-del-field select { font-size: 16px; min-height: var(--tap); width: 100%; }
+.acct-del-camps ul.acct-del-choices { list-style: none; padding-left: 0; display: flex; flex-direction: column; gap: 10px; }
+.acct-del-steps { margin: 0; padding-left: 20px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.acct-del-steps .done::marker { color: var(--ok); }
+.acct-del-steps .now { color: var(--gold); }
+.acct-del-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.acct-del-actions > button { min-height: 48px; }
+@media (min-width: 900px) {
+  .acct-del-backdrop { align-items: center; }
+  .acct-del { max-width: 560px; border-radius: var(--radius-lg); max-height: 86vh; }
+}

@@ -8,6 +8,7 @@ import RollToasts from "./components/RollToasts";
 import { startRollLog } from "./lib/rollLog";
 import FeedbackHost, { openFeedback } from "./components/Feedback";
 import { installErrorBuffer } from "./lib/feedback";
+import { AvatarImage } from "./components/PortraitImage";
 import "./App.css";
 
 const Characters = lazy(() => import("./pages/Characters"));
@@ -105,7 +106,7 @@ function Shell() {
           </button>
           {user ? (
             <NavLink to="/profile" className="btn avatar-btn" title="Profil" aria-label="Profil">
-              {user.photoURL ? <img src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : (user.displayName ?? "?")[0]}
+              <AvatarImage uid={user.uid} photoURL={user.photoURL}>{(user.displayName ?? "?")[0]}</AvatarImage>
             </NavLink>
           ) : user === null && !loc.pathname.startsWith("/login") ? (
             <NavLink to={loginHref} className="btn primary login-btn">Anmelden</NavLink>

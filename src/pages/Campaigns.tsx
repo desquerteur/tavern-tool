@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { User } from "firebase/auth";
-import { login } from "../lib/firebase";
+import { db, login } from "../lib/firebase";
+import { deleteCampaignTree, scrubFormerMembers } from "../lib/accountDeletion";
+import { PortraitImage } from "../components/PortraitImage";
 import { useUser } from "../lib/useUser";
 import * as api from "../lib/campaigns";
 import {
@@ -55,10 +57,13 @@ async function copyInvite(c: CampaignDoc, toast: (m: string) => void) {
   }
 }
 
-function Portrait({ name, className }: { name: string; className?: string }) {
+/** Character portrait (stored image) or the initial in the class colour. Demo refs never load images. */
+function Portrait({ name, className, charRef }: { name: string; className?: string; charRef?: CharacterRef }) {
   return (
     <span className="camp-portrait" style={{ background: classColor(className) }} aria-hidden="true">
-      {name.trim().charAt(0).toUpperCase() || "?"}
+      <PortraitImage uid={charRef?.uid} charId={charRef?.characterId} rev={charRef?.portraitRev}>
+        {name.trim().charAt(0).toUpperCase() || "?"}
+      </PortraitImage>
     </span>
   );
 }
@@ -436,6 +441,12 @@ function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
   const ctx: Ctx = { d: data, a: actions, isDm, run, toast: toast.show, holderName };
   const players = campaign.members.filter((m) => m !== campaign.ownerId).length;
   const setTab = (t: Tab) => setParams(t === "uebersicht" ? {} : { tab: t }, { replace: true });
+  // DM housekeeping: inventory items / coin-log entries of former (left, removed or deleted) members are
+  // handed back to the group and anonymised (src/lib/accountDeletion.ts scrubFormerMembers).
+  const memberKey = campaign.members.join(",");
+  useEffect(() => {
+    if (!data.demo && isDm) scrubFormerMembers(db, campaign.id).catch(() => {});
+  }, [data.demo, isDm, campaign.id, memberKey]);
   // Roll context: dice rolled from here (tray, initiative) go to this campaign's roll log.
   const ownChar = (campaign.characterRefs ?? []).find((r) => r.uid === uid);
   useEffect(() => {
@@ -688,6 +699,51 @@ function RepairCard({ ctx }: { ctx: Ctx }) {
   );
 }
 
+/** DM: delete the campaign with everything in it (typed confirmation with the campaign name). */
+function DeleteCampaignCard({ ctx }: { ctx: Ctx }) {
+  const { d } = ctx;
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [step, setStep] = useState("");
+  const [error, setError] = useState("");
+  const name = d.campaign.name.trim();
+  const go = async () => {
+    setError("");
+    try {
+      await deleteCampaignTree(db, d.campaign.id, d.uid, { onProgress: setStep });
+      navigate("/campaigns", { replace: true });
+    } catch (e) {
+      setError(`${(e as Error).message} – du kannst es erneut versuchen, bereits Gelöschtes bleibt gelöscht.`);
+      setStep("");
+    }
+  };
+  return (
+    <section className="card camp-delete">
+      <h2>Kampagne löschen</h2>
+      {!open ? (
+        <button className="danger" onClick={() => setOpen(true)}>Kampagne löschen …</button>
+      ) : (
+        <div className="stack">
+          <p className="muted">
+            Löscht „{name}“ endgültig: Karten, Würfelprotokoll, gesperrte Würfe, Inventar, Gruppenkasse, Notizen,
+            DM-Notizen, Vorlagen, Beitrittsanfragen und den Einladungslink. Die Spieler behalten ihre Charaktere.
+          </p>
+          <label className="camp-delete-label">Tippe den Namen der Kampagne zur Bestätigung
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={name} autoComplete="off" disabled={!!step} />
+          </label>
+          {step && <p className="muted" role="status">Lösche … {step}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="row">
+            <button onClick={() => { setOpen(false); setTyped(""); }} disabled={!!step}>Abbrechen</button>
+            <button className="danger" disabled={!!step || typed.trim() !== name} onClick={go}>Endgültig löschen</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** DM: join requests for characters that do not fit the campaign rules. */
 function JoinRequests({ ctx }: { ctx: Ctx }) {
   const { d, a, run, toast } = ctx;
@@ -756,7 +812,7 @@ function PartyCards({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
           const href = r.uid === uid ? `/sheet/${r.characterId}` : `/sheet/${r.uid}/${r.characterId}`;
           return (
             <div key={r.characterId} className="camp-player">
-              <Portrait name={r.name} className={r.className} />
+              <Portrait name={r.name} className={r.className} charRef={d.demo ? undefined : r} />
               <div className="camp-player-text">
                 {d.demo ? <b>{r.name}</b> : <Link to={href} className="camp-char-name">{r.name}</Link>}
                 <span className="camp-char-line">{line || "Charakter"}</span>
@@ -796,6 +852,7 @@ function Party({ ctx }: { ctx: Ctx }) {
         {isDm && !d.demo && <RepairCard ctx={ctx} />}
         <InviteCard ctx={ctx} controls />
         {isDm && <LevelCard ctx={ctx} />}
+        {isDm && !d.demo && <DeleteCampaignCard ctx={ctx} />}
       </div>
     </div>
   );

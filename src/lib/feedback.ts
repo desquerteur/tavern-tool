@@ -8,6 +8,7 @@ import {
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
 import { getRollContext } from "./rollLog";
+import { CHUNK_BYTES, joinChunks, splitBytes, toBytes } from "./chunks";
 
 /** Same list as firestore.rules isFeedbackAdmin(). */
 export const FEEDBACK_ADMINS = ["ly7aHqjna7ZoQ4E2SAh5WVvmLve2"];
@@ -107,7 +108,7 @@ export function collectContext(includeErrors: boolean): FeedbackContext {
 
 /* ---------- screenshot encoding ---------- */
 
-export const SHOT_CHUNK = 900_000;
+export const SHOT_CHUNK = CHUNK_BYTES;
 const MAX_SHOT_BYTES = 4_000_000; // hard cap, the rules allow at most 5 chunks
 
 /** Canvas → WebP bytes, at most 1280 px wide; lowers quality/size until it fits the cap. */
@@ -137,10 +138,9 @@ export interface SubmitInput {
 
 export async function submitFeedback(user: User, input: SubmitInput): Promise<string> {
   const ref = doc(collection(db, "feedback"));
-  const parts: Uint8Array[] = [];
-  if (input.shot?.length) for (let i = 0; i < input.shot.length; i += SHOT_CHUNK) parts.push(input.shot.subarray(i, i + SHOT_CHUNK));
+  const parts = splitBytes(input.shot, SHOT_CHUNK);
   for (let i = 0; i < parts.length; i++) {
-    await setDoc(doc(db, "feedback", ref.id, "shot", String(i)), { i, uid: user.uid, data: Bytes.fromUint8Array(parts[i]) });
+    await setDoc(doc(db, "feedback", ref.id, "shot", String(i)), { i, uid: user.uid, data: toBytes(parts[i]) });
   }
   await setDoc(ref, {
     uid: user.uid,
@@ -180,10 +180,7 @@ export function watchFeedback(uid: string, admin: boolean, cb: (list: Feedback[]
 export async function loadShot(f: Feedback): Promise<string | null> {
   if (!f.shotChunks) return null;
   const s = await getDocs(query(collection(db, "feedback", f.id, "shot"), where("uid", "==", f.uid)));
-  const parts = s.docs
-    .map((d) => d.data() as { i: number; data: Bytes })
-    .sort((a, b) => a.i - b.i)
-    .map((p) => p.data.toUint8Array());
+  const parts = joinChunks(s.docs.map((d) => d.data() as { i: number; data: Bytes }));
   if (!parts.length) return null;
   return URL.createObjectURL(new Blob(parts as BlobPart[], { type: "image/webp" }));
 }

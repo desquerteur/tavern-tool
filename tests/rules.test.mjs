@@ -163,7 +163,10 @@ describe("campaign document", () => {
   no("player changes campaign level", () => update("p1", C, { level: 20 }));
   no("player changes activeMapId", () => update("p1", C, { activeMapId: "hidden" }));
   no("player takes ownership", () => update("p1", C, { ownerId: "p1" }));
-  no("DM changes ownerId", () => update("dm", C, { ownerId: "p1" }));
+  // Hand-over (account deletion): only to a member and only as the sole change; see tests/account-rules.test.mjs.
+  ok("DM hands the campaign to a member", () => update("dm", C, { ownerId: "p1" }));
+  no("DM hands the campaign to a non-member", () => update("dm", C, { ownerId: "outsider" }));
+  no("DM hands over and renames in the same write", () => update("dm", C, { ownerId: "p1", name: "x" }));
   no("player removes another player", () => update("p1", C, { members: arrayRemove("p2") }));
   no("player renames another player", () => update("p1", C, { "memberNames.p2": "lol" }));
   no("player adds a third person", () => update("p1", C, { members: arrayUnion("p3") }));

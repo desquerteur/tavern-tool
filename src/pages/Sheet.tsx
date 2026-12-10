@@ -46,6 +46,8 @@ import {
   type LimitedUse, type SheetCharacter,
 } from "./sheetData";
 import { CoinChip, CoinPurse } from "../components/CoinPurse";
+import { PortraitImage } from "../components/PortraitImage";
+import { removePortrait, savePortrait } from "../lib/images";
 import {
   COIN_KEYS, add as addCoins, applyDelta, changeCharacterCoins, fmtGp, normalize as normalizeCoins, splitEquipment, totalGp,
   type CoinLogEntry, type Coins,
@@ -129,6 +131,7 @@ export default function Sheet() {
   const [shortRestError, setShortRestError] = useState("");
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [portraitBusy, setPortraitBusy] = useState(false);
   const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
   const hunterExpected = useRef<ReturnType<typeof hunterSnapshot>>(undefined);
   const [hunterDraft, setHunterDraft] = useState<HunterChoices>({});
@@ -765,6 +768,23 @@ export default function Sheet() {
       showToast({ label: `${u.name} genutzt`, detail: `${u.max - used - 1} von ${u.max} übrig` });
     }
   };
+
+  // Portrait: only the owner uploads (firestore.rules); the party list follows through the own ref.
+  async function changePortrait(file: File | undefined, drop = false) {
+    setMenuOpen(false);
+    if (!user || !id || !ownSheet || (!file && !drop)) return;
+    setPortraitBusy(true);
+    try {
+      const rev = drop ? 0 : await savePortrait(user.uid, id, file!);
+      if (drop) await removePortrait(user.uid, id);
+      if (c?.campaignId) await refreshOwnRef(c.campaignId, id, { portraitRev: rev }).catch(() => {});
+      showToast({ label: drop ? "Porträt entfernt" : "Porträt gespeichert", detail: "" });
+    } catch (e) {
+      showToast({ label: "Porträt nicht gespeichert", detail: (e as Error).message });
+    } finally {
+      setPortraitBusy(false);
+    }
+  }
 
   async function remove() {
     setMenuOpen(false);
@@ -1463,7 +1483,20 @@ export default function Sheet() {
       {isDm && <div className="sh-banner dm"><span>Ansicht als Spielleiter – Charakter von {playerName ?? c.name}</span></div>}
 
       <header className="sh-head">
-        <div className="sh-portrait" style={{ background: color }} aria-hidden>{c.name.trim().charAt(0).toUpperCase() || "?"}</div>
+        {ownSheet ? (
+          <label className={`sh-portrait sh-portrait-edit${portraitBusy ? " busy" : ""}`} style={{ background: color }}
+            title={c.portraitRev ? "Porträt ändern" : "Porträt hochladen"}>
+            <PortraitImage uid={ownerUid} charId={id} rev={c.portraitRev ?? 0}>{c.name.trim().charAt(0).toUpperCase() || "?"}</PortraitImage>
+            <span className="sh-portrait-cam" aria-hidden>📷</span>
+            <input type="file" accept="image/*" className="sh-portrait-input" disabled={portraitBusy}
+              aria-label={c.portraitRev ? "Porträt ändern" : "Porträt hochladen"}
+              onChange={(e) => { void changePortrait(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+        ) : (
+          <div className="sh-portrait" style={{ background: color }} aria-hidden>
+            <PortraitImage uid={ownerUid} charId={id} rev={isDemo ? 0 : c.portraitRev ?? 0}>{c.name.trim().charAt(0).toUpperCase() || "?"}</PortraitImage>
+          </div>
+        )}
         <div className="sh-ident">
           <h1 className="sh-name">{c.name}</h1>
           <div className="sh-line">{c.species} {c.className} {c.level}</div>
@@ -1501,6 +1534,9 @@ export default function Sheet() {
                       <Link role="menuitem" className="btn" to={`/join?character=${encodeURIComponent(id)}`}>Zu Kampagne hinzufügen</Link>
                     )}
                     <button role="menuitem" onClick={() => { setMenuOpen(false); setTab("extras"); }}>Zustand & Verlauf</button>
+                    {ownSheet && !!c.portraitRev && (
+                      <button role="menuitem" disabled={portraitBusy} onClick={() => changePortrait(undefined, true)}>Porträt entfernen</button>
+                    )}
                     {!isDemo && !isDm && <button role="menuitem" className="danger" onClick={remove}>Löschen</button>}
                   </div>
                 </>

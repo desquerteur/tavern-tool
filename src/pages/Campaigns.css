@@ -307,3 +307,8 @@ button.camp-attach-item:hover { border-color: var(--accent); }
   .camp-coin b { font-size: 22px; }
   .camp-tabs { top: 0; }
 }
+
+/* DM: delete the campaign (typed confirmation). */
+.camp-delete { border-color: #6b2b2b; }
+.camp-delete-label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.camp-delete .row > button { flex: 1; min-height: var(--tap); }

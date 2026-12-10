@@ -91,6 +91,39 @@ the same audit digest (which binds both dataset digests) before writing any trac
 ## License
 Code: MIT (see `LICENSE`).
 
+## Portraits and avatars
+Character portraits and profile pictures never leave Firebase (no Cloud Storage, no third-party image host):
+the browser center-crops the picture, scales it to 512 px (avatar 256 px) and encodes WebP (JPEG fallback),
+then stores it as Firestore `Bytes` chunks of < 900 KB (normally one) – `src/lib/images.ts`, `src/lib/chunks.ts`:
+- `users/{uid}/characters/{charId}/portrait/{0..3}` `{ i, rev, type, data }`, plus `portraitRev` on the character
+  (and on its campaign party ref). Readable by the owner and members of the character's campaign while the
+  owner is in it; written by the owner only.
+- `users/{uid}/avatar/{0..3}` plus `users/{uid}/profile/main.avatarRev`; owner only. Without one, the Google
+  photo or the initial is shown.
+
+## Konto löschen (self-service account deletion)
+Profil › "Konto löschen" (`src/pages/AccountDelete.tsx`, `src/lib/accountDeletion.ts`) runs entirely in the
+client (Spark plan, no Cloud Functions). It needs the typed word `LÖSCHEN`, a fresh sign-in (password or Google)
+and, for every campaign the user leads, an explicit choice: **delete** it (maps + chunks, locked rolls, roll log,
+join requests, DM notes, shared state, presets, invite card) or **hand it over** to a member, who becomes DM
+(rule: the DM may change only `ownerId`, to a current member). Then it deletes:
+- every document under `users/{uid}` (characters with history and portraits, solo rolls, content packs, maps,
+  presets, avatar, profile);
+- in campaigns they play in: their party refs, membership, join requests, maps they added, and – after
+  leaving – their locked rolls and roll-log entries;
+- as (former) DM: their change-history entries and coin-log authorship in the party's sheets;
+- their feedback reports and screenshot chunks;
+- finally the Firebase Auth user. Party inventory and the hidden DM purse are anonymised by the campaign's DM
+  client the next time the DM opens the campaign.
+
+`users/{uid}/profile/main.deletingAt` is set first; only while it is set do the rules let the owner delete their
+otherwise append-only records (rolls, history, feedback). Each step lists what is still there, so an
+interrupted run continues when started again.
+
+Verification: `npm run test:rules` (includes `tests/account-rules.test.mjs`: owner-only deletions, nobody else's
+data, nothing left that mentions the uid) and the emulator browser test `scripts/account-e2e.mjs` (390 / 1440 px,
+setup in its header).
+
 ## Private in-app feedback
 Desktop entry is next to the profile; mobile entry is in the menu only. Reports are private
 Firestore documents (`feedback/{id}`), readable by their author and the allowlisted admin.

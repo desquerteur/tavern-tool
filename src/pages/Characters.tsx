@@ -7,14 +7,15 @@ import { charactersRef, removeCharacter } from "../lib/characters";
 import type { Character } from "../lib/types";
 import { classMeta } from "../data/classMeta";
 import { DEMO_CHARACTER } from "../data/demo";
+import { PortraitImage } from "../components/PortraitImage";
 import "./Character.css";
 
 /** Portrait circle in the class color with the class icon. */
-function Portrait({ className, size = 64 }: { className?: string; size?: number }) {
+function Portrait({ className, size = 64, c }: { className?: string; size?: number; c?: Character }) {
   const meta = classMeta(className);
   return (
     <span className="mc-portrait" style={{ background: meta.color, width: size, height: size, fontSize: size * 0.45 }} aria-hidden>
-      {meta.icon}
+      <PortraitImage uid={c?.ownerId} charId={c?.id} rev={c?.portraitRev ?? 0}>{meta.icon}</PortraitImage>
     </span>
   );
 }
@@ -25,7 +26,7 @@ function CharacterCard({ c, demo, onDelete }: { c: Character; demo?: boolean; on
   return (
     <article className="mc-card" style={{ ["--cls" as string]: classMeta(c.className).color }}>
       <Link to={sheet} className="mc-card-body">
-        <Portrait className={c.className} />
+        <Portrait className={c.className} c={demo ? undefined : c} />
         <div className="mc-card-text">
           <h3>{c.name || "Unbenannt"}</h3>
           <div className="mc-line">Level {c.level} · {c.species} · {c.className}</div>

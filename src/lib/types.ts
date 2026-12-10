@@ -21,6 +21,8 @@ export interface Character {
   ruleset?: "5e-2014" | "5e-2024";
   className: string;      // e.g. "Fighter"
   subclass?: string;
+  /** Revision (upload time) of the portrait in users/{uid}/characters/{id}/portrait (src/lib/images.ts); absent = none. */
+  portraitRev?: number;
   /** Owner's private TCE import identifier; not its rule text. */
   sporesPackId?: string;
   /** SRD 5.1 permanent terrain or the currently prepared SRD 5.2 land. */
