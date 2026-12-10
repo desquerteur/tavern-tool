@@ -82,13 +82,60 @@ Implemented edition-specific data and calculations:
   fighting style, Metamagic/invocation records, spell additions/swap and summary.
   One character patch plus append-only history; DM milestone releases the wizard.
 
+## Starting equipment (Builder)
+
+New characters get their starting equipment as structured inventory items (`src/rules/startingEquipment.ts`,
+step "Ausrüstung"), mapped to the edition's SRD item catalog. Armor with the best AC, one shield and every weapon
+are equipped, so Armor Class and the attack rows work at once; coins go into the purse. Existing characters are
+never changed: editing one keeps its inventory (add items on the sheet).
+
+- **2024** ([SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf), class pages 28–70,
+  backgrounds p. 83): each class offers A (items + GP) or B (GP; Fighter: A, B or C), each background A or 50 GP.
+  Choices inside a package are picks: Bard's Musical Instrument, Monk's Artisan's Tools or Musical Instrument,
+  Soldier's Gaming Set. A campaign's start-gold rule (fixed amount or 5d4 × 10) replaces the class's gold option amount.
+- **2014** ([SRD 5.1](https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf), class pages 8–52, Acolyte p. 61):
+  every (a)/(b)/(c) line of the class list, "any … weapon" and the forms of holy symbol, arcane and druidic focus
+  as picks, plus the Acolyte's equipment and 15 gp. The gold alternative uses the average or one locked roll of the
+  class dice; per SRD 5.1 p. 60 it also drops the background's equipment. SRD 5.1 itself has no starting-wealth
+  table: the dice per class are the app's own data (`GOLD_2014`). "(if proficient)" options are labelled, not checked.
+- Equipment packs stay one pack item; its catalog text lists the contents. Entries without a catalog item become
+  free-text lines: 2024 Wizard's Spellbook (the 2024 catalog has no spellbook item), 2014 Acolyte's prayer wheel,
+  5 sticks of incense and vestments.
+
+## Weapon Mastery (2024)
+
+[SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=29) Barbarian (p. 29),
+Fighter (p. 48), Paladin (p. 54), Ranger (p. 58) and Rogue (p. 62); mastery properties p. 90. Stored as
+`weaponMasteries` (2024 catalog weapon ids, `src/rules/weaponMastery.ts`). SRD 5.1 has no Weapon Mastery; 2014
+characters show and store none.
+
+- Counts: Fighter 3/4/5/6 at levels 1/4/10/16, Barbarian 2/3/4 at 1/4/10, Paladin, Ranger and Rogue 2. Barbarian
+  chooses Simple or Martial Melee weapons; Rogue weapons it is proficient with (Simple; Martial with Finesse or
+  Light); the others any Simple or Martial weapon.
+- Chosen in the builder's equipment step (weapons of the package are marked) and in the guided level-up when the count
+  grows; older sheets fill missing kinds on the sheet ("Fehlende wählen") without a rest, also in a DM campaign.
+- Long Rest: a Weapon Mastery class's Long Rest opens a dialog that applies the rest and the changed kinds in one
+  write. Barbarian and Fighter change one kind, Paladin, Ranger and Rogue all (the SRD text; Fighter is not the only
+  class that may swap). The campaign's rest policy applies. A revised Hunter's Long Rest keeps the Hunter dialog;
+  use "Lange Rast · Waffen tauschen" in the Weapon Mastery panel to swap kinds instead.
+- Attacks with an equipped weapon of a chosen kind (including magic weapons on that base) show the mastery property
+  with its SRD text. **Automated:** Graze damage on a miss (the attack's ability modifier, own button), Cleave damage
+  for the second target (weapon dice plus magic bonus, no positive ability modifier), Topple save DC
+  (8 + ability modifier + Proficiency Bonus). **Reminders only (adjudicated at the table):** Nick, Push, Sap, Slow, Vex,
+  the Cleave extra attack roll, the Topple save and Prone, once-per-turn limits and target sizes. Custom weapons have no
+  mastery. Unchosen kinds show the property only in the inventory.
+- Firestore (`firestore.rules`): shape, class, count per level and allowed kinds are validated on create and on
+  changes; `weaponMasteries` is a level-up key (locked campaigns: only with level + 1). Outside a level-up a locked
+  player can only add missing kinds or change them in the same write as a permitted Long Rest reset. The allowlist is
+  generated from the catalog: `node scripts/gen-mastery-rules.mjs` (`--check` in the unit tests).
+
 ## Deliberate limits
 
 This is a guided single-class SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
 effects. Feat and invocation effects, class-specific limited-use resources,
-weapon mastery choices, and every class/subclass choice are not automatically
-enforced. Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
+and every class/subclass choice are not automatically enforced (Weapon Mastery:
+see above for what is automated). Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
 Elective additional spells (e.g. Evoker), class-level Bard Magical Secrets and
 most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
@@ -166,7 +213,7 @@ The 2014 rules are unchanged.
 - `node --import ./tests/ts-hooks.mjs --test tests/*.test.ts`
 - The SRD spell generators refresh the Firestore Lore, Savant and Magic Initiate catalogs. Check them with
   `node scripts/gen-lore-rules.mjs --check`, `node scripts/gen-savant-rules.mjs --check`, and
-  `node scripts/gen-initiate-rules.mjs --check`.
+  `node scripts/gen-initiate-rules.mjs --check`; the Weapon Mastery allowlist with `node scripts/gen-mastery-rules.mjs --check`.
 - `npm run test:rules`
 - `node --test tests/ruleset-migration.test.mjs`
 - With isolated emulators: `firebase emulators:start --only auth,firestore --project demo-tavern`.
@@ -175,7 +222,10 @@ The 2014 rules are unchanged.
   `node scripts/druid-land-e2e.mjs <artifact-dir>`, `node scripts/bard-lore-e2e.mjs <artifact-dir>`, and
   `node scripts/evocation-savant-e2e.mjs <artifact-dir>`.
   Run `node scripts/fighter-champion-e2e.mjs` for signed-in attack, damage, check and initiative rolls;
-  run `node scripts/magic-initiate-e2e.mjs <artifact-dir>` for 390px/1440px feat flows.
+  run `node scripts/magic-initiate-e2e.mjs <artifact-dir>` for 390px/1440px feat flows and
+  `node scripts/equipment-mastery-e2e.mjs <artifact-dir>` for starting equipment (2024 Fighter A, 2014 Wizard (a)/(b))
+  and Weapon Mastery (builder, attacks, level-up, Long Rest swap in a DM campaign). Builder flows in the e2e scripts
+  complete the equipment step with `scripts/builder-equipment.mjs`.
   Never point these scripts at production.
   Stop the emulators without exporting data to discard the test users and documents.
 

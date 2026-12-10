@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { completeEquipment } from "./builder-equipment.mjs";
 
 const base = "http://127.0.0.1:8080";
 const store = "http://127.0.0.1:8089/v1/projects/demo-tavern/databases/(default)/documents";
@@ -114,6 +115,7 @@ async function build(p, a, edition, level) {
     await b(p.locator(".bld-bonus-row").nth(1), "Wisdom").click();
   }
   await next();
+  await completeEquipment(p);
   await next();
   await p.getByText(/Bonus-Cantrip und immer vorbereitete Zauber.*Chill Touch/).waitFor();
   if (edition === 2014) assert(!(await p.getByText(/Bonus-Cantrip und immer vorbereitete Zauber.*Gentle Repose/).count()));

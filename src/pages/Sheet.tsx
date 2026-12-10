@@ -14,6 +14,8 @@ import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSp
 import { selectedSpores, sporesFeatures, SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
 import Inventory from "../components/Inventory";
+import { attackAbilityMod, chosenMasteries, isMasteryProperty, MASTERY_TEXT, masteryCount, masteryNumbers, masterySwapLimit, masteryWeapon, validMasterySwap } from "../rules/weaponMastery";
+import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import { armorClass as itemArmorClass, effectiveAbilities, itemAttacks, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
 import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
@@ -138,6 +140,11 @@ export default function Sheet() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
+  // Weapon Mastery: "rest" = Long Rest with optional change, "fill" = choose missing kinds (no rest).
+  const [masteryDialog, setMasteryDialog] = useState<"rest" | "fill">();
+  const [masteryDraft, setMasteryDraft] = useState<string[]>([]);
+  const [masteryBusy, setMasteryBusy] = useState(false);
+  const [masteryError, setMasteryError] = useState("");
   const hunterExpected = useRef<ReturnType<typeof hunterSnapshot>>(undefined);
   const [hunterDraft, setHunterDraft] = useState<HunterChoices>({});
   const [hunterBusy, setHunterBusy] = useState(false);
@@ -294,6 +301,9 @@ export default function Sheet() {
     unarmored: (a, shield) => R.armorClass(shield ? ["Shield"] : [], a, c.className, c.level, c.subclass) - (shield ? 2 : 0) + shield,
   });
   const acInfo = acFor(equipmentItems, items);
+  const masteryMax = masteryCount(R.id, c.className, c.level);
+  const masteries = chosenMasteries(c);
+  const carriedWeapons = items.flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
   const hunterOptions = hunterGroups(c);
   const hunterMissing = hunterOptions.filter(group => !hunterPick(group, c.hunterChoices));
   const hunterCanSwap = revisedHunter(c);
@@ -670,10 +680,41 @@ export default function Sheet() {
     setCantripPick(c.landBonusCantrip);
     setLandDialog(mode);
   };
+  const openMastery = (mode: "rest" | "fill") => {
+    setMenuOpen(false);
+    setMasteryDraft(masteries);
+    setMasteryError("");
+    setMasteryDialog(mode);
+  };
+  // One write: the Long Rest with the changed choices (firestore.rules masteryWrite), or only the missing picks.
+  const commitMastery = async () => {
+    if (!masteryDialog || masteryBusy) return;
+    const mode = masteryDialog;
+    if (mode === "rest" ? !mayRest || !validMasterySwap(c.className, masteries, masteryDraft)
+      : masteryDraft.length <= masteries.length || !masteries.every((m) => masteryDraft.includes(m))) return;
+    setMasteryBusy(true);
+    setMasteryError("");
+    const changed = masteryDraft.join() !== masteries.join();
+    try {
+      const p: Partial<Sheet> = { ...(mode === "rest" && longRestPatch()), ...(changed && { weaponMasteries: masteryDraft }) };
+      if (isDemo || !ownerUid) setC((prev) => (prev ? { ...prev, ...p } : prev));
+      else {
+        await patchCharacter(ownerUid, id, p as Partial<Character>);
+        if (user && changed) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["weaponMasteries"], {
+          summary: `Weapon Mastery${mode === "rest" ? " · Lange Rast" : ""}: ${masteryDraft.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`,
+        }).catch(() => {});
+      }
+      setMasteryDialog(undefined);
+      if (mode === "rest") restToast();
+    } catch (e) {
+      setMasteryError((e as Error).message || "Speichern fehlgeschlagen.");
+    } finally { setMasteryBusy(false); }
+  };
   const longRest = () => {
     if (!mayRest) return;
     setMenuOpen(false);
     if (hunterCanSwap) { prepareHunterChoice(); setHunterDialog("long"); return; }
+    if (masteries.length > 0) { openMastery("rest"); return; }
     if (revisedTerrain) { openLand("rest"); return; }
     if (!window.confirm(restText)) return;
     if (legacyRules && (shortRestBudget || Object.hasOwn(usesUsed, LAND_SLOT_RECOVERY))) {
@@ -1146,6 +1187,26 @@ export default function Sheet() {
     return [{ label: rollLabel.damage(hands ? `${a.label} (zweihändig)` : a.label, typeLabel(a)) + " · Kritisch",
       expression: parts.map((p) => p.expr).join("+"), hands, parts }];
   };
+  // Weapon Mastery on an attack: only for a chosen weapon kind; Graze, Cleave and Topple get their numbers.
+  const masteryRow = (a: ItemAttack) => {
+    const prop = a.weaponId && masteries.includes(a.weaponId) && isMasteryProperty(a.mastery) ? a.mastery : undefined;
+    if (!prop) return null;
+    const n = masteryNumbers(prop, attackAbilityMod(ce.abilities, a.weapon), prof, sum(a.dmgSources));
+    const cleave = n.cleaveBonus !== undefined && a.weapon.dmg ? a.weapon.dmg + (n.cleaveBonus ? fmtMod(n.cleaveBonus) : "") : undefined;
+    return (
+      <div className="sh-attack-extra sh-mastery" data-testid={`mastery-${a.weaponId}`}>
+        <span className="sh-mastery-tag" title={MASTERY_TEXT[prop].srd}>Mastery: {prop}</span>
+        {n.graze !== undefined && (n.graze > 0
+          ? <button onClick={() => rollParts(rollLabel.damage(`${a.label} · Graze`, a.weapon.type), [{ expr: String(n.graze), type: a.weapon.type }], 0)}>
+            Graze (verfehlt): {n.graze} {a.weapon.type}</button>
+          : <span className="muted">Graze: kein Schaden (Modifikator {fmtMod(n.graze)})</span>)}
+        {cleave && <button onClick={() => rollParts(rollLabel.damage(`${a.label} · Cleave`, a.weapon.type), [{ expr: cleave, type: a.weapon.type }], 0)}>
+          Cleave (2. Ziel): {cleave}</button>}
+        {n.toppleDc !== undefined && <span>Topple: Constitution Save DC {n.toppleDc}, sonst Prone</span>}
+        <span className="muted sh-mastery-hint">{MASTERY_TEXT[prop].hint}</span>
+      </div>
+    );
+  };
   const itemAttackRow = (a: ItemAttack) => {
     const min = legacyRules ? 0 : 1;
     const sources = [...a.hitSources.map((s) => `Angriff: ${s.label} ${fmtMod(s.value)}`), ...a.dmgSources.map((s) => `Schaden: ${s.label} ${fmtMod(s.value)}`)].join(" · ");
@@ -1155,7 +1216,7 @@ export default function Sheet() {
           <strong>{a.label}</strong>
           <small>{a.weapon.ranged ? `Fernkampf ${a.weapon.range ?? ""}` : a.weapon.thrown ? `Nahkampf · Wurf ${a.weapon.range ?? ""}` : `Nahkampf · ${a.weapon.reach ?? 5} ft`}
             {a.ability ? ` · ${a.ability}` : ""}{a.weapon.finesse ? " · Finesse" : ""}{a.vers && !legacyRules ? ` · Versatile ${withExtra(a.vers, a.extra)}` : ""}
-            {a.mastery ? ` · Mastery: ${a.mastery}` : ""}{a.crit.length ? ` · Kritisch +${a.crit.map((e) => `${e.dice} ${e.type}`).join(", ")}` : ""}</small>
+            {a.crit.length ? ` · Kritisch +${a.crit.map((e) => `${e.dice} ${e.type}`).join(", ")}` : ""}</small>
         </div>
         <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon",
           criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, "zweihändig")] })}>{fmtMod(a.hit)}</button>
@@ -1168,6 +1229,7 @@ export default function Sheet() {
           </button>}
           {!a.dmg && <span>—</span>}
         </div>
+        {masteryRow(a)}
         {a.conditional.length > 0 && (
           <div className="sh-attack-extra">
             {a.conditional.map((e, i) => (
@@ -1255,6 +1317,24 @@ export default function Sheet() {
             );
           })}
         </>
+      )}
+      {masteryMax > 0 && (
+        <div className="sh-mastery-panel" data-testid="mastery-panel">
+          <h4 className="sh-sub">Weapon Mastery <span className="muted">{masteries.length}/{masteryMax}</span></h4>
+          {masteries.length > 0
+            ? <ul className="sh-basic">{masteries.map((mid) => {
+              const w = masteryWeapon(mid)!;
+              return <li key={mid}><strong>{w.name} · {w.mastery}</strong> <span className="muted">{MASTERY_TEXT[w.mastery].hint}</span></li>;
+            })}</ul>
+            : <p className="muted">Noch keine Waffenarten gewählt.</p>}
+          {canEdit && (
+            <div className="sh-mastery-actions">
+              {masteries.length < masteryMax && <button onClick={() => openMastery("fill")}>Fehlende wählen</button>}
+              {masteries.length > 0 && <button disabled={!mayRest} title={mayRest ? undefined : "Rasten löst der Spielleiter aus"}
+                onClick={() => openMastery("rest")}>☀ Lange Rast · Waffen tauschen</button>}
+            </div>
+          )}
+        </div>
       )}
       <h4 className="sh-sub">Aktionen im Kampf</h4>
       <ul className="sh-basic">
@@ -1931,6 +2011,26 @@ export default function Sheet() {
             <button className="primary" disabled={hunterBusy || (hunterDialog === "long" ? !mayRest
               : hunterMissing.some(group => !hunterPick(group, hunterDraft)))} onClick={() => void finishHunterChoice(hunterDialog)}>
               {hunterDialog === "long" ? "Lange Rast abschließen" : "Auswahl speichern"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {masteryDialog && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!masteryBusy) setMasteryDialog(undefined); }}>
+          <div className="sh-sheet tall" role="dialog" aria-modal="true" aria-labelledby="mastery-dialog-title" onClick={e => e.stopPropagation()}
+            onKeyDown={e => { if (e.key === "Escape" && !masteryBusy) setMasteryDialog(undefined); }}>
+            <div className="sh-sheet-head"><h3 id="mastery-dialog-title">{masteryDialog === "rest" ? "Lange Rast · Weapon Mastery" : "Weapon Mastery"}</h3>
+              <button className="sh-x" aria-label="Schließen" autoFocus disabled={masteryBusy} onClick={() => setMasteryDialog(undefined)}>×</button></div>
+            {masteryDialog === "rest" && <p className="muted">{restText} Nach den Waffenübungen kannst du {masterySwapLimit(c.className, masteryMax) === 1 ? "eine Wahl tauschen" : "deine Wahlen ändern"} oder alles behalten.</p>}
+            <WeaponMasteryChoice className={c.className} count={masteryMax} value={masteryDraft} onChange={setMasteryDraft}
+              highlight={carriedWeapons} disabled={masteryBusy}
+              {...(masteryDialog === "rest" ? { original: masteries, swapLimit: masterySwapLimit(c.className, masteryMax) } : { fixed: masteries })} />
+            {masteryError && <p className="sh-error" role="alert">{masteryError}</p>}
+            <button className="primary" disabled={masteryBusy || (masteryDialog === "rest"
+              ? !mayRest || !validMasterySwap(c.className, masteries, masteryDraft)
+              : masteryDraft.length <= masteries.length)} onClick={() => void commitMastery()}>
+              {masteryDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>
           </div>
         </div>

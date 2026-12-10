@@ -7,7 +7,7 @@ import { MARTIAL_CLASSES, type Weapon } from "../pages/sheetData";
 import { legacyAttackFor } from "./legacyAttacks";
 import { parseLegacyArmor } from "./common";
 import { magicRule } from "./magicItems";
-import type { Ruleset } from "./types";
+import type { Ruleset, RulesEngine } from "./types";
 
 export type ItemCategory = "weapon" | "armor" | "gear" | "tool" | "magic";
 export const ITEM_CATEGORIES: { id: ItemCategory; label: string }[] = [
@@ -233,6 +233,15 @@ export function armorClass(input: AcInput): { total: number; parts: Source[]; ar
   return { total: sum(parts), parts, armor: b?.name, shield: s?.name, warnings };
 }
 
+/** A character's Armor Class from free-text lines and structured items (sheet, builder and level-up use this). */
+export function characterArmorClass(R: Pick<RulesEngine, "id" | "armorClass">,
+  c: { className: string; level: number; subclass?: string; abilities: Abilities }, equipment: string[], items: InventoryItem[]) {
+  return armorClass({
+    edition: R.id, abilities: effectiveAbilities(R.id, c.abilities, items).abilities, equipment, items,
+    unarmored: (a, shield) => R.armorClass(shield ? ["Shield"] : [], a, c.className, c.level, c.subclass) - (shield ? 2 : 0) + shield,
+  });
+}
+
 /** Sheet weapon shape of an item weapon. */
 export function toWeapon(w: ItemWeapon): Weapon {
   const has = (p: string) => w.properties.some((x) => x.toLowerCase() === p);
@@ -273,6 +282,8 @@ export interface ItemAttack {
   dmg?: string;
   vers?: string;
   mastery?: string;
+  /** Catalog id of the weapon kind (base weapon of a magic weapon); missing = custom weapon. */
+  weaponId?: string;
   /** Extra damage rolled together with the weapon damage (doubled on a critical hit). */
   extra: ExtraDamage[];
   /** Conditional extra damage (own roll button). */
@@ -309,7 +320,7 @@ export function itemAttacks(edition: Ruleset, c: Attacker, items: InventoryItem[
       ? legacyAttackFor(c, key, weapon, bonus, martialArts, item.name, proficient)
       : revisedAttackFor(c, weapon, bonus, item.name, proficient);
     return { ...attack, key: `item-${item.id}`, itemId: item.id, mastery: edition === "5e-2024" ? item.weapon!.mastery : undefined,
-      extra, conditional, crit, hitSources, dmgSources };
+      weaponId: item.base ?? item.srd, extra, conditional, crit, hitSources, dmgSources };
   });
 }
 

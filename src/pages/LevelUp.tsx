@@ -27,6 +27,10 @@ import {
   subclassLevelFor, subclassOptions, type HpMethod,
 } from "../lib/levelup";
 import { classMeta } from "../data/classMeta";
+import { splitEquipment } from "../lib/coins";
+import { characterArmorClass } from "../rules/items";
+import { chosenMasteries, masteryCount, masteryWeapon } from "../rules/weaponMastery";
+import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import type { ContentEntry } from "../lib/contentPacks";
 import "./Character.css";
 import "./LevelUp.css";
@@ -90,6 +94,7 @@ export default function LevelUp(p: LevelUpProps) {
   const [swapIn, setSwapIn] = useState<string>();
   const [search, setSearch] = useState("");
   const [lvlFilter, setLvlFilter] = useState<number | "all">("all");
+  const [masteryDraft, setMasteryDraft] = useState<string[]>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -126,6 +131,14 @@ export default function LevelUp(p: LevelUpProps) {
     }
     return list;
   }, [mode, subInfo, subclass, c.className, c.level, next]);
+
+  // Weapon Mastery (SRD 5.2): new kinds when the class table count grows; missing choices of older sheets too.
+  const masteryNow = chosenMasteries(c);
+  const masteryNext = mode === "level" ? masteryCount(R.id, c.className, next) : 0;
+  const masteryNeed = Math.max(0, masteryNext - masteryNow.length);
+  const masteryPicks = masteryDraft ?? masteryNow;
+  const masteryAdded = masteryPicks.filter((m) => !masteryNow.includes(m));
+  const carriedWeapons = (Array.isArray(c.items) ? c.items : []).flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
   const styleFeature = mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
   const takenStyles = choicesOf(features, "Fighting Style");
@@ -246,7 +259,8 @@ export default function LevelUp(p: LevelUpProps) {
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
-          && invocations.filter((v) => v.trim()).length >= invNeed;
+          && invocations.filter((v) => v.trim()).length >= invNeed
+          && masteryAdded.length >= masteryNeed;
       case "spells":
         return loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
       default: return true;
@@ -258,7 +272,8 @@ export default function LevelUp(p: LevelUpProps) {
   const dieValue = mode === "level" ? hpDieValue(hitDie, method, rolled) : 0;
   const gain = hpGain({ c, newLevel: next, dieValue, newAbilities, subclass: chosenSub, ruleset: R.id });
   const newMaxHp = Math.max(1, c.maxHp + gain);
-  const newAc = R.armorClass(c.equipment ?? [], newAbilities, c.className, next, chosenSub);
+  const newAc = characterArmorClass(R, { className: c.className, level: next, subclass: chosenSub, abilities: newAbilities },
+    splitEquipment(c.equipment ?? []).items, Array.isArray(c.items) ? c.items : []).total;
 
   const addedFeatures: string[] = [
     ...(subInfo && !subInfo.srd && !subInfo.spores ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
@@ -284,6 +299,7 @@ export default function LevelUp(p: LevelUpProps) {
       out.push(asi.kind === "feat" ? `Feat: ${asi.feat}${diffs.length ? ` (${diffs.join(", ")})` : ""}` : `Attribute: ${diffs.join(", ")}`);
     }
     if (style) out.push(`Fighting Style: ${style}`);
+    if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
     if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
     if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
@@ -322,6 +338,7 @@ export default function LevelUp(p: LevelUpProps) {
       }
     }
     if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
+    if (masteryAdded.length) patch.weaponMasteries = masteryPicks;
     if (c.pendingLevelUp) patch.pendingLevelUp = false;
     try {
       await p.onCommit(patch, (mode === "level" ? `Stufenaufstieg auf ${next}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "));
@@ -333,7 +350,7 @@ export default function LevelUp(p: LevelUpProps) {
     }
   };
 
-  const touched = !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0;
+  const touched = !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -552,6 +569,10 @@ export default function LevelUp(p: LevelUpProps) {
             ))}
           </div>
         </div>
+      )}
+      {masteryNeed > 0 && (
+        <WeaponMasteryChoice className={c.className} count={masteryNext} value={masteryPicks} fixed={masteryNow}
+          onChange={setMasteryDraft} highlight={carriedWeapons} />
       )}
       {invNeed > 0 && (
         <div className="bld-options">

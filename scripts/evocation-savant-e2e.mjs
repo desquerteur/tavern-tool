@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { completeEquipment } from "./builder-equipment.mjs";
 
 const base = "http://127.0.0.1:8080";
 const store = "http://127.0.0.1:8089/v1/projects/demo-tavern/databases/(default)/documents";
@@ -103,6 +104,7 @@ async function build(p, a) {
   await b(p.locator(".bld-bonus-row").nth(0), "Intelligence").click();
   await b(p.locator(".bld-bonus-row").nth(1), "Wisdom").click();
   await next();
+  await completeEquipment(p);
   await next();
   assert(await b(p, "Weiter →").isDisabled());
   assert.equal(await option(first(p), "Fireball").count(), 0);

@@ -992,3 +992,66 @@ test("locked Hunter advances with an Acolyte replacement and only a long rest re
   await assertSucceeds(update("p1", ref, { ...rest, slotsUsed: {}, spellCasts: {}, concentration: "" }));
   await assertSucceeds(claimMagicInitiate(at("p1", ref), "Bless", true));
 });
+
+describe("SRD starting equipment and 2024 Weapon Mastery", () => {
+  const WM = "users/p1/characters/wm";
+  const ROGUE = "users/p1/characters/wmrogue";
+  const LEGACY = "users/p1/characters/wmlegacy";
+  const SOLO = "users/p1/characters/wmsolo";
+  const fighter = (extra = {}) => character("p1", { ruleset: "5e-2024", className: "Fighter", level: 1, ...extra });
+  const rest = { currentHp: 10, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", hitDiceUsed: 0,
+    deathSaves: { success: 0, fail: 0 }, exhaustion: 0, updatedAt: 1 };
+  const kit = [{ id: "a1", name: "Chain Mail", qty: 1, category: "armor", srd: "chain-mail", equipped: true, armor: { type: "heavy", ac: 16 } },
+    { id: "a2", name: "Greatsword", qty: 1, category: "weapon", srd: "greatsword", equipped: true }];
+  beforeEach(() => env.withSecurityRulesDisabled(async (ctx) => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, WM), fighter({ campaignId: "c1", level: 3, weaponMasteries: ["greatsword", "flail", "javelin"] }));
+    await setDoc(doc(admin, ROGUE), fighter({ campaignId: "c1", className: "Rogue", weaponMasteries: ["dagger", "shortbow"] }));
+    await setDoc(doc(admin, LEGACY), fighter({ campaignId: "c1", level: 3 }));
+    await setDoc(doc(admin, SOLO), fighter({ weaponMasteries: ["greatsword", "flail", "javelin"] }));
+  }));
+
+  ok("create: 2024 Fighter with starting items, coins and three masteries", () => set("p1", "users/p1/characters/new",
+    fighter({ items: kit, coins: { cp: 0, sp: 0, ep: 0, gp: 4, pp: 0 }, weaponMasteries: ["greatsword", "flail", "javelin"] })));
+  no("create: four masteries at Fighter 1", () => set("p1", "users/p1/characters/new", fighter({ weaponMasteries: ["greatsword", "flail", "javelin", "longbow"] })));
+  no("create: a duplicate kind", () => set("p1", "users/p1/characters/new", fighter({ weaponMasteries: ["greatsword", "greatsword"] })));
+  no("create: an unknown kind", () => set("p1", "users/p1/characters/new", fighter({ weaponMasteries: ["lightsaber"] })));
+  no("create: 2014 rules have no Weapon Mastery", () => set("p1", "users/p1/characters/new", fighter({ ruleset: "5e-2014", weaponMasteries: ["greatsword"] })));
+  no("create: a Wizard has no Weapon Mastery", () => set("p1", "users/p1/characters/new", fighter({ className: "Wizard", weaponMasteries: ["dagger"] })));
+  no("create: Barbarian picks a ranged weapon", () => set("p1", "users/p1/characters/new", fighter({ className: "Barbarian", weaponMasteries: ["longbow"] })));
+  no("create: Rogue picks a Longsword", () => set("p1", "users/p1/characters/new", fighter({ className: "Rogue", weaponMasteries: ["longsword"] })));
+  no("create: more than 100 items", () => set("p1", "users/p1/characters/new", fighter({ items: Array.from({ length: 101 }, (_, i) => ({ id: String(i) })) })));
+
+  // Campaign c1 is level 3: the DM releases the level-up (pendingLevelUp) first.
+  const release = () => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), WM), { pendingLevelUp: true }, { merge: true }));
+  ok("locked level-up 3 → 4 adds the fourth kind", async () => {
+    await release();
+    await update("p1", WM, { level: 4, maxHp: 18, weaponMasteries: ["greatsword", "flail", "javelin", "longbow"], pendingLevelUp: false });
+  });
+  no("locked: a fourth kind without the level-up", () => update("p1", WM, { maxHp: 18, weaponMasteries: ["greatsword", "flail", "javelin", "longbow"] }));
+  no("locked level-up adds two kinds at once", async () => {
+    await release();
+    await update("p1", WM, { level: 4, maxHp: 18, weaponMasteries: ["greatsword", "flail", "javelin", "longbow", "maul"], pendingLevelUp: false });
+  });
+  no("locked: swap without a Long Rest", () => update("p1", WM, { weaponMasteries: ["greatsword", "flail", "longbow"] }));
+  ok("locked: Long Rest swaps one Fighter kind", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "flail", "longbow"] }));
+  no("locked: Long Rest swaps two Fighter kinds", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "maul", "longbow"] }));
+  no("locked: Long Rest swap drops a kind", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "flail"] }));
+  no("locked: Long Rest swap with spell slots left", () => update("p1", WM, { ...rest, slotsUsed: { 1: 1 }, weaponMasteries: ["greatsword", "flail", "longbow"] }));
+  no("locked: Long Rest swap smuggles another field", () => update("p1", WM, { ...rest, name: "Z", weaponMasteries: ["greatsword", "flail", "longbow"] }));
+  ok("locked: Rogue Long Rest changes both kinds", () => update("p1", ROGUE, { ...rest, weaponMasteries: ["rapier", "scimitar"] }));
+  no("locked: Long Rest swap when the campaign forbids self rests", async () => {
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), C), { settings: { rest: { playersMayRest: false } } }, { merge: true }));
+    await update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "flail", "longbow"] });
+  });
+  ok("locked: an older sheet fills its missing kinds without a rest", () => update("p1", LEGACY, { weaponMasteries: ["greatsword", "flail", "javelin"], updatedAt: 1 }));
+  no("locked: filling more kinds than the level allows", () => update("p1", LEGACY, { weaponMasteries: ["greatsword", "flail", "javelin", "longbow"] }));
+  ok("locked: unrelated play changes keep working", () => update("p1", WM, { currentHp: 3, updatedAt: 2 }));
+  ok("DM sets valid kinds", () => update("dm", WM, { weaponMasteries: ["maul", "flail", "javelin"] }));
+  no("DM sets invalid kinds", () => update("dm", WM, { weaponMasteries: ["maul", "flail", "javelin", "longbow"] }));
+
+  ok("solo rebuild changes kinds freely", () => update("p1", SOLO, { weaponMasteries: ["longbow", "maul", "dagger"] }));
+  no("solo rebuild to Wizard keeps kinds", () => update("p1", SOLO, { className: "Wizard" }));
+  ok("solo rebuild to Wizard removes kinds", () => update("p1", SOLO, { className: "Wizard", weaponMasteries: deleteField() }));
+  no("solo: switching the edition keeps kinds", () => update("p1", SOLO, { ruleset: "5e-2014" }));
+});

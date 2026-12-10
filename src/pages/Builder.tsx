@@ -33,6 +33,12 @@ import { BACKGROUND_META, SPECIES_META, classMeta } from "../data/classMeta";
 
 import { DEFAULT_RULESET, RULESETS, fitsRuleset, normalizeRuleset, loadRules, useRules, type Ruleset } from "../rules";
 import { add as addCoins, normalize as normalizeCoins, splitEquipment } from "../lib/coins";
+import { useItemCatalog } from "../lib/itemCatalog";
+import { characterArmorClass } from "../rules/items";
+import { backgroundPackages, classPackages, resolveEquipment, type EquipSelection } from "../rules/startingEquipment";
+import { chosenMasteries, masteryCount, masteryWeapon } from "../rules/weaponMastery";
+import { openPicks, StartingEquipmentChoice } from "../components/StartingEquipmentChoice";
+import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import "./Character.css";
 
 type StepId = "rules" | "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
@@ -161,7 +167,9 @@ export default function Builder() {
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [expertise, setExpertise] = useState<string[]>([]);
-  const [pack, setPack] = useState<"keep" | "class" | "gold">("class");
+  const [classEquip, setClassEquip] = useState<EquipSelection>({ pkg: "", options: {}, picks: {} });
+  const [bgEquip, setBgEquip] = useState<EquipSelection>({ pkg: "", options: {}, picks: {} });
+  const [masteryDraft, setMasteryDraft] = useState<string[]>();
 
   // Ability score methods
   const [method, setMethod] = useState<Method>("array");
@@ -272,7 +280,6 @@ export default function Builder() {
         setLandTerrain(c.landTerrain);
         setLandCantrip(c.landBonusCantrip);
         setExpertise(c.expertise ?? []);
-        setPack("keep");
       }
       setLoading(false);
     }).catch((e: Error) => { setError(e.message); setLoading(false); });
@@ -465,12 +472,32 @@ export default function Builder() {
     try { await rollLocked("gold", { label: `Startgold (${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP)`, sides: goldSpec.sides, count: goldSpec.count }); } catch (e) { setError((e as Error).message); }
     setGoldBusy(false);
   };
-  const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0 : goldMode === "roll" ? goldRoll : R.startingGold(className).fixed;
+  // SRD 5.1 starting wealth: the average, or one locked roll of the class dice.
+  const goldRolls = goldMode === "roll" || (R.id === "5e-2014" && goldMode === "class");
+  const startGold = goldMode === "fixed" ? settings.startGold?.gp ?? 0
+    : goldMode === "roll" || (goldRolls && goldRoll) ? goldRoll : R.startingGold(className).fixed;
 
-  const equipment = pack === "keep" && existing && existing.className === className
-    ? existing.equipment
-    : pack === "gold" || !cls ? [`${startGold} GP`] : cls.equipment;
-  const ac = R.armorClass(equipment, abilities, className, level, chosenSubclass);
+  // --- starting equipment (new characters only; an existing character keeps its inventory) ---
+  const catalog = useItemCatalog(R.id, !id && !!cls);
+  const classPkgs = !id && cls ? classPackages(R.id, cls.name) : [];
+  const classPkg = classPkgs.find((p) => p.key === classEquip.pkg) ?? classPkgs[0];
+  const bgPkgs = !id && srdBackground && !classPkg?.dropsBackground ? backgroundPackages(R.id, srdBackground.name) : [];
+  const bgPkg = bgPkgs.find((p) => p.key === bgEquip.pkg) ?? bgPkgs[0];
+  const equipOpen = [...openPicks(classPkg, classEquip), ...openPicks(bgPkg, bgEquip)];
+  const resolved = !id && catalog && classPkg ? resolveEquipment(R.id, catalog, [
+    { pkg: classPkg, sel: classEquip, gp: classPkg.gold ? startGold : undefined },
+    ...(bgPkg ? [{ pkg: bgPkg, sel: bgEquip }] : []),
+  ]) : undefined;
+  const equipment = existing ? existing.equipment : resolved?.text ?? [];
+  const inventory = existing ? (Array.isArray(existing.items) ? existing.items : []) : resolved?.items ?? [];
+  const ac = characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
+
+  // --- Weapon Mastery (SRD 5.2): new characters choose; an edit keeps valid choices and may fill missing ones ---
+  const masteryMax = masteryCount(R.id, className, level);
+  const masteryKept = existing && existing.className === className ? chosenMasteries({ ...existing, ruleset: R.id, className, level }) : [];
+  const masteryPicks = masteryMax ? (masteryDraft ?? masteryKept).slice(0, masteryMax) : [];
+  const masteryDone = !masteryMax || masteryPicks.length === masteryMax || (!!existing && masteryDraft === undefined);
+  const carriedWeapons = inventory.flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
   const proficient = [...new Set([
     ...(background?.skills ?? []), ...classSkills, ...(srdSpecies?.skills ?? []), ...(speciesSkills.length ? speciesSkills : []),
@@ -557,7 +584,8 @@ export default function Builder() {
     setLandTerrain(undefined);
     setLandCantrip(undefined);
     setExpertise([]);
-    setPack("class");
+    setClassEquip({ pkg: "", options: {}, picks: {} });
+    setMasteryDraft(undefined);
   }
 
   function chooseSpecies(next: string) {
@@ -571,6 +599,7 @@ export default function Builder() {
     setOpenCard("");
     if (next === backgroundName) return;
     setInitiateDraft({});
+    setBgEquip({ pkg: "", options: {}, picks: {} });
     const skills = R.backgrounds.find((b) => b.name === next)?.skills ?? [];
     setBackgroundName(next);
     setPlus2("");
@@ -671,9 +700,12 @@ export default function Builder() {
       spells: isCaster ? chosenSpells : [],
       // Coins go into the purse, not the item list. An edit keeps the existing purse (plus legacy coin items).
       equipment: splitEquipment(equipment).items,
+      // Starting equipment as structured items (new characters only; an edit never touches the inventory).
+      ...(!existing && resolved?.items.length ? { items: resolved.items } : {}),
+      weaponMasteries: masteryPicks.length ? masteryPicks : undefined,
       coins: existing
         ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
-        : splitEquipment(equipment).coins,
+        : addCoins(splitEquipment(equipment).coins, { gp: resolved?.gp ?? 0 }),
       // Unchanged class/species/background/level: keep the stored list (sheet level-ups may have added to it).
       features: existing && existing.className === cls.name && existing.species === species.name
         && existing.background === background.name && existing.level === level ? existing.features : features,
@@ -778,7 +810,8 @@ export default function Builder() {
 
   const missing = [
     !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", !background && "Hintergrund",
-    hpRollsMissing && "Hit Points würfeln", pack === "gold" && goldMode === "roll" && !goldRoll && "Startgold würfeln",
+    hpRollsMissing && "Hit Points würfeln", classPkg?.gold && goldMode === "roll" && !goldRoll && "Startgold würfeln",
+    !id && !!cls && !resolved && "Ausrüstung lädt", equipOpen.length > 0 && "Ausrüstung wählen", !masteryDone && "Weapon Mastery",
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     !loreDone && loreFeature(R),
@@ -788,7 +821,7 @@ export default function Builder() {
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
     rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone,
-    equipment: Boolean(cls), spells: spellsDone, finish: Boolean(name.trim()),
+    equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
 
@@ -1146,42 +1179,55 @@ export default function Builder() {
       </>)}
 
       {step === "equipment" && (<>
-        <div className="bld-intro"><h2>Ausrüstung</h2><p className="muted">Startpaket der Klasse oder Gold zum Einkaufen.</p></div>
-        {cls ? (
-          <div className="bld-grid">
-            {existing && existing.className === className && (
-              <button className={`bld-pack ${pack === "keep" ? "selected" : ""}`} onClick={() => setPack("keep")}>
-                <span className="bld-icon">🎒</span>
-                <strong>Aktuelle behalten</strong>
-                <span className="muted">{existing.equipment.join(", ")}</span>
-              </button>
-            )}
-            <button className={`bld-pack ${pack === "class" ? "selected" : ""}`} onClick={() => setPack("class")}>
-              <span className="bld-icon" style={{ ["--cls" as string]: classMeta(cls.name).color }}>{classMeta(cls.name).icon}</span>
-              <strong>{cls.name}-Paket</strong>
-              <span className="muted">{cls.equipment.join(", ")}</span>
-            </button>
-            <div className={`bld-pack ${pack === "gold" ? "selected" : ""}`} role="button" tabIndex={0}
-              onClick={() => setPack("gold")} onKeyDown={(e) => e.key === "Enter" && setPack("gold")}>
-              <span className="bld-icon">🪙</span>
-              <strong>Startgold{goldMode !== "roll" || goldRoll ? `: ${startGold} GP` : ""}</strong>
-              <span className="muted">
-                {goldMode === "fixed" ? "Von der Spielleitung festgelegt." : goldMode === "roll" ? "Würfle 5d4 × 10 GP." : "Ohne Paket starten und selbst einkaufen."}
-              </span>
-              {goldMode === "roll" && (goldRoll ? (
-                <span className="bld-dice bld-mt">
-                  {live("gold")?.dice.map((d, i) => <span key={i} className="bld-die">{d}</span>)} <span className="muted">🔒 × 10</span>
-                </span>
-              ) : (
-                <button className="bld-mt" disabled={goldBusy}
-                  onClick={(e) => { e.stopPropagation(); setPack("gold"); rollGold(); }}>
-                  🎲 Gold würfeln (einmalig)
-                </button>
-              ))}
-            </div>
+        <div className="bld-intro">
+          <h2>Ausrüstung</h2>
+          <p className="muted">{existing ? "Ein bestehender Charakter behält sein Inventar." : R.id === "5e-2014"
+            ? "Startausrüstung der Klasse laut SRD 5.1 mit ihren (a)/(b)-Wahlen plus die Ausrüstung des Hintergrunds – oder Startgold."
+            : "Klasse und Hintergrund bieten laut SRD 5.2.1 je ein Paket oder Gold."} Gegenstände landen angelegt im Inventar.</p>
+        </div>
+        {cls && existing ? (
+          <div className="card bld-options">
+            <h3>🎒 Aktuelles Inventar bleibt</h3>
+            <p className="muted">{[...inventory.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)), ...splitEquipment(existing.equipment).items].join(", ") || "Keine Gegenstände."}</p>
+            <p className="bld-hint">Weitere SRD-Gegenstände fügst du auf dem Bogen unter Inventar hinzu.</p>
           </div>
-        ) : (
+        ) : cls ? (<>
+          <StartingEquipmentChoice edition={R.id} catalog={catalog} testId="class-equipment"
+            title={`${cls.name}`} icon={<span aria-hidden>{classMeta(cls.name).icon}</span>}
+            packages={classPkgs} value={classEquip} onChange={setClassEquip}
+            goldLabel={() => goldMode === "roll" && !goldRoll ? `${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP` : `${startGold} GP`}
+            goldExtra={goldMode === "fixed" ? <span className="muted">Von der Spielleitung festgelegt.</span> : goldRolls && (goldRoll ? (
+              <span className="bld-dice bld-mt">
+                {live("gold")?.dice.map((d, i) => <span key={i} className="bld-die">{d}</span>)} <span className="muted">🔒 × {goldSpec.mult}</span>
+              </span>
+            ) : (
+              <button className="bld-mt" disabled={goldBusy} onClick={(e) => { e.stopPropagation(); void rollGold(); }}>
+                🎲 {goldSpec.count}d{goldSpec.sides} × {goldSpec.mult} würfeln (einmalig){goldMode === "class" ? ` – sonst Durchschnitt ${R.startingGold(className).fixed} GP` : ""}
+              </button>
+            ))} />
+          {bgPkgs.length > 0 && srdBackground && (
+            <StartingEquipmentChoice edition={R.id} catalog={catalog} testId="background-equipment"
+              title={`Hintergrund: ${srdBackground.name}`} icon={<span aria-hidden>{BACKGROUND_META[srdBackground.name]?.icon ?? "📜"}</span>}
+              packages={bgPkgs} value={bgEquip} onChange={setBgEquip} />
+          )}
+          {classPkg?.dropsBackground && srdBackground && backgroundPackages(R.id, srdBackground.name).length > 0 && (
+            <p className="bld-hint">Mit Startgold entfällt laut SRD 5.1 auch die Ausrüstung des Hintergrunds.</p>
+          )}
+          {!background && <p className="bld-hint">Wähle einen Hintergrund, um auch seine Ausrüstung zu erhalten.</p>}
+          {resolved && (
+            <div className="card bld-options se-result" data-testid="equipment-result">
+              <h3>Ergebnis</h3>
+              <p className="muted">{[...resolved.items.map((i) => `${i.qty > 1 ? `${i.qty} × ` : ""}${i.name}${i.equipped ? " ✓" : ""}`),
+                ...resolved.text.map((t) => `${t} (Freitext)`), `${resolved.gp} GP`].join(", ")}</p>
+              <p className="bld-hint">✓ = angelegt · Armor Class: {ac}</p>
+            </div>
+          )}
+        </>) : (
           <div className="card empty">Wähle zuerst eine Klasse.<br /><button className="primary bld-mt" onClick={() => goStep(0)}>Zur Klasse</button></div>
+        )}
+        {cls && masteryMax > 0 && (
+          <WeaponMasteryChoice className={cls.name} count={masteryMax} value={masteryPicks} onChange={setMasteryDraft}
+            highlight={carriedWeapons} />
         )}
       </>)}
 
@@ -1310,6 +1356,7 @@ export default function Builder() {
             </div>
             {hasLore && <p className="muted">{loreFeature(R)}: {lorePicks.filter(Boolean).join(", ") || "noch keine gewählt"}</p>}
             {!!savantNames.length && <p className="muted">Evocation Savant · im Spellbook: {savantNames.join(", ")}</p>}
+            {masteryMax > 0 && <p className="muted">Weapon Mastery: {masteryPicks.map((w) => masteryWeapon(w)?.name ?? w).join(", ") || "noch keine gewählt"}</p>}
             {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · {spores ? "Sporen-Zauber" : "Immer vorbereitet"}: {[...gains.prepared].join(", ")}</>}</p>}
             {missing.length > 0
               ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>

@@ -5,6 +5,7 @@ import type { RulesEngine } from "../rules/types";
 import { addHunterChoices, hunterGroups, HUNTER_KEYS, sameHunterChoices } from "../rules/rangerHunter";
 import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
 import { isSporesPackId, SPORES_CIRCLE } from "../rules/druidSpores";
+import { chosenMasteries, validMasteries } from "../rules/weaponMastery";
 import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
 
 /** The Builder's locked mechanics plus the dependent fields it writes on rebuild. */
@@ -26,7 +27,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate"];
+const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -103,6 +104,12 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   const previouslyUnlocked = new Set(hunterGroups(current).map(group => group.key));
   if (hunterGroups(after).some(group => !previouslyUnlocked.has(group.key) && !after.hunterChoices?.[group.key])) {
     throw invalidEdit();
+  }
+  // Weapon Mastery: a rebuild drops choices the new class/level no longer allows.
+  if (after.weaponMasteries !== undefined && !validMasteries(after)) {
+    if (Object.hasOwn(fields, "weaponMasteries")) throw invalidEdit();
+    const kept = chosenMasteries(after);
+    fields.weaponMasteries = kept.length ? kept : undefined;
   }
   // The pending request can never issue or consume a still-valid DM rest release.
   const remainsRevisedLand = revisedLand(after);

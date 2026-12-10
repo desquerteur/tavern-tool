@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { completeEquipment } from "./builder-equipment.mjs";
 
 const base = "http://127.0.0.1:8080";
 const store = "http://127.0.0.1:8089/v1/projects/demo-tavern/databases/(default)/documents";
@@ -107,6 +108,7 @@ async function build(p, a) {
   await b(p.locator(".bld-bonus-row").nth(1), "Wisdom").click();
   await shot(p, "390-background");
   await next();
+  await completeEquipment(p);
   await next();
   await p.locator("#bld-name").fill(name);
   await b(p, "Speichern").click();
@@ -154,6 +156,8 @@ try {
   await level.waitFor({ state: "hidden" });
   await persisted(path, player, d => uses(d) === 1 && map(d, "magicInitiate").cantrip1.stringValue === "Guidance");
   await b(mobile, "☀ Lange Rast").click();
+  // A Weapon Mastery class confirms its Long Rest in the mastery dialog (keeping its weapon kinds).
+  await b(mobile.getByRole("dialog", { name: "Lange Rast · Weapon Mastery" }), "Lange Rast abschließen").click();
   await feat(mobile).getByText(/1× ohne Slot verfügbar/).waitFor();
   await persisted(path, player, d => uses(d) === 0);
   console.log("PASS 390px: noncaster Builder, persisted free cast, short/long rests, guided level-up replacement");

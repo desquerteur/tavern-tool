@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { completeEquipment } from "./builder-equipment.mjs";
 
 const base = "http://127.0.0.1:8080";
 const store = "http://127.0.0.1:8089/v1/projects/demo-tavern/databases/(default)/documents";
@@ -107,6 +108,7 @@ async function build(p, a, edition, terrain) {
     await b(p.locator(".bld-bonus-row").nth(1), "Wisdom").click();
   }
   await next();
+  await completeEquipment(p);
   await next();
   const grant = edition === 2014 ? "Produce Flame" : "Fire Bolt";
   assert.equal(await p.locator(".bld-spell-main").filter({ has: p.getByText(grant, { exact: true }) }).count(), 0);

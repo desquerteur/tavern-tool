@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
+import { completeEquipment } from "./builder-equipment.mjs";
 const base = "http://127.0.0.1:8080";
 const store = "http://127.0.0.1:8089/v1/projects/demo-tavern/databases/(default)/documents";
 const out = process.argv[2] ?? "shots-edition";
@@ -67,6 +68,7 @@ async function build(p, name, edition, solo, cls = "Fighter") {
     await b(p.locator(".bld-bonus-row").nth(1),"Wisdom").click();
   }
   await next();
+  await completeEquipment(p);
   await next();
   if (cls === "Cleric") {
     await p.getByText("Immer vorbereitet (zählt nicht zum Limit): Bless, Cure Wounds.").waitFor();

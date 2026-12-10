@@ -42,6 +42,8 @@ export interface Character {
   landRestCampaign?: string | null;
   /** Server commit time of the latest revised Land rest, including DM grant issuance. */
   landRestAt?: Timestamp;
+  /** SRD 5.2 Weapon Mastery: catalog ids of the weapon kinds whose mastery property the character can use (src/rules/weaponMastery.ts). */
+  weaponMasteries?: string[];
   /** Background-granted 2024 Magic Initiate picks, independent of class spells. */
   magicInitiate?: MagicInitiate;
   species: string;        // SRD 5.2 "species" (race)
@@ -105,7 +107,7 @@ export interface HistoryEntry {
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
 export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
-export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp"] as const;
+export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp", "weaponMasteries"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices", "magicInitiate"];
 
 export interface Campaign {

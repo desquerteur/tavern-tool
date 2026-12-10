@@ -61,15 +61,17 @@ service cloud.firestore {
     }
     // ... and the ones a level-up (level + 1) may change as well.
     function levelUpKeys() {
-      return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'savantSpells', 'expertise', 'features', 'maxHp'];
+      return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'savantSpells', 'expertise', 'features', 'maxHp', 'weaponMasteries'];
     }
     // The owner's character sits in a campaign whose DM controls mechanical edits.
     function editLocked(uid) {
       return resource.data.get('campaignId', null) is string
         && campaignExists(resource.data.campaignId)
-        && uid in campaign(resource.data.campaignId).members
-        && campaign(resource.data.campaignId).ownerId != uid
-        && campaign(resource.data.campaignId).get('settings', {}).get('freeEdit', false) != true;
+        && lockedBy(uid, campaign(resource.data.campaignId));
+    }
+    // One campaign read instead of three keeps combined level-ups within the 1000-expression budget.
+    function lockedBy(uid, camp) {
+      return uid in camp.members && camp.ownerId != uid && camp.get('settings', {}).get('freeEdit', false) != true;
     }
     // campaignId: may only be set while empty (one campaign at a time) and only to a campaign the owner
     // belongs to; clearing it (leaving) is always allowed.
@@ -96,7 +98,7 @@ service cloud.firestore {
       let before = resource.data.get('subclass', null);
       let after = request.resource.data.get('subclass', null);
       return (before == null || before == '') && after is string && after.size() > 0 && after.size() <= 80
-        && !changed().hasAny(['level', 'abilities', 'spells', 'expertise']);
+        && !changed().hasAny(['level', 'abilities', 'spells', 'expertise', 'weaponMasteries']);
     }
     // pendingLevelUp is set by the DM only; the owner may just clear it.
     function pendingLevelUpOk() {
@@ -309,6 +311,55 @@ service cloud.firestore {
           || (revisedLand(after) && landChoiceAfterDMRest(before, after)));
     }
 
+    // BEGIN GENERATED WEAPON MASTERY CATALOG
+    // Regenerate with node scripts/gen-mastery-rules.mjs when the SRD data changes.
+    function masteryKinds(className) {
+      return className == 'Barbarian' ? ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light-hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'battleaxe', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longsword', 'maul', 'morningstar', 'pike', 'rapier', 'scimitar', 'shortsword', 'trident', 'warhammer', 'war-pick', 'whip']
+        : className == 'Rogue' ? ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light-hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'dart', 'light-crossbow', 'shortbow', 'sling', 'rapier', 'scimitar', 'shortsword', 'whip', 'hand-crossbow']
+        : ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light-hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'dart', 'light-crossbow', 'shortbow', 'sling', 'battleaxe', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longsword', 'maul', 'morningstar', 'pike', 'rapier', 'scimitar', 'shortsword', 'trident', 'warhammer', 'war-pick', 'whip', 'blowgun', 'hand-crossbow', 'heavy-crossbow', 'longbow', 'musket', 'pistol'];
+    }
+    // END GENERATED WEAPON MASTERY CATALOG
+    // Weapon Mastery (SRD 5.2.1, src/rules/weaponMastery.ts): kinds per class and level; none in SRD 5.1.
+    function masteryMax(d) {
+      let c = d.get('className', '');
+      let l = d.get('level', 0);
+      return edition(d) != '5e-2024' || !(l is int) ? 0
+        : c == 'Fighter' ? (l >= 16 ? 6 : l >= 10 ? 5 : l >= 4 ? 4 : 3)
+        : c == 'Barbarian' ? (l >= 10 ? 4 : l >= 4 ? 3 : 2)
+        : c in ['Paladin', 'Ranger', 'Rogue'] ? 2 : 0;
+    }
+    function validMasteries(d) {
+      let m = d.get('weaponMasteries', []);
+      return !('weaponMasteries' in d) || (m is list && masteryMax(d) > 0 && m.size() <= masteryMax(d)
+        && m.toSet().size() == m.size() && m.hasOnly(masteryKinds(d.get('className', ''))));
+    }
+    // Checked only when choices exist and they or what they depend on change (the edition itself cannot change).
+    // The cheap 'in' test first keeps other characters' combined level-ups within the 1000-expression budget.
+    function masteryUpdateOk() {
+      return !('weaponMasteries' in request.resource.data)
+        || !changed().hasAny(['weaponMasteries', 'className', 'level']) || validMasteries(request.resource.data);
+    }
+    // Outside a level-up the owner may complete missing kinds (additions only), or change them as part of a
+    // declared Long Rest in the same write: Barbarian and Fighter one kind, Paladin, Ranger and Rogue all.
+    // Self-rest follows the campaign's rest policy; it is a game action, not proof that time elapsed.
+    function masteryWrite(uid) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let old = before.get('weaponMasteries', []);
+      let next = after.get('weaponMasteries', []);
+      // Key checks first: a level-up or rebuild leaves this route after one diff.
+      return next is list && old is list
+        && ((changed().hasOnly(['weaponMasteries', 'updatedAt']) && next.hasAll(old) && next.size() > old.size())
+          || (changed().hasOnly(['weaponMasteries', 'updatedAt', 'currentHp', 'tempHp', 'slotsUsed', 'usesUsed',
+                'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion'])
+            && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+            && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''
+            && next.size() == old.size()
+            && (!(after.get('className', '') in ['Barbarian', 'Fighter']) || next.toSet().difference(old.toSet()).size() <= 1)
+            && maySelfRest(uid, before.get('campaignId', null))))
+        && edition(after) == edition(before) && validMasteries(after);
+    }
+
     // The marker is a pointer to a private, user-supplied pack, not a proof of entitlement.
     function sporesShape(d) {
       let pack = d.get('sporesPackId', null);
@@ -473,7 +524,7 @@ service cloud.firestore {
           && savantPickFits(next, key, (after.level + 1) / 2);
       }
 
-      allow create: if isOwner(uid) && itemsShape(request.resource.data) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
+      allow create: if isOwner(uid) && itemsShape(request.resource.data) && validMasteries(request.resource.data) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && (!('magicInitiate' in request.resource.data) || validInitiate(request.resource.data))
         && initiateSpent(request.resource.data) == 0
@@ -497,6 +548,9 @@ service cloud.firestore {
         && landLongRest(uid, resource.data, request.resource.data);
       // This separate route can never carry a level-up/rebuild or another subclass's state.
       allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid);
+      // Weapon Mastery outside a level-up, also in a DM-controlled campaign: fill missing kinds or a Long Rest
+      // change. Its own narrow route, so a rest does not pay for the full owner rule below.
+      allow update: if 'weaponMasteries' in request.resource.data && isOwner(uid) && masteryWrite(uid);
       // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
       // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
       allow update: if isOwner(uid) && itemsUpdateOk() && campaignIdOk(uid) && edition(request.resource.data) == edition(resource.data) && pendingLevelUpOk() && ownerLandUpdateOk() && sporesUpdateOk(uid)
@@ -505,7 +559,7 @@ service cloud.firestore {
               && (!changed().hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && masteryUpdateOk()
         && initiateChoiceOk(resource.data, request.resource.data)
         && initiateUseOk(uid, resource.data, request.resource.data, false);
       // The campaign DM may edit anything except owner and campaign link.
@@ -513,7 +567,7 @@ service cloud.firestore {
         && isCampaignDM(resource.data.campaignId)
         && uid in campaign(resource.data.campaignId).members
         && !changed().hasAny(['ownerId', 'campaignId']) && itemsUpdateOk() && edition(request.resource.data) == edition(resource.data)
-        && hunterUpdateOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+        && hunterUpdateOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && masteryUpdateOk()
         && initiateChoiceOk(resource.data, request.resource.data)
         && initiateUseOk(request.auth.uid, resource.data, request.resource.data, true) && (!changed().hasAny(['landRestAt'])
           || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));

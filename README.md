@@ -29,6 +29,16 @@ npm run build && firebase deploy --only hosting,firestore:rules,auth
 
 Firestore layout and security rules: `src/lib/types.ts`, `firestore.rules`.
 
+## Starting equipment and Weapon Mastery
+New characters receive the SRD starting equipment of their class and background as real inventory items (equipped
+armor, shield and weapons; coins in the purse): SRD 5.2.1 packages A/B(/C) with their inner choices, or SRD 5.1
+(a)/(b)/(c) lines plus the Acolyte's equipment or the starting-wealth alternative. 2024 Barbarians, Fighters,
+Paladins, Rangers and Rogues choose Weapon Mastery kinds in the builder and level-up; attacks show the mastery
+property (Graze, Cleave and Topple numbers automated) and a Long Rest can swap kinds. Details, sources and what stays
+manual: [RULESETS.md](RULESETS.md#starting-equipment-builder). Code: `src/rules/startingEquipment.ts`,
+`src/rules/weaponMastery.ts`; tests: `tests/starting-equipment.test.ts`, `tests/weapon-mastery.test.ts`,
+`scripts/equipment-mastery-e2e.mjs`.
+
 ## World maps (Azgaar)
 Azgaar's Fantasy Map Generator (MIT) runs self-hosted from `public/azgaar/` (a static Vite build of upstream, pinned
 version and update steps in `public/azgaar/TAVERN_TOOL.md`; `vite build` copies `public/` as-is to `dist/`, and
