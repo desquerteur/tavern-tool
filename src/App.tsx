@@ -19,6 +19,7 @@ const Initiative = lazy(() => import("./pages/Initiative"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
 const Join = lazy(() => import("./pages/Join"));
 const Maps = lazy(() => import("./pages/Maps"));
+const WorldMap = lazy(() => import("./pages/WorldMap"));
 const Rules = lazy(() => import("./pages/Rules"));
 const Content = lazy(() => import("./pages/Content"));
 const Login = lazy(() => import("./pages/Login"));
@@ -158,6 +159,7 @@ function Shell() {
           <Route path="/dice" element={<Dice />} />
           <Route path="/initiative" element={<Initiative />} />
           <Route path="/maps" element={<Maps />} />
+          <Route path="/world" element={<WorldMap />} />
           <Route path="/rules" element={<Rules />} />
           <Route path="/content" element={<Content />} />
           <Route path="/login" element={<Login />} />

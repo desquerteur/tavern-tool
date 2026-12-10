@@ -30,22 +30,34 @@ npm run build && firebase deploy --only hosting,firestore:rules,auth
 Firestore layout and security rules: `src/lib/types.ts`, `firestore.rules`.
 
 ## World maps (Azgaar)
-Azgaar's Fantasy Map Generator runs self-hosted from `public/azgaar/` (a static Vite build of upstream, pinned
+Azgaar's Fantasy Map Generator (MIT) runs self-hosted from `public/azgaar/` (a static Vite build of upstream, pinned
 version and update steps in `public/azgaar/TAVERN_TOOL.md`; `vite build` copies `public/` as-is to `dist/`, and
-Firebase Hosting serves the real files before the SPA rewrite). `src/components/AzgaarMap.tsx` embeds
-`/azgaar/index.html` as a same-origin iframe and drives it through `iframe.contentWindow.FMG`.
+Firebase Hosting serves the real files before the SPA rewrite). `/world` (`src/pages/WorldMap.tsx`,
+`src/components/AzgaarMap.tsx`) embeds `/azgaar/index.html` full screen as a same-origin iframe.
 
+- **Own controls instead of Azgaar's tab menu**: five sections in the order a DM works – *Erstellen* (preset, seed,
+  map size, "Neu generieren"), *Ebenen* (grouped layer toggles, views Spielerkarte / DM-Karte / Physisch), *Bearbeiten*
+  (Azgaar's editors grouped by subject), *Stil* (style presets, details collapsed), *Kampagne* (save, load, "Für Spieler
+  sichtbar", export). Desktop: docked, collapsible side panel; phone: bottom sheet behind a tab row. Rare options are
+  behind "Erweitert". What each control does to the generator: `src/lib/azgaarControl.ts` (through
+  `iframe.contentWindow.FMG` and by pressing Azgaar's own hidden menu buttons, so every editor stays upstream's).
+- **Patches to the vendored build** are few and documented: `AZGAAR-PATCHES.md`. Upstream bundles are not edited;
+  one line in `public/azgaar/index.html` loads `public/azgaar/tavern/` (hides the menu, outside links and the help
+  bubble when embedded, keeps dialogs inside the viewport). `node scripts/azgaar-apply-patches.mjs` re-applies and
+  verifies everything after an upstream update.
 - **Save** (`src/lib/azgaarStore.ts`): Azgaar's `.map` text → gzip (`CompressionStream`) → Firestore `Bytes`
   chunks of ≤ 900 KB in `…/maps/{mapId}/chunks/{i}`, written first; then the meta doc `…/maps/{mapId}`
   `{ kind: "azgaar", name, seed, options, chunkCount, sizeBytes, rev, previewDataUrl (≈320 px JPEG), createdAt, createdBy, visibleToPlayers }`.
   Targets: `campaigns/{cid}/maps` or `users/{uid}/maps` ("Meine Karten"). No Firebase Storage needed (Spark plan).
 - **Load**: chunks are read in order, checked against the meta `rev`, gunzipped and passed to Azgaar's own loader.
-  `<AzgaarMap campaignId mapId />` loads that map automatically.
-- **Visibility**: players create campaign maps hidden (`visibleToPlayers: false`); the DM sees a "Für Spieler sichtbar"
-  checkbox and may overwrite maps. Overwriting chunks is DM-only (`firestore.rules`).
-- **Presets** ("Vorlagen"): Azgaar's pinned generator settings (`localStorage["fmg-locks"]`) plus the style preset,
-  stored in `campaigns/{cid}/presets` (DM writes) or `users/{uid}/presets`; applying one reloads the generator,
-  which generates a new map with them.
+  `/world?campaign=<id>&map=<id>` loads that map automatically.
+- **Visibility**: players create campaign maps hidden (`visibleToPlayers: false`) and only list maps the DM marked
+  "Für Spieler sichtbar" plus their own; the DM may overwrite maps. Overwriting chunks is DM-only (`firestore.rules`).
+- **Presets** ("Vorlagen"): built-in ones in `src/lib/azgaarPresets.ts`; own ones = Azgaar's pinned generator settings
+  plus the style preset, stored in `campaigns/{cid}/presets` (DM writes) or `users/{uid}/presets`. Applying one sets
+  `FMG.Pins` and regenerates in place.
+- **Export**: PNG, SVG and Azgaar's own `.map` file download; more formats and `.map` import behind "Erweitert".
+- **Test**: `scripts/azgaar-e2e.mjs` (emulators only; its header lists the two commands to start first).
 
 ## Content and legal
 - This work includes material from the System Reference Documents 5.1 and 5.2 ("SRD 5.1" / "SRD 5.2") by Wizards of the Coast LLC, available at https://dnd.wizards.com/resources/systems-reference-document. Both are licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode. Interface summaries and data formatting are adaptations.

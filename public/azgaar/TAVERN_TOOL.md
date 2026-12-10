@@ -30,24 +30,33 @@ Then replace this folder's content with `dist-electron/renderer/*`, copy upstrea
 `window.electron`, so the web behaviour is unchanged.
 
 ## Local changes
+All changes are listed in `AZGAAR-PATCHES.md` (repo root) and re-applied / verified by
+`node scripts/azgaar-apply-patches.mjs`. In short:
+- `index.html`: one added line before `</head>` that loads `tavern/tavern.css` and `tavern/tavern-bridge.js`.
+- `tavern/` (added): only active when the generator runs inside Tavern Tool (same-origin parent window).
 - `sw.js` is a stub that unregisters itself: upstream's offline service worker would cache an old generator
   version under `/azgaar/` across our deploys.
 - `manifest.webmanifest` removed (not a separate installable app here).
-- No source changes.
+- Upstream's built bundles are untouched.
 
 ## API Tavern Tool uses (from the parent window, same origin)
 - `iframe.contentWindow.FMG` – upstream's console surface (`src/app/fmg.ts`). `FMG.mapHistory.length > 0` = a map is on screen.
-- Save: `await FMG.Services.Save.prepareMapData()` → the `.map` text.
+- Save: `await FMG.Services.Save.prepareMapData()` → the `.map` text; `Save.toMachine()` = file download.
 - Load: `await FMG.Services.Load.uploadMap(blob)`; done when the window fires `map:generated`.
-- New map: `FMG.regenerateMap(reason)`. Preview: `FMG.Services.ExportMap.getMapURL("png", { fullMap: true })`.
-- Generator settings: `localStorage["fmg-locks"]` (values pinned in the options panel) and
-  `localStorage["fmg-options"].map.style.preset`; a reload of the iframe generates a map with them.
+- New map: `FMG.Pins.clearAll()` / `FMG.Pins.set(key, value)` (pinned generator settings, `localStorage["fmg-locks"]`),
+  then `FMG.regenerateMap({ seed, width, height })`; done on `map:generated`.
+- Layers: `FMG.Layers.has / isOn / toggle / set(ids) / subscribe(fn)`.
+- Style presets: `await FMG.Controllers.StylePresetsEditor.change(name)`; current one in `FMG.options.map.style.preset`.
+- Export / preview: `FMG.Services.ExportMap.exportToPng() / exportToSvg() / getMapURL("png", { fullMap: true })`.
+- Editors and tools: Tavern Tool presses upstream's own (hidden) menu buttons by id – list in `src/lib/azgaarControl.ts`.
+- `FMG.Controllers` and `FMG.Services` are lazy proxies: every call returns a promise.
 
-Same origin means Azgaar shares `localStorage` with Tavern Tool (keys `fmg-*`, `version`, …). Its
-"Reset/cleanup data" action calls `localStorage.clear()`, which also clears Tavern Tool's local keys (auth lives
-in IndexedDB and survives). `AzgaarMap.tsx` sets `localStorage.version` to `AZGAAR_VERSION` so the upstream
-release-notes window does not cover the embedded map – bump that constant on every update.
+Same origin means Azgaar shares `localStorage` with Tavern Tool (keys `fmg-*`, `preset`, `version`, …). Its
+"Reset/cleanup data" actions call `localStorage.clear()`; embedded, `tavern-bridge.js` narrows that to Azgaar's own
+keys (`tavern.*` and `firebase:*` survive; auth lives in IndexedDB anyway). `AzgaarMap.tsx` sets
+`localStorage.version` to `AZGAAR_VERSION` so the upstream release-notes window does not cover the embedded map –
+bump that constant on every update – and writes `app.language = "de"`, `app.ui.assistant = "hide"` and
+`app.autosave.remind = false` into `localStorage["fmg-options"]` before the iframe boots.
 
-After an update, check that these names still exist (`src/services/index.ts`, `src/services/io/save.ts`,
-`src/services/io/load.ts`, `src/model/options/pins.ts`) and run the Azgaar test in `src/lib/azgaarStore.ts`'s
-README section.
+After an update run `node scripts/azgaar-apply-patches.mjs` (checks ids and names in the new build) and the
+end-to-end test `scripts/azgaar-e2e.mjs`.

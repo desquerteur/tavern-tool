@@ -1,0 +1,61 @@
+/* Tavern Tool's look for Azgaar's Fantasy Map Generator when it runs embedded (html.tt-embedded is set by
+   tavern-bridge.js; see AZGAAR-PATCHES.md). Opened directly, none of this applies.
+   Colours follow Tavern Tool's style.md: parchment panels, ink text, red title bars. */
+
+/* Upstream derives these from its theme colour and writes them inline on <html>; ours win. */
+html.tt-embedded {
+  --bg-opacity: 1 !important;
+  --bg-main: #e9dfc9 !important;
+  --bg-lighter: #eee5d2 !important;
+  --bg-light: #f2ebdb !important;
+  --light-solid: #f6f1e7 !important;
+  --dark-solid: #2a2522 !important;
+  --header: #a82727 !important;
+  --header-active: #c53131 !important;
+  --bg-disabled: #e2d9c6 !important;
+  --bg-dialogs: #f6f1e7 !important;
+}
+
+/* The original tab menu is replaced by Tavern Tool's panel. It only shows as a single-tab pane
+   (style editor, heightmap tools) while html.tt-pane is set. */
+html.tt-embedded #optionsContainer { display: none; }
+html.tt-embedded.tt-pane #optionsContainer { display: block; }
+html.tt-embedded #collapsible,
+html.tt-embedded #options > .tab,
+html.tt-embedded #options > .drag-trigger,
+html.tt-embedded #sticked { display: none !important; }
+html.tt-embedded #options { left: 0 !important; top: 0 !important; margin: 8px; padding-bottom: .6em; max-height: calc(100vh - 16px);
+  overflow-y: auto; border: 1px solid #2a2522; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+html.tt-embedded #options > .tabcontent { padding: 0 .6em; }
+#ttPaneHead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: .6em;
+  margin-bottom: .4em; padding: .35em .5em .35em .8em; background: var(--header); color: #fff; font: 700 1.25em var(--sans-serif); }
+#ttPaneHead button { width: 2.2em; height: 2.2em; padding: 0; border: 1px solid rgba(255, 255, 255, .6); background: transparent; color: #fff;
+  font: inherit; cursor: pointer; }
+/* Heightmap editing ends with upstream's own "exit" button, not by closing the pane. */
+html[data-tt-pane="tools"] #ttPaneHead button { display: none; }
+
+/* Dialogs: never larger than the viewport; tavern-bridge.js keeps their position inside it. */
+html.tt-embedded .dialog-window { max-width: calc(100vw - 16px); border-color: #2a2522; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+html.tt-embedded .dialog-window > .dialog-content { box-sizing: border-box; max-width: 100%; max-height: calc(100vh - 110px) !important; overflow: auto; }
+
+/* No outside links, donation prompts, cloud accounts or help bubble inside Tavern Tool.
+   Links to the generator's own GitHub pages (source, licence, wiki) stay. */
+html.tt-embedded #assistantBubble,
+html.tt-embedded a[href^="http"]:not([href*="github.com/Azgaar/"]),
+html.tt-embedded a[href^="mailto:"],
+html.tt-embedded #saveToDropboxButton,
+html.tt-embedded #loadFromDropbox,
+html.tt-embedded #styleSaverCA,
+html.tt-embedded #optionsReset { display: none !important; }
+
+/* Phone: dialogs and the pane dock to the top edge as full-width sheets with their own scrolling;
+   the map stays visible below and Tavern Tool's tab row stays reachable. */
+@media (max-width: 700px) {
+  html.tt-embedded .dialog-window { left: 0 !important; top: 0 !important; width: 100vw !important; max-width: 100vw; min-width: 0;
+    box-sizing: border-box; border-width: 0 0 2px; }
+  html.tt-embedded .dialog-window > .dialog-content { width: auto !important; max-height: 44vh !important; }
+  html.tt-embedded .dialog-titlebar { min-height: 44px; cursor: default; }
+  html.tt-embedded .dialog-titlebar > .dialog-titlebar-button { width: 40px; height: 36px; }
+  html.tt-embedded .dialog-window button, html.tt-embedded #options button { min-height: 32px; }
+  html.tt-embedded #options { width: auto !important; right: 0; margin: 0; max-height: 52vh; border-width: 0 0 2px; }
+}

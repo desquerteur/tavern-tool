@@ -17,7 +17,6 @@ import { InitiativeTracker } from "./Initiative";
 import CampaignRolls from "./CampaignRolls";
 import { setRollContext } from "../lib/rollLog";
 import { DungeonPreview, worldUrl } from "./CampaignMapView";
-import AzgaarMap from "../components/AzgaarMap";
 import { Banner } from "./CampaignBanner";
 import CampaignWizard, { type WizardResult } from "./CampaignWizard";
 import { CoinPurse } from "../components/CoinPurse";
@@ -1106,23 +1105,15 @@ function MapThumb({ map }: { map: CampaignMap }) {
 }
 
 function MapView({ map, campaignId }: { map: CampaignMap; campaignId?: string }) {
-  const [open, setOpen] = useState(false);
   if (map.kind === "azgaar") {
-    // The embedded generator is heavy, so it only loads on demand.
-    if (open) {
-      return (
-        <div className="camp-world">
-          <AzgaarMap campaignId={campaignId} mapId={campaignId ? map.id : undefined} />
-          <button onClick={() => setOpen(false)}>Karte schließen</button>
-        </div>
-      );
-    }
+    // The generator is heavy and needs the whole screen: it opens on /world (src/pages/WorldMap.tsx).
+    const href = campaignId ? `/world?campaign=${encodeURIComponent(campaignId)}&map=${encodeURIComponent(map.id)}` : "/world";
     return (
       <div className="camp-world">
         {map.previewDataUrl
           ? <img className="camp-world-preview" src={map.previewDataUrl} alt={`Vorschau ${map.name}`} />
           : <Banner seed={`world-${map.seed}`}><h3>{map.name}</h3><span>Weltkarte · Seed {map.seed}</span></Banner>}
-        <button className="primary" onClick={() => setOpen(true)}>Weltkarte öffnen</button>
+        <Link className="btn primary" to={href}>Weltkarte öffnen</Link>
         <p className="muted camp-credit">
           <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">Azgaar's Fantasy Map Generator</a> – MIT License
         </p>

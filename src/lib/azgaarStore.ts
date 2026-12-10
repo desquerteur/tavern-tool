@@ -3,7 +3,7 @@
 // maps/{mapId} holds the meta data. Chunks are written first, then the meta doc (firestore.rules
 // lets members create chunks only while the meta doc does not exist; overwriting is DM-only).
 import {
-  Bytes, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc,
+  Bytes, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
   type DocumentData,
 } from "firebase/firestore";
 import { db } from "./firebase";
@@ -164,6 +164,23 @@ export async function listAzgaarMaps(target: AzgaarTarget): Promise<AzgaarMapMet
     .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
 }
 
+/**
+ * Maps this user may open: everything in "Meine Karten" or as campaign DM; as a player only maps the DM made
+ * visible plus their own (firestore.rules only allows those two queries for players).
+ */
+export async function listLoadableMaps(target: AzgaarTarget, uid: string, isDm: boolean): Promise<AzgaarMapMeta[]> {
+  if (target.kind === "user" || isDm) return listAzgaarMaps(target);
+  const [vis, own] = await Promise.all([
+    getDocs(query(mapsCol(target), where("visibleToPlayers", "==", true))),
+    getDocs(query(mapsCol(target), where("createdBy", "==", uid))),
+  ]);
+  const seen = new Map<string, AzgaarMapMeta>();
+  for (const d of [...vis.docs, ...own.docs]) seen.set(d.id, { ...(d.data() as Omit<AzgaarMapMeta, "id">), id: d.id });
+  return [...seen.values()]
+    .filter((m) => m.kind === "azgaar")
+    .sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
+}
+
 /* Presets */
 
 export async function saveAzgaarPreset(target: AzgaarTarget, name: string, options: AzgaarOptions, uid: string) {
@@ -182,12 +199,24 @@ export async function listAzgaarPresets(target: AzgaarTarget): Promise<AzgaarPre
 /* Bridge to the iframe (same origin): window.FMG is Azgaar's console surface, see public/azgaar/TAVERN_TOOL.md */
 
 type AsyncFn = (...a: unknown[]) => Promise<unknown>;
+/** Set by public/azgaar/tavern/tavern-bridge.js inside the iframe (see AZGAAR-PATCHES.md). */
+export interface TavernBridge {
+  /** Show one tab of Azgaar's own menu as a floating pane ("style" = style editor, "tools" = heightmap tools). */
+  showPane(tab: "style" | "tools", title: string): void;
+  hidePane(): void;
+  pane(): string | null;
+}
 export interface FmgWindow extends Window {
+  TavernBridge?: TavernBridge;
   FMG?: {
-    options: { map: { seed: string; style: { preset: string }; lore: { name: string } }; generation: Record<string, unknown>; app: { mode: string | null } };
+    options: { map: { seed: string; style: { preset: string }; lore: { name: string }; graph?: { width: number; height: number } }; generation: Record<string, unknown>; app: { mode: string | null } };
     pack: { burgs: unknown[]; states: unknown[]; cultures: unknown[]; religions: unknown[] };
     mapHistory: unknown[];
     regenerateMap: (config?: unknown) => void;
+    Layers: { has(id: string): boolean; isOn(id: string): boolean; toggle(id: string): void; set(ids: string[]): void };
+    Pins: { all(): Record<string, unknown>; set(key: string, value: unknown): void; clear(key: string): void; clearAll(): void };
+    /** Lazy proxies: every call returns a promise. */
+    Controllers: Record<string, Record<string, AsyncFn>>;
     Services: { Save: Record<string, AsyncFn>; Load: Record<string, AsyncFn>; ExportMap: Record<string, AsyncFn> };
   };
 }
@@ -205,7 +234,7 @@ export function readAzgaarOptions(win: FmgWindow): AzgaarOptions {
   return clean({ pins, stylePreset: o?.map.style.preset, generation: o?.generation });
 }
 
-/** Write a preset into Azgaar's storage; the caller reloads the iframe so the boot generates a map with it. */
+/** Write a preset into Azgaar's storage before the iframe boots, so the very first map uses it. */
 export function writeAzgaarOptions(win: Window, opt: AzgaarOptions) {
   let pins: Record<string, unknown> = {};
   try { pins = JSON.parse(win.localStorage.getItem(PINS_KEY) ?? "{}") ?? {}; } catch { /* broken storage */ }
@@ -250,6 +279,14 @@ export async function loadMapText(win: FmgWindow, mapText: string): Promise<void
   const done = waitForMap(win);
   await fmg.Services.Load.uploadMap(new Blob([mapText], { type: "text/plain" }));
   await done;
+  // Upstream's loader leaves the "fog" mask (dims everything outside a highlighted state or province) at the
+  // size of the map that was on screen before; a larger loaded map would stay undimmed at its right and bottom.
+  const size = fmg.options.map.graph;
+  const fog = win.document.querySelector("#fog > rect");
+  if (fog && size?.width && size.height) {
+    fog.setAttribute("width", String(size.width));
+    fog.setAttribute("height", String(size.height));
+  }
 }
 
 /** Small JPEG (about 320 px wide) of the whole map, rendered from Azgaar's SVG export. */

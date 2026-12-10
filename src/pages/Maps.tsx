@@ -3,7 +3,7 @@ import { addDoc, collection, deleteDoc, doc, onSnapshot, query, where } from "fi
 import { db } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import type { SavedMap } from "../lib/types";
-import AzgaarMap from "../components/AzgaarMap";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { WALL, WATER, generateDungeon, normalizeOptions, type Dungeon, type DungeonOptions, type Theme } from "../lib/dungeon";
 import "./Maps.css";
 
@@ -150,8 +150,19 @@ export default function Maps() {
   const user = useUser();
   const [tab, setTab] = useState<"world" | "dungeon">("world");
 
-  // World map
-  const [worldMapId, setWorldMapId] = useState<string>();
+  // World map: opens full screen on /world (src/pages/WorldMap.tsx)
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const openWorld = (cid?: string, mapId?: string) => {
+    const q = new URLSearchParams();
+    if (cid) q.set("campaign", cid);
+    if (mapId) q.set("map", mapId);
+    navigate(`/world${q.size ? `?${q}` : ""}`);
+  };
+  // Old links (campaign wizard "Weltkarte jetzt erzeugen"): /maps?campaign=<id>&new=world
+  useEffect(() => {
+    if (params.get("new") === "world") navigate(`/world${params.get("campaign") ? `?campaign=${params.get("campaign")}` : ""}`, { replace: true });
+  }, [params, navigate]);
 
   // Dungeon
   const [opts, setOpts] = useState<DungeonOptions>(() => normalizeOptions({ seed: randomSeed() }));
@@ -230,9 +241,8 @@ export default function Maps() {
   };
 
   const open = (m: SavedMap) => {
-    if (m.kind === "world-link") {
-      setTab("world");
-      setWorldMapId(m.id);
+    if ((m.kind as string) === "azgaar" || m.kind === "world-link") {
+      openWorld(campaignId || undefined, m.id);
       return;
     }
     let stored: Partial<DungeonOptions> = {};
@@ -268,9 +278,12 @@ export default function Maps() {
         <button className={tab === "dungeon" ? "active" : ""} onClick={() => setTab("dungeon")}>Dungeon / Battlemap</button>
       </div>
 
-      {/* Both tabs stay mounted so switching does not reload the world map. */}
       <section hidden={tab !== "world"}>
-        <AzgaarMap campaignId={campaignId || undefined} mapId={worldMapId} />
+        <div className="card maps-world">
+          <h3>Weltkarte</h3>
+          <p className="muted">Der Kartengenerator öffnet im Vollbild. Fünf Bereiche führen dich durch: Erstellen, Ebenen, Bearbeiten, Stil und Kampagne.</p>
+          <button className="primary" onClick={() => openWorld(campaignId || undefined)}>Weltkarte öffnen</button>
+        </div>
         <p className="muted maps-credit">
           <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">Azgaar's Fantasy Map Generator – MIT License</a>
         </p>
@@ -322,7 +335,7 @@ export default function Maps() {
         ) : (
           <>
             <div className="maps-row">
-              <select value={campaignId} onChange={(e) => { setCampaignId(e.target.value); setWorldMapId(undefined); }}>
+              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
                 <option value="">Meine Karten (privat)</option>
                 {campaigns.map((c) => <option key={c.id} value={c.id}>Kampagne: {c.name}</option>)}
               </select>
@@ -337,7 +350,7 @@ export default function Maps() {
             <ul className="maps-list">
               {saved.map((m) => (
                 <li key={m.id}>
-                  <span>{m.name} <span className="muted">· {m.kind === "world-link" ? "Welt" : "Battlemap"} · Seed {m.seed}</span></span>
+                  <span>{m.name} <span className="muted">· {m.kind === "dungeon" ? "Battlemap" : "Weltkarte"} · Seed {m.seed}</span></span>
                   <span className="maps-row">
                     <button onClick={() => open(m)}>Öffnen</button>
                     <button onClick={() => remove(m)}>Löschen</button>
