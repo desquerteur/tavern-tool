@@ -11,6 +11,8 @@ import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, hasEvocationSavant, savantPicks, validSavantSpells, type SavantSpells } from "../rules/evocationSavant";
 import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
+import { ClassOrder } from "../components/ClassOrder";
+import { orderDescription, orderExtra, orderFor, orderOptions, orderTitle, withOrder } from "../rules/classOrder";
 import { checkCantripAdvance } from "../rules/cantripExchange";
 import { MysticArcanum } from "../components/MysticArcanum";
 import { arcanumGrades, arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
@@ -160,6 +162,7 @@ export default function Builder() {
   const [name, setName] = useState("");
   const [level, setLevel] = useState(() => (params.get("level") && !id ? clampLevel(Number(params.get("level"))) : 1));
   const [className, setClassName] = useState(() => (preview ? params.get("cls") ?? "" : ""));
+  const [orderDraft, setOrderDraft] = useState<string>();
   const [speciesName, setSpeciesName] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
   const [backgroundName, setBackgroundName] = useState("");
@@ -278,6 +281,7 @@ export default function Builder() {
         setName(c.name);
         setLevel(c.level);
         setClassName(c.className);
+        setOrderDraft(undefined);
         setSpeciesName(c.species);
         setCustom(custom);
         setBackgroundName(custom ? "" : c.background);
@@ -641,7 +645,13 @@ export default function Builder() {
   const lorePicks = hasLore ? oldLore ?? loreDraft ?? [] : [];
   const lorePool = hasLore ? loreSpellOptions(R, oldLore ? level : LORE_LEVEL, chosenSpells) : [];
   const loreDone = !hasLore || validLoreSpells(lorePicks, lorePool);
-  const maxCantrips = R.cantrips(className, level);
+  const orders = orderOptions(R.id, className);
+  const sameClass = existing && existing.className === className;
+  const savedOrder = sameClass ? orderFor(R.id, className, existing.features) : undefined;
+  const order = savedOrder ?? (orderDraft && orders.includes(orderDraft) ? orderDraft : undefined);
+  // Older sheets can defer this choice without blocking unrelated edits.
+  const orderMissing = orders.length > 0 && !sameClass && !order;
+  const maxCantrips = R.cantrips(className, level) + orderExtra(order);
   const hunterWho = { ruleset: R.id, className, level, subclass: chosenSubclass };
   const hunterOptions = hunterGroups(hunterWho);
   const hunterChoices = addHunterChoices(hunterWho, existing?.hunterChoices, hunterDraft);
@@ -667,6 +677,11 @@ export default function Builder() {
   ];
   const unavailable = className === "Bard" ? chosenSpells.filter(n => !spellPool.some(s => s.name === n)) : [];
   const chosenCantrips = secrets?.cantrips ?? chosenSpells.filter((n) => levelOf(n) === 0).length;
+  // Keep the draft when changing roles so the player decides which cantrip to drop.
+  const orderCantripError = orders.length > 0 && chosenCantrips > maxCantrips && !(unchangedList && order === savedOrder)
+    ? `Höchstens ${maxCantrips} Cantrips erlaubt. Wähle die überzähligen Cantrips unter Zauber ab.`
+    : !savedOrder && orderExtra(order) && chosenCantrips < maxCantrips
+      ? `Wähle für ${order} insgesamt ${maxCantrips} Cantrips unter Zauber.` : undefined;
   const chosenLeveled = secrets?.known ?? chosenSpells.length - chosenCantrips;
   // The level selector keeps the draft, including any previously selected Secrets.
   const lostSecrets = className === "Bard" && level < 10 && (unavailable.some(n => R.getSpell(n))
@@ -675,7 +690,7 @@ export default function Builder() {
     ? "Prüfe Zauberliste und Anzahl: Magical Secrets gibt es erst ab Bardenstufe 10." : secrets?.problem;
   const spellFull = (s: SpellCard) => secrets ? !secrets.allows(s.name, s.level)
     : s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
-  const spellsDone = !isCaster || (!secretError && loreDone && savantDone && !invocationError && !arcanumError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const spellsDone = !isCaster || (!orderCantripError && !secretError && loreDone && savantDone && !invocationError && !arcanumError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
@@ -698,6 +713,7 @@ export default function Builder() {
     setOpenCard("");
     if (next === className) return;
     setClassName(next);
+    setOrderDraft(undefined);
     setClassSkills([]);
     setSpells([]);
     setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
@@ -787,6 +803,8 @@ export default function Builder() {
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
+    if (orderMissing) { setError(`Bitte die Rolle für ${orderTitle(orders[0])} wählen.`); return; }
+    if (orderCantripError) { setError(orderCantripError); return; }
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
     if (customProblem) { setError(customProblem); return; }
     if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
@@ -816,7 +834,8 @@ export default function Builder() {
       : sameProgression ? [...originFeat, ...existing.features.filter((_, i) => i !== originIndex)]
       : [...features, ...extras];
     const casterFeatures = warlock && !unchangedWarlock ? withInvocations(baseFeatures, invocations)
-      : sorcerer && !unchangedMeta ? withMeta(baseFeatures, metamagic) : baseFeatures;
+      : sorcerer && !unchangedMeta ? withMeta(baseFeatures, metamagic)
+      : order ? withOrder(baseFeatures, order) : baseFeatures;
     const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
@@ -871,7 +890,7 @@ export default function Builder() {
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
         await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : []), ...(character.loreSpells ? ["loreSpells"] : []), ...(savant ? ["savantSpells"] : [])],
-          { summary: ["Charakter erstellt", terrain, bonus, character.loreSpells?.join(", "), savant && ("Evocation Savant: " + savantNames.join(", "))].filter(Boolean).join(" · ") });
+          { summary: ["Charakter erstellt", order, terrain, bonus, character.loreSpells?.join(", "), savant && ("Evocation Savant: " + savantNames.join(", "))].filter(Boolean).join(" · ") });
         if (campaignParam) {
           // Show the new character in the campaign's party (needs membership; ignore if refused).
           await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
@@ -983,6 +1002,8 @@ export default function Builder() {
     !id && !!cls && !resolved && "Ausrüstung lädt", equipOpen.length > 0 && "Ausrüstung wählen", !masteryDone && "Weapon Mastery",
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
+    orderMissing && orderTitle(orders[0]),
+    orderCantripError,
     !loreDone && loreFeature(R),
     secretError && "Magical Secrets (Zauber)",
     metaError && "Metamagic (Zauber)",
@@ -993,7 +1014,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone && !customProblem,
+    rules: rulesReady, class: Boolean(cls) && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -1090,11 +1111,18 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
           {pickedCard(classMeta(cls.name).color, classMeta(cls.name).icon, cls.name, `Hit Die d${cls.hitDie} · ${cls.primary}`)}
+          {savedOrder ? (
+            <p className="card"><strong>{orderTitle(savedOrder)}: {savedOrder}</strong> · {orderDescription(savedOrder)}</p>
+          ) : orders.length > 0 && (<>
+            {sameClass && <p className="muted">Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.</p>}
+            <ClassOrder id={R.id} className={className} value={order} onChange={setOrderDraft} />
+            {sameClass && order && <button onClick={() => setOrderDraft(undefined)}>Später wählen</button>}
+          </>)}
           {classOptions}
         </>) : (
           <div className="bld-grid">
@@ -1439,6 +1467,7 @@ export default function Builder() {
           onChange={setLoreDraft} disabled={!!oldLore} />}
         {oldLore && !loreDone && <p role="alert">Diese Stufe erlaubt nicht alle gespeicherten Lore-Zauber.</p>}
         {secrets && <p className="muted" data-testid="bard-secrets"><strong>Magical Secrets:</strong> {secrets.hint}</p>}
+        {orderCantripError && <p role="alert">{orderCantripError}</p>}
         {(secretError || secrets?.problem) && <p role="alert">{secretError ?? secrets?.problem}</p>}
         {unavailable.map(n => <button key={n} className="ghost" onClick={() => setSpells(list => list.filter(x => x !== n))}>
           {n} entfernen (nicht in der aktuellen Auswahl)
@@ -1580,6 +1609,7 @@ export default function Builder() {
                 <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
+            {order && <p className="muted">{orderTitle(order)}: {order}</p>}
             {hasMeta && <p className="muted" data-testid="builder-metamagic">Metamagic: {metamagic.join(", ") || "keine"}</p>}
             {hasArcanum && <p className="muted">Mystic Arcanum: {arcana.join(", ") || "keine"}</p>}
             {hasInvocations && <p className="muted" data-testid="builder-invocations">Eldritch Invocations: {invocationSummary || "keine"}</p>}
@@ -1612,7 +1642,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

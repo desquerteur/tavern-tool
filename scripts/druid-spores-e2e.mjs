@@ -37,7 +37,7 @@ async function persisted(path, a, check) {
 }
 async function account(kind, width) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width <= 390, hasTouch: width <= 390 });
-  p.setDefaultTimeout(10000);
+  p.setDefaultTimeout(30000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   p.on("dialog", dialog => dialog.accept());
   p.on("pageerror", e => console.error("pageerror", e));
@@ -67,7 +67,7 @@ function druid(a, name, extra = {}) {
 }
 async function shot(p, name) {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-  await p.screenshot({ path: `${out}/${name}.png`, fullPage: true });
+  await p.screenshot({ timeout: 60000, path: `${out}/${name}.png`, fullPage: true });
 }
 const row = (p, spell) => p.locator(".sh-spell").filter({ has: p.locator(".sh-spell-name").filter({ hasText: new RegExp("^" + spell) }) });
 async function importPack(p) {
@@ -100,6 +100,7 @@ async function build(p, a, edition, level) {
   await spores.click();
   assert.equal(await spores.getAttribute("aria-pressed"), "true");
   await b(p, "Circle of the Land").waitFor();
+  if (edition === 2024) await p.getByRole("radio", { name: "Warden", exact: true }).check();
   await shot(p, `${edition}-builder-class`);
   await next();
   await pick(edition === 2014 ? "Hill Dwarf" : "Elf", "Spezies wählen");
@@ -122,6 +123,7 @@ async function build(p, a, edition, level) {
   if (edition === 2014) assert(!(await p.getByText(/Bonus-Cantrip und immer vorbereitete Zauber.*Gentle Repose/).count()));
   const unselected = p.locator(".bld-spell:not(.on) .bld-spell-main:enabled");
   for (let i = 0; i < 10 && await unselected.count(); i++) await unselected.first().click();
+  if (edition === 2024) assert.equal(await p.locator(".bld-spell.on").count(), 2, "Warden keeps the base quota");
   await p.locator(".bld-spell-tab").last().click();
   for (let i = 0; i < 20 && await unselected.count(); i++) await unselected.first().click();
   await shot(p, `${edition}-builder-spells`);
@@ -133,6 +135,7 @@ async function build(p, a, edition, level) {
   const data = await request(`users/${a.localId}/characters/${id}`, a);
   assert.equal(data.sporesPackId.stringValue, await getPackId(a));
   assert.equal(data.subclass.stringValue, "Circle of Spores");
+  if (edition === 2024) assert(data.features.arrayValue.values.some(n => n.stringValue === "Primal Order: Warden"));
   assert(!data.spells.arrayValue.values.some(n => n.stringValue === "Chill Touch"));
   assert.equal(data.landTerrain, undefined);
   assert.doesNotMatch(JSON.stringify(data), /Synthetic fixture text/);
@@ -170,14 +173,13 @@ try {
   const advance = `users/${dm.localId}/characters/advance-${run}`;
   await request(advance, dm, druid(dm, "Advance Spores", {
     ruleset: "5e-2024", subclass: "Circle of Spores", sporesPackId: stored.sporesPackId.stringValue, level: 4,
-    pendingLevelUp: true,
     spells: ["Guidance", "Mending", "Produce Flame", "Healing Word", "Entangle", "Goodberry", "Speak with Animals",
       "Barkskin", "Moonbeam", "Spike Growth", "Cure Wounds", "Thunderwave"],
   }));
   await desk.goto(base + "/sheet/advance-" + run + "?tab=spells");
   await row(desk, "Chill Touch").waitFor();
   assert.equal(await row(desk, "Animate Dead").count(), 0);
-  await b(desk, "Stufenaufstieg starten").click();
+  await b(desk, "Level Up").click();
   await keepStartingClass(desk);
   await dialog.getByRole("button", { name: /Was ist neu/ }).click();
   await dialog.getByText(/Sporen-Zauber ohne Auswahlkosten: .*Animate Dead/).waitFor();

@@ -1,3 +1,5 @@
+import { ClassOrder } from "../components/ClassOrder";
+import { orderExtra, orderFor, orderOptions, orderTitle, withOrder } from "../rules/classOrder";
 import { eligibleFeat, ownsChoice, styleChoices } from "../rules/featEligibility";
 import { bardSecrets, secretGain } from "../rules/bardSecrets";
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
@@ -115,6 +117,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const total = advance?.step.level ?? next;
   const method: HpMethod = p.hpMethod ?? "average";
   const features = c.features ?? [];
+  const [orderEdit, setOrderEdit] = useState<string>();
+  const currentOrder = orderFor(R.id, c.className, features);
+  const allowOrder = mode === "level" && !currentOrder && orderOptions(R.id, c.className).length > 0;
+  const order = allowOrder ? orderEdit : currentOrder;
 
   const subOptions = useMemo(() => subclassOptions(c.className, p.imported, p.allowImported, R.id), [c.className, p.imported, p.allowImported, R]);
   const subLevel = subclassLevelFor(c.className, R.id);
@@ -277,7 +283,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const grant = secrets ? secretGain(R, next, newAbilities) : 0;
   const cantripsNow = secrets?.cantrips ?? spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = secrets?.known ?? spells.filter((s) => levelOf(s) > 0).length;
-  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
+  const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) + orderExtra(order) - cantripsNow) : 0;
   const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? (advance?.step.spellbookAdditions ?? 2) : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
   const pool = useMemo(() => {
     if (!isCaster) return [];
@@ -343,6 +349,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         return p.featsAllowed && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
+          && (!allowOrder || c.level > 0 || !!order)
           && (!advance || advance.trainingDone(entry))
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
@@ -372,6 +379,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const addedFeatures: string[] = [
     ...(subInfo && !subInfo.srd && !subInfo.spores ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
     ...(style ? [choiceTag(style, "Fighting Style")] : []),
+    ...(orderEdit && allowOrder ? withOrder([], orderEdit) : []),
     ...selectedFeat,
   ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
 
@@ -380,6 +388,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (mode === "level") out.push(`Stufe ${root.level} → ${total}`);
     if (advance?.mixed) out.push(`${c.className}: ${c.level || "Neu"} → ${next}`);
     if (advance?.step.training?.proficiencies.length) out.push("Übung: " + advance.step.training.proficiencies.join(", "));
+    if (orderEdit && allowOrder) out.push(orderTitle(orderEdit) + ": " + orderEdit);
     if (entry.skill) out.push("Fertigkeit: " + entry.skill);
     if (entry.instrument) out.push("Musikinstrument: " + entry.instrument);
     if (prepareWizard) out.push("Vorbereitet: " + prepared.join(", "));
@@ -465,7 +474,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -861,6 +870,17 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}
             edition={R.id} level={next} />}
           {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}
+          {allowOrder && <>
+            {c.level > 0 && <p className="muted">Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.</p>}
+            <ClassOrder id={R.id} className={c.className} value={orderEdit} onChange={choice => {
+              setOrderEdit(choice);
+              setNewSpells(list => list.filter(n => levelOf(n) !== 0));
+            }} />
+            {c.level > 0 && orderEdit && <button onClick={() => {
+              setOrderEdit(undefined);
+              setNewSpells(list => list.filter(n => levelOf(n) !== 0));
+            }}>Später wählen</button>}
+          </>}
           {renderFeatures()}
         </>}
         {((step === "features" && mode === "subclass" && needsLore) || (step === "spells" && (needsLore || mayReplaceLore))) &&

@@ -1,3 +1,4 @@
+import { orderBonus, orderDescription, orderExtra, orderFor, orderTitle } from "../rules/classOrder";
 import { sameCastingSource } from "../lib/advancement";
 import { arcanumKey, claimArcanum } from "../lib/mysticArcanumPlay";
 import { arcanumGrades, arcanumProblem, castableArcana, warlockTrack, withArcanum } from "../rules/mysticArcanum";
@@ -28,7 +29,7 @@ import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../r
 import Inventory from "../components/Inventory";
 import { attackAbilityMod, chosenMasteries, isMasteryProperty, MASTERY_TEXT, masteryCount, masteryNumbers, masterySwapLimit, masteryWeapon, validMasterySwap } from "../rules/weaponMastery";
 import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
-import { characterArmorClass, effectiveAbilities, itemAttacks, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
+import { characterArmorClass, effectiveAbilities, itemAttacks, revisedAttackFor, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
 import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -59,7 +60,7 @@ import { normalizeRuleset, useRules } from "../rules";
 import LevelUp from "./LevelUp";
 import { subclassLevelFor, subclassOptions } from "../lib/levelup";
 import {
-  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, parseWeapon,
+  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, parseWeapon,
   type SheetCharacter,
 } from "./sheetData";
 import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
@@ -387,7 +388,9 @@ export default function Sheet() {
   const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
   const expertise = [...new Set(paths.flatMap(t => t.expertise ?? []))];
   const jack = paths.some(t => t.className === "Bard" && t.level >= 2) ? Math.floor(prof / 2) : 0;
+  const orders = paths.map(t => orderFor(R.id, t.className, t.features));
   const skillMod = (s: string) => mod(abil[SKILLS[s]]) + checkItem
+    + orderBonus(orders, s, mod(abil.wis))
     + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack + champion.checkBonus(SKILLS[s], prof, jack > 0));
   const expertiseMax = paths.reduce((sum, t) => sum + R.expertiseCount(t.className, t.level), 0);
   const expertiseOptions = skillProfs.filter((s) =>
@@ -1031,7 +1034,8 @@ export default function Sheet() {
     name === "Eldritch Blast" && beams > 1 ? beams + " Strahlen · einzeln würfeln" : "",
     !feat && invocations.repelling(name) ? "Repelling Blast" : "",
   ].filter(Boolean).join(" · ");
-  const cantripMax = R.cantrips(sourceClass.className, sourceClass.level);
+  const cantripMax = R.cantrips(sourceClass.className, sourceClass.level)
+    + orderExtra(orderFor(R.id, sourceClass.className, sourceClass.features));
   const { count: prepMax, kind: spellCountKind } = R.spellCount(sourceClass.className, sourceClass.level, abil);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
   const bookMax = 6 + 2 * (sourceClass.level - 1);
@@ -1046,7 +1050,7 @@ export default function Sheet() {
   const pSpells = (lvlDraft?.spells ?? spells).filter((s) => !pGains.fixed.has(s));
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
   const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
-  const pCantripMax = R.cantrips(c.className, pLevel);
+  const pCantripMax = R.cantrips(c.className, pLevel) + orderExtra(orderFor(R.id, c.className, features));
   const pPrepMax = R.spellCount(c.className, pLevel, abil).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
   const pSecrets = lvlDraft ? bardSecrets(R, c.className, pLevel, abil, pSpells, levelOf) : starterCasting ? secrets : undefined;
@@ -1351,15 +1355,8 @@ export default function Sheet() {
     const w = parseWeapon(item);
     if (!w) return [];
     const { weapon, magic } = w;
-    const str = mod(ce.abilities.str), dex = mod(ce.abilities.dex);
-    const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
-    const proficient = weapon.simple || tracks.some(t => MARTIAL_CLASSES.includes(t.className))
-      || (["Rogue", "Bard", "Monk"].includes(c.className) && (weapon.finesse || weapon.light));
-    const hit = abil + (proficient ? prof : 0) + magic;
-    const dmgBonus = abil + magic;
     const label = w.key.replace(/\b\w/g, (ch) => ch.toUpperCase()) + (magic ? ` +${magic}` : "");
-    const dmgExpr = (dice: string) => (dice === "1" ? `${Math.max(1, 1 + dmgBonus)}` : `${dice}${dmgBonus ? (dmgBonus > 0 ? "+" : "") + dmgBonus : ""}`);
-    return [{ key: `${item}-${i}`, label, weapon, hit, ability: undefined, dmg: dmgExpr(weapon.dmg), vers: weapon.versatile ? dmgExpr(weapon.versatile) : undefined }];
+    return [{ key: `${item}-${i}`, ...revisedAttackFor(ce, weapon, { hit: magic, dmg: magic }, label) }];
   });
   const unarmed = legacyRules ? legacyUnarmedAttack(ce, martialArts) : { ability: undefined, hit: mod(abil.str) + prof, dmg: String(Math.max(1, 1 + mod(abil.str))) };
   const equippedAttacks = itemAttacks(R.id, ce, items, martialArts);
@@ -1734,6 +1731,10 @@ export default function Sheet() {
     </div>
   );
 
+  const featureLabel = (label: string) => {
+    const role = orders.find(o => o && label === orderTitle(o) + ": " + o);
+    return role ? <><strong>{label}</strong> · {orderDescription(role)}</> : label;
+  };
   const speciesOnly = otherFeatures.filter((f) => !species?.traits.includes(f));
   const featuresPanel = (
     <div className="sh-panel">
@@ -1774,7 +1775,7 @@ export default function Sheet() {
             <details key={f.level + f.name} className="sh-feature">
               <summary><span className="sh-lv">Lv {f.level}</span> {f.name}</summary><p className="muted">{f.summary}</p>
             </details>)}
-          {!!extras.length && <ul className="sh-list">{extras.map(f => <li key={f}>{f}</li>)}</ul>}
+          {!!extras.length && <ul className="sh-list">{extras.map(f => <li key={f}>{featureLabel(f)}</li>)}</ul>}
         </section>;
       })}
       {species && (
@@ -1786,7 +1787,7 @@ export default function Sheet() {
       {speciesOnly.length > 0 && (
         <>
           <h4 className="sh-sub">Feats & weitere Merkmale</h4>
-          <ul className="sh-list">{speciesOnly.map((f) => <li key={f}>{f}</li>)}</ul>
+          <ul className="sh-list">{speciesOnly.map((f) => <li key={f}>{featureLabel(f)}</li>)}</ul>
         </>
       )}
     </div>

@@ -289,3 +289,11 @@ Keep Mystic Arcanum outside Pact Magic counts. Use the existing stacked picker,
 one labeled select per grade, the count in the heading, and muted spell metadata.
 On the sheet, group Arcana under their own heading. Show grade and availability
 in text next to the standard cast control; do not rely on color alone.
+
+## Divine and Primal Orders
+
+Use the same stacked card in the builder and level-up wizard. Each option
+has a native radio control with a full wrapping label, bold English role
+name and muted German explanation. A saved role becomes read-only text.
+Keep the extra cantrip in the ordinary class quota. Display the role and
+its benefits under the corresponding class rather than a global badge.

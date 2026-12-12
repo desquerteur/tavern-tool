@@ -1,3 +1,4 @@
+import { martialOrder } from "./classOrder";
 // Structured inventory: SRD items (presets from the edition's catalog) and custom items, their
 // equip/attunement state and the effects they have on the sheet while equipped.
 // Catalog data: src/data/items/srd-5e-2014.json (SRD 5.1) and srd-5e-2024.json (SRD 5.2.1), CC-BY-4.0.
@@ -260,13 +261,13 @@ export function toWeapon(w: ItemWeapon): Weapon {
 const damageExpression = (dice: string, bonus: number, min: number) => dice === "1" ? String(Math.max(min, 1 + bonus))
   : dice + (bonus ? (bonus > 0 ? "+" : "") + bonus : "");
 
-type Attacker = { progression?: ClassProgression; className: string; species: string; level: number; abilities: Abilities };
+type Attacker = { features?: string[]; progression?: ClassProgression; className: string; species: string; level: number; abilities: Abilities };
 
 /** SRD 5.2 weapon attack (same rules as the sheet's free-text weapons). */
 export function revisedAttackFor(c: Attacker, weapon: Weapon, bonus: { hit: number; dmg: number }, label: string, proficientOverride?: boolean) {
   const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
   const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
-  const proficient = proficientOverride ?? (weapon.simple || (c.progression?.order ?? [c.className]).some(name => MARTIAL_CLASSES.includes(name))
+  const proficient = proficientOverride ?? (weapon.simple || martialOrder(c) || (c.progression?.order ?? [c.className]).some(name => MARTIAL_CLASSES.includes(name))
     || (["Rogue", "Bard", "Monk"].includes(c.className) && (!!weapon.finesse || !!weapon.light)));
   return {
     weapon, label, ability: undefined as string | undefined,

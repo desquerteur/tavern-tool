@@ -17,7 +17,7 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses | custom-background, starting-equipment, builder flows | Human Versatile, some background bonus distributions and high-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs | advancement, pending-edits, feat-eligibility | First-level styles, order choices, extra skills and some feat spells |
+| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Divine and Primal Orders | advancement, pending-edits, feat-eligibility, class-order | First-level styles, extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap | Wizard rest exchanges, style cantrips and conditional effects |
 
@@ -468,3 +468,22 @@ grade counter, not a new pool; swapping spells cannot refresh the counter.
 A Long Rest restores it. No automatic backfill: older characters can complete
 choices during advancement or, for a primary Warlock with edit permission,
 on the spell panel. Locked single-class rebuilds go through the DM.
+
+## Divine Order and Primal Order (2024 only)
+
+SRD 5.2.1, Cleric and Druid, level 1. New characters and first multiclass
+entries select one role. The choice lives in that class's feature list.
+Existing sheets without a choice can defer it or fill it in on their next
+class level or in the single-class builder. An existing role stays fixed.
+
+- Protector and Warden grant Martial Weapon proficiency for revised rolls.
+  Explicit custom-item overrides still win. Heavy (Protector) and Medium
+  (Warden) Armor training appears on the sheet; restrictions for wearing
+  armor without training remain table-adjudicated. Training adds no AC.
+- Thaumaturge and Magician add one ordinary class cantrip, eligible for later
+  exchanges. They add the effective Wisdom modifier (minimum +1 per role)
+  to Intelligence checks for Arcana and Religion or Arcana and Nature,
+  respectively. A character with both adds both bonuses to Arcana only.
+- Regression checks: class-order.test.ts and signed-in druid-land,
+  druid-spores and cantrip-swap E2Es. The SRD class tables stay unchanged;
+  the relevant track's role augments its ordinary cantrip allowance.

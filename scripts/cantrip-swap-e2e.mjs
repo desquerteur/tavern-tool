@@ -78,11 +78,11 @@ async function sheet(p, expected) {
   assert.deepEqual(names.sort(), [...expected].sort(), "exact spell rows after reload");
 }
 
-async function advance(fixture, { legacy = false, secondary = false, width = 1440 } = {}) {
+async function advance(fixture, { legacy = false, secondary, width = 1440 } = {}) {
   const { cls, cantrips, first, learn, remove, add } = fixture;
-  const starter = secondary ? cleric : fixture;
+  const starter = secondary?.from ?? fixture;
   const initial = [...starter.cantrips, ...starter.first];
-  const id = (legacy ? "2014-" : "2024-") + (secondary ? "Cleric-" : "") + cls;
+  const id = (legacy ? "2014-" : "2024-") + (secondary ? starter.cls + "-" : "") + cls;
   const [p, user] = await account(id, width);
   const path = "users/" + user.localId + "/characters/" + id;
   try {
@@ -98,12 +98,18 @@ async function advance(fixture, { legacy = false, secondary = false, width = 144
     if (secondary) {
       // Create the second track through the real advancement flow. Both tracks know Guidance.
       const entry = await openWizard(p, cls);
+      assert(await b(entry, "Weiter").isDisabled(), "secondary class entry requires an order");
+      await entry.getByRole("radio", { name: secondary.choice, exact: true }).check();
       await b(entry, "Weiter").click();
       await pick(entry, "Cantrips", cantrips);
       await pick(entry, "Grad 1", first);
       assert.equal(await entry.getByLabel("Cantrip ersetzen").count(), 0, "no exchange on entry");
       await b(entry, "Weiter").click();
       await save(p, entry);
+      for (const skill of ["Arcana", secondary.skill]) {
+        const row = p.locator(".sh-row").filter({ has: p.getByText(skill, { exact: true }) });
+        assert.equal(await row.locator(".sh-row-val").textContent(), "+3", "secondary order bonus: " + skill);
+      }
     }
 
     const d = await openWizard(p, cls);
@@ -138,6 +144,8 @@ async function advance(fixture, { legacy = false, secondary = false, width = 144
       const progression = saved.progression.mapValue.fields;
       assert.equal(Number(progression.levels.mapValue.fields[cls].integerValue), 2);
       track = progression.secondary.mapValue.fields[cls].mapValue.fields;
+      assert(strings(track.features).includes(secondary.title + ": " + secondary.choice), "second level retained order");
+      assert.deepEqual(strings(saved.features), [], "order belongs only to the new class");
       assert.deepEqual(strings(saved.spells), initial, "starter retained Guidance and all other picks");
       const source = p.getByLabel("Zauberklasse");
       await source.selectOption(starter.cls);
@@ -164,7 +172,13 @@ try {
   await advance(sorcerer);
   await advance(warlock, { width: 390 });
   await advance({ ...sorcerer, learn: ["Shield"] }, { legacy: true });
-  await advance(druid, { secondary: true });
+  // The extra cantrip is an ordinary pick and may be exchanged on the next level.
+  await advance({ ...druid, cantrips: [...druid.cantrips, "Mending"] }, {
+    secondary: { from: cleric, title: "Primal Order", choice: "Magician", skill: "Nature" },
+  });
+  await advance({ ...cleric, cantrips: [...cleric.cantrips, "Mending"], remove: "Mending" }, {
+    secondary: { from: druid, title: "Divine Order", choice: "Thaumaturge", skill: "Religion" },
+  });
 } finally {
   await browser.close();
 }

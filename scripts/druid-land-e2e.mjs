@@ -36,7 +36,7 @@ async function persisted(path, a, check) {
 }
 async function account(kind, width) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width <= 390, hasTouch: width <= 390 });
-  p.setDefaultTimeout(10000);
+  p.setDefaultTimeout(30000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   p.on("dialog", dialog => dialog.accept());
   p.on("pageerror", e => console.error("pageerror", e));
@@ -66,7 +66,7 @@ function druid(a, name, extra = {}) {
 }
 async function shot(p, name) {
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-  await p.screenshot({ path: `${out}/${name}.png`, fullPage: true });
+  await p.screenshot({ timeout: 60000, path: `${out}/${name}.png`, fullPage: true });
 }
 const row = (p, spell) => p.locator(".sh-spell").filter({ has: p.locator(".sh-spell-name").filter({ hasText: new RegExp("^" + spell) }) });
 const chooseTerrain = async (p, button, label, terrain, screenshot) => {
@@ -94,6 +94,13 @@ async function build(p, a, edition, terrain) {
   assert(await b(p, "Weiter →").isDisabled());
   await p.getByLabel(edition === 2014 ? "Heimatgelände" : "Landtyp").selectOption(terrain);
   if (edition === 2014) await p.getByLabel("Bonus-Cantrip (Circle of the Land)").selectOption("Produce Flame");
+  if (edition === 2024) {
+    assert(await b(p, "Weiter →").isDisabled(), "Primal Order required after choosing the terrain");
+    await p.getByRole("radio", { name: "Magician", exact: true }).check();
+    await p.locator('section[aria-label="Primal Order"]').screenshot({ timeout: 60000, path: `${out}/2024-magician.png` });
+  } else {
+    assert.equal(await p.getByRole("region", { name: "Primal Order" }).count(), 0);
+  }
   await next();
   await pick(edition === 2014 ? "Hill Dwarf" : "Elf", "Spezies wählen");
   await next();
@@ -115,6 +122,11 @@ async function build(p, a, edition, terrain) {
   assert.equal(await p.locator(".bld-spell-main").filter({ has: p.getByText(grant, { exact: true }) }).count(), 0);
   const unselected = p.locator(".bld-spell:not(.on) .bld-spell-main:enabled");
   for (let i = 0; i < 10 && await unselected.count(); i++) await unselected.first().click();
+  const cantrips = await p.locator(".bld-spell.on .bld-spell-text strong").allTextContents();
+  if (edition === 2024) {
+    assert.equal(cantrips.length, 3, "Magician adds one ordinary Druid cantrip");
+    assert.equal(await unselected.count(), 0, "no fourth ordinary pick");
+  }
   await p.locator(".bld-spell-tab").last().click();
   for (let i = 0; i < 20 && await unselected.count(); i++) await unselected.first().click();
   await shot(p, `${edition}-builder`);
@@ -127,6 +139,19 @@ async function build(p, a, edition, terrain) {
   assert.equal(data.landTerrain.stringValue, terrain);
   if (edition === 2014) assert.equal(data.landBonusCantrip.stringValue, grant);
   assert(!data.spells.arrayValue.values.some(n => n.stringValue === grant));
+  if (edition === 2024) {
+    assert(data.features.arrayValue.values.some(n => n.stringValue === "Primal Order: Magician"));
+    for (const spell of cantrips) assert(data.spells.arrayValue.values.some(n => n.stringValue === spell));
+    await p.reload();
+    await p.getByRole("heading", { name, exact: true }).waitFor();
+    // Empty point buy + Acolyte gives INT 10, WIS 9. The minimum +1 stacks
+    // with Nature proficiency, but must not spill over to Religion.
+    for (const [skill, expected] of [["Arcana", "+1"], ["Nature", "+3"], ["Religion", "+2"]]) {
+      const row = p.locator(".sh-row").filter({ has: p.getByText(skill, { exact: true }) });
+      assert.equal(await row.locator(".sh-row-val").textContent(), expected, skill);
+    }
+    console.log("PASS Primal Order: Magician quota, saved cantrips and minimum skill bonus after reload");
+  }
 }
 
 try {

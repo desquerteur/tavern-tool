@@ -1,3 +1,4 @@
+import { checkOrders } from "../rules/classOrder";
 import { checkCantripAdvance } from "../rules/cantripExchange";
 import { checkArcanumAdvance } from "../rules/mysticArcanum";
 import { checkBardAdvance } from "../rules/bardSecrets";
@@ -29,6 +30,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
+    checkOrders(rules, current, { ...current, ...patch }, patch.level === undefined ? "none" : patch.progression?.last ?? current.className);
     checkCantripAdvance(rules, current, patch);
     checkArcanumAdvance(rules, current, patch);
     checkInvocationAdvance(rules, current, patch);
