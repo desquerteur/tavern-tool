@@ -2,7 +2,7 @@ import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { parseWeapon, MARTIAL_CLASSES, type Weapon } from "../pages/sheetData";
 
-type Attacker = Pick<Character, "className" | "species" | "level" | "abilities">;
+type Attacker = Pick<Character, "className" | "species" | "level" | "abilities" | "progression">;
 
 // SRD 5.1 (CC-BY-4.0), Equipment and Classes. Base weapon entries with no
 // edition differences are shared; 2024 firearms are not part of this catalog.
@@ -63,16 +63,18 @@ export function legacyWeaponAttack(c: Attacker, item: string, martialArtsEnabled
  */
 export function legacyAttackFor(c: Attacker, key: string, weapon: Weapon, bonus: { hit: number; dmg: number },
   martialArtsEnabled: boolean, label: string, proficientOverride?: boolean) {
-  const proficient = proficientOverride ?? (MARTIAL_CLASSES.includes(c.className)
+  const proficient = proficientOverride ?? ((c.progression?.order ?? [c.className]).some(name => MARTIAL_CLASSES.includes(name))
+    || (weapon.simple && (c.progression?.levels.Warlock || c.progression?.levels.Monk))
+    || (key === "shortsword" && !!c.progression?.levels.Monk)
     || (weapon.simple && SIMPLE.includes(c.className))
     || !!CLASS_WEAPONS[c.className]?.includes(key)
     || !!RACE_WEAPONS[c.species]?.includes(key));
-  const martialArts = martialArtsEnabled && c.className === "Monk"
+  const martialArts = martialArtsEnabled && (c.className === "Monk" || !!c.progression?.levels.Monk)
     && (key === "shortsword" || (weapon.simple && !weapon.ranged && key !== "greatclub"));
   const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
   const useDex = weapon.finesse || martialArts ? dex > str : !!weapon.ranged;
   const abil = useDex ? dex : str;
-  const die = (base: string) => martialArts ? betterDie(base, martialArtsDie(c.level)) : base;
+  const die = (base: string) => martialArts ? betterDie(base, martialArtsDie(c.progression?.levels.Monk ?? c.level)) : base;
   return {
     weapon,
     label,
@@ -84,10 +86,10 @@ export function legacyAttackFor(c: Attacker, key: string, weapon: Weapon, bonus:
 }
 
 export function legacyUnarmedAttack(c: Attacker, martialArtsEnabled = false) {
-  const martialArts = martialArtsEnabled && c.className === "Monk";
+  const martialArts = martialArtsEnabled && (c.className === "Monk" || !!c.progression?.levels.Monk);
   const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
   const useDex = martialArts && dex > str;
   const bonus = useDex ? dex : str;
   return { ability: useDex ? "DEX" : "STR", hit: bonus + profBonus(c.level),
-    dmg: damageExpression(martialArts ? martialArtsDie(c.level) : "1", bonus) };
+    dmg: damageExpression(martialArts ? martialArtsDie(c.progression?.levels.Monk ?? c.level) : "1", bonus) };
 }

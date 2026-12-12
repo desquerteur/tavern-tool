@@ -59,6 +59,11 @@ test("a locked HP roll must match character, campaign, key, die and total", () =
   const roll: RollRecord = { uid: "player", campaignId: "group", characterId: "hero", key: lock.key,
     sides: 8, dice: [4], total: 4, label: "HP", reset: false };
   assert.equal(lockedHpValue(roll, lock), 4);
+  const target = { ...lock, targetClass: "Bard", startingClass: "Monk" };
+  assert.throws(() => lockedHpValue(roll, target));
+  assert.throws(() => lockedHpValue({ ...roll, advancementClass: "Monk" }, target));
+  assert.equal(lockedHpValue({ ...roll, advancementClass: "Bard" }, target), 4);
+  assert.equal(lockedHpValue(roll, { ...target, targetClass: "Monk" }), 4);
   assert.throws(() => lockedHpValue(undefined, lock));
   for (const change of [{ reset: true }, { uid: "another" }, { key: "hero_hp6" }, { campaignId: null },
     { characterId: "other" }, { sides: 10 }, { sides: 6 }, { dice: [4, 4] }, { drop: 0 }, { total: 5 },

@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Start Firebase auth/firestore for demo-tavern and dev Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -191,6 +192,7 @@ try {
   await p.goto(base + "/sheet/" + old);
   for (const level of [2,3,4]) {
     await b(p,"Level Up").click();
+    await keepStartingClass(p);
     const modal = p.getByRole("dialog");
     const roll = modal.getByRole("button",{name:/würfeln \(einmalig\)/});
     if(await roll.count()) await roll.click();
@@ -246,6 +248,7 @@ try {
     const wisMod = Math.floor((+before.abilities.mapValue.fields.wis.integerValue - 10) / 2);
     const need = Math.max(0, Math.max(1, level + wisMod) - ordinary);
     await b(p,"Level Up").click();
+    await keepStartingClass(p);
     const modal = p.getByRole("dialog");
     const roll = modal.getByRole("button",{name:/würfeln \(einmalig\)/});
     if (await roll.count()) await roll.click();

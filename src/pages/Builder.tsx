@@ -18,7 +18,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
-import { characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
+import { BuilderConflict, characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { PENDING_EDIT_KEYS } from "../lib/pendingEdits";
 import { attachCharacter, refFromCharacter } from "../lib/campaigns";
 import { watchPackEntries, type ContentEntry } from "../lib/contentPacks";
@@ -140,6 +140,7 @@ export default function Builder() {
   const [ruleset, setRuleset] = useState<Ruleset>(() => normalizeRuleset(params.get("ruleset") ?? DEFAULT_RULESET));
   const { rules: R, ready: rulesReady } = useRules(ruleset);
   const [existing, setExisting] = useState<Character>();
+  const [conflictId, setConflictId] = useState<string>();
   const [loading, setLoading] = useState(Boolean(id));
   const [loadedCampaign, setLoadedCampaign] = useState<string>();
   const [campaignError, setCampaignError] = useState("");
@@ -238,11 +239,17 @@ export default function Builder() {
 
   useEffect(() => {
     if (!id || !user) return;
+    setConflictId(undefined);
     getDoc(characterRef(user.uid, id)).then(async (snap) => {
       if (!snap.exists()) {
         setError("Charakter nicht gefunden.");
       } else {
         const c = snap.data() as Character;
+        if (c.progression !== undefined) {
+          setConflictId(id);
+          setLoading(false);
+          return;
+        }
         const rs = normalizeRuleset(c.ruleset);
         const r = await loadRules(rs);
         const sp = r.getSpecies(c.species);
@@ -819,7 +826,7 @@ export default function Builder() {
             changes[k] === undefined ? null : changes[k]])), at: Date.now(), by: user.uid, byName: byName ?? "",
         };
       }
-      await updateCharacterFields(user.uid, id, direct);
+      await updateCharacterFields(user.uid, id, direct, existing);
       await logChange(user.uid, id, user.uid, byName, keys, {
         pending: mech.length > 0,
         summary: mech.length ? `Wartet auf Freigabe durch den DM: ${labelKeys(mech)}` : `Bearbeitet: ${labelKeys(keys)}`,
@@ -829,11 +836,22 @@ export default function Builder() {
       }
       navigate(`/sheet/${id}${mech.length ? "?pending=1" : ""}`);
     } catch (e) {
+      if (e instanceof BuilderConflict) setConflictId(id ?? draftId ?? undefined);
       setError(`Speichern fehlgeschlagen: ${(e as Error).message}`);
       setSaving(false);
     }
   }
 
+  if (user && conflictId && conflictId === (id ?? draftId)) {
+    return <div className="bld-page">
+      <div className="card bld-signin">
+        <h1>Im Charakterbogen fortfahren</h1>
+        <p>Der Charakter ist bereits gespeichert. Der Editor für einzelne Klassen kann eine neue Klassenverteilung nicht übernehmen.</p>
+        <p>Öffne den aktuellen Bogen und wähle dort beim Stufenaufstieg die gewünschte Klasse.</p>
+        <Link className="btn" to={`/sheet/${conflictId}`}>Zum Charakterbogen</Link>
+      </div>
+    </div>;
+  }
   if (campaignError) return <p className="card" role="alert">{campaignError}</p>;
   if (!rulesReady || user === undefined || (user && (loading || (campaignId && loadedCampaign !== campaignId)))) return <div className="bld-page muted">Lädt…</div>;
   if (user === null && !preview) {

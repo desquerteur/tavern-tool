@@ -181,9 +181,41 @@ allowlist is checked against the revised catalog by the unit suite. General play
 remains table-adjudicated. Run `node scripts/class-resources-e2e.mjs <output-directory>`
 with the isolated emulators and Vite below for signed-in player and DM checks.
 
+## Multiclass progression
+
+Sources: SRD 5.1 pp. 56–58; SRD 5.2.1 pp. 24–26 and each class's entry training.
+On a solo sheet or when the campaign enables multiclassing, **Level Up** offers the current
+class and eligible new classes. The first step in another class requires the pre-advance
+ability scores of all involved classes, honors the campaign allowlist and uses the new die,
+not maximum starting HP. Finish outstanding builder requests and a due starter subclass first.
+A locked roll binds the target class as well as character, campaign, total level and die size.
+
+| Scope | Basis | Regression checks |
+| --- | --- | --- |
+| Character | Total level (cap 20), proficiency, XP, cantrip scaling, retroactive Constitution | class-step, advancement |
+| Class | Hit Die, feature, subclass, ASI, expertise, mastery, learning and training | class-advance, multiclass |
+| Casting | Source-specific spell lists and ability; shared slots, separate Pact pool | multiclass, sheet-progression |
+| Recovery | Class counters, species once, Hit Dice by size, shared 2014 Channel Divinity | multiclass-recovery, sheet-progression |
+| Persistence | Reviewed transaction, campaign recheck, immutable other tracks, copy, rest | campaign-multiclass, multiclass-rules, multiclass-e2e |
+
+No migration is required. The starting class retains its fields. A first secondary level adds
+`progression` (acquisition order, levels, last advanced class and secondary choices).
+`hitDiceSpent` groups spent dice by size. If a partial Long Rest allows a choice,
+`pendingHitDiceRecovery` is resolved on the sheet before spending more dice.
+
+Scope: SRD classes and subclasses only. Mixed sheets cannot be rebuilt in the single-class
+builder. Secondary spell selections and preparation are edited during advancement only;
+secondary subclass rest swaps, Natural Recovery and mastery swaps are not automated.
+The starting class retains its own special rests. AC formulas do not stack. Features that
+modify one another and conditional benefits still require adjudication at the table.
+
+Run the Firestore suites sequentially: `node --test --test-concurrency=1 tests/*-rules.test.mjs tests/rules.test.mjs`
+inside the demo-tavern Firestore emulator. For signed-in checks use
+`node scripts/multiclass-e2e.mjs` with local Auth, Firestore and Vite as below.
+
 ## Deliberate limits
 
-This is a guided single-class SRD workflow, not a complete automated VTT rules
+This is a guided SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
 effects. Counters automate recovery, not eligibility or action costs. Feats,
 invocations and many class/subclass choices still require manual adjudication
@@ -193,7 +225,7 @@ most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
 bonus spells. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
-Multiclass progression is not supported by this wizard. The Rules page filters bundled and imported entries by active edition. Rules,
+The Rules page filters bundled and imported entries by active edition. Rules,
 monsters and items link to the official SRD landing page rather than mixing
 editions. The 2014 sheet leaves fighting style bonuses,
   situational weapon properties, special effects (such as Net restraint), and

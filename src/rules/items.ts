@@ -1,7 +1,7 @@
 // Structured inventory: SRD items (presets from the edition's catalog) and custom items, their
 // equip/attunement state and the effects they have on the sheet while equipped.
 // Catalog data: src/data/items/srd-5e-2014.json (SRD 5.1) and srd-5e-2024.json (SRD 5.2.1), CC-BY-4.0.
-import { mod, type Abilities, type Ability } from "../lib/types";
+import { mod, type Abilities, type Ability, type ClassProgression } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { MARTIAL_CLASSES, type Weapon } from "../pages/sheetData";
 import { legacyAttackFor } from "./legacyAttacks";
@@ -235,10 +235,16 @@ export function armorClass(input: AcInput): { total: number; parts: Source[]; ar
 
 /** A character's Armor Class from free-text lines and structured items (sheet, builder and level-up use this). */
 export function characterArmorClass(R: Pick<RulesEngine, "id" | "armorClass">,
-  c: { className: string; level: number; subclass?: string; abilities: Abilities }, equipment: string[], items: InventoryItem[]) {
+  c: { className: string; level: number; subclass?: string; abilities: Abilities;
+    tracks?: readonly { className: string; level: number; subclass?: string }[] }, equipment: string[], items: InventoryItem[]) {
+  // 2014: only the first source grants Unarmored Defense. AC formulas never stack.
+  const paths = c.tracks ?? [c];
+  const defense = paths.find(t => ["Barbarian", "Monk"].includes(t.className));
+  const options = paths.filter(t => R.id !== "5e-2014" || t === defense || !["Barbarian", "Monk"].includes(t.className));
   return armorClass({
     edition: R.id, abilities: effectiveAbilities(R.id, c.abilities, items).abilities, equipment, items,
-    unarmored: (a, shield) => R.armorClass(shield ? ["Shield"] : [], a, c.className, c.level, c.subclass) - (shield ? 2 : 0) + shield,
+    unarmored: (a, shield) => Math.max(...options.map(t =>
+      R.armorClass(shield ? ["Shield"] : [], a, t.className, t.level, t.subclass))) - (shield ? 2 : 0) + shield,
   });
 }
 
@@ -254,13 +260,13 @@ export function toWeapon(w: ItemWeapon): Weapon {
 const damageExpression = (dice: string, bonus: number, min: number) => dice === "1" ? String(Math.max(min, 1 + bonus))
   : dice + (bonus ? (bonus > 0 ? "+" : "") + bonus : "");
 
-type Attacker = { className: string; species: string; level: number; abilities: Abilities };
+type Attacker = { progression?: ClassProgression; className: string; species: string; level: number; abilities: Abilities };
 
 /** SRD 5.2 weapon attack (same rules as the sheet's free-text weapons). */
 export function revisedAttackFor(c: Attacker, weapon: Weapon, bonus: { hit: number; dmg: number }, label: string, proficientOverride?: boolean) {
   const str = mod(c.abilities.str), dex = mod(c.abilities.dex);
   const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
-  const proficient = proficientOverride ?? (weapon.simple || MARTIAL_CLASSES.includes(c.className)
+  const proficient = proficientOverride ?? (weapon.simple || (c.progression?.order ?? [c.className]).some(name => MARTIAL_CLASSES.includes(name))
     || (["Rogue", "Bard", "Monk"].includes(c.className) && (!!weapon.finesse || !!weapon.light)));
   return {
     weapon, label, ability: undefined as string | undefined,

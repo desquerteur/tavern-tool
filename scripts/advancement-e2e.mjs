@@ -50,6 +50,9 @@ async function open(p, id) {
   // A campaign sheet only enables rests after receiving its settings.
   await b(p, "☾ Kurze Rast").and(p.locator(":enabled")).waitFor();
   await b(p, "Level Up").click();
+  if (id === "solo" || id === "damage") {
+    await p.locator(".lu-row").filter({ hasText: "Fighter" }).click();
+  }
   await dialog(p).waitFor();
 }
 async function review(p) {

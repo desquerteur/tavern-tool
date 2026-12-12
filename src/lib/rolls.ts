@@ -12,6 +12,7 @@ import { rollDie } from "./dice";
 import { emitRoll } from "./rollEvents";
 
 export interface RollRecord {
+  advancementClass?: string;
   uid: string;
   key: string;
   label: string;
@@ -78,7 +79,7 @@ export const isOpen = (r?: RollRecord | null) => !r || r.reset === true;
  * a reload), the stored result wins and is returned instead. dropLowest: 4d6 drop lowest.
  */
 export async function lockRoll(s: RollScope, key: string, opts: {
-  label: string; sides: number; count: number; dropLowest?: boolean; characterId?: string | null; characterName?: string;
+  label: string; sides: number; count: number; advancementClass?: string; dropLowest?: boolean; characterId?: string | null; characterName?: string;
 }): Promise<RollRecord> {
   const ref = rollDoc(s, key);
   const existing = await getRoll(s, key);
@@ -90,6 +91,7 @@ export async function lockRoll(s: RollScope, key: string, opts: {
     uid: s.uid, key, label: opts.label, sides: opts.sides, dice, total, at: serverTimestamp(), reset: false,
     campaignId: s.kind === "campaign" ? s.campaignId : null, characterId: opts.characterId ?? null,
   };
+  if (opts.advancementClass) data.advancementClass = opts.advancementClass;
   if (drop !== undefined) data.drop = drop;
   try {
     if (existing?.reset) {

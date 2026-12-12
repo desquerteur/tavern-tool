@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in e2e: SRD starting equipment in the builder (2024 Fighter option A, 2014 Wizard (a)/(b)) and 2024
 // Weapon Mastery (builder choice, attacks with mastery, level-up adding a kind, Long Rest swap in a DM campaign).
 // Requires the isolated demo-tavern emulators (auth 9099, firestore 8089) and Vite on 8080 with VITE_USE_EMULATOR=1.
@@ -212,6 +213,7 @@ try {
   await d.goto(base + "/sheet/" + vetId);
   await d.getByRole("heading", { name: "Veteran", exact: true }).waitFor();
   await b(d, "Level Up").click();
+  await keepStartingClass(d);
   const lu = d.getByRole("dialog", { name: "Stufenaufstieg" });
   await b(lu, "Weiter").click(); // Hit Points (average)
   await lu.locator(".lu-ab").filter({ hasText: "STR" }).click();

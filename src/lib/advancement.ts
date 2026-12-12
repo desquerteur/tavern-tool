@@ -1,3 +1,4 @@
+import { classLevels, nextProgression, type AdvancementPolicy } from "../rules/multiclass";
 import { MECHANICAL_KEYS, type Character } from "./types";
 import type { RollRecord, RollScope } from "./rolls";
 
@@ -26,7 +27,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /** Compare the wizard's original inputs and every field it writes, never the global updatedAt. */
 export function checkAdvancement(current: Character, expected: Character, patch: Partial<Character>) {
-  const keys = new Set(["ownerId", "campaignId", "ruleset", "className", "level", "subclass", ...Object.keys(patch)]);
+  const keys = new Set(["ownerId", "campaignId", "ruleset", "className", "level", "subclass", "progression", ...Object.keys(patch)]);
   if (patch.level !== undefined || patch.subclass !== undefined) {
     for (const key of [...MECHANICAL_KEYS, "pendingLevelUp", "equipment", "items", "preparedSpells"]) keys.add(key);
   }
@@ -40,6 +41,22 @@ export function checkAdvancement(current: Character, expected: Character, patch:
   if (patch.subclass !== undefined && (current.subclass || !patch.subclass)) throw new Error(staleAdvancement);
 }
 
+/** Reject any redistribution or unrelated secondary edit even if a stale client sends one. */
+export function checkClassStep(current: Character, patch: Partial<Character>, policy: AdvancementPolicy) {
+  if (!patch.progression) {
+    if (current.progression && patch.level !== undefined) throw new Error(staleAdvancement);
+    if (patch.level && policy.allowedClasses?.length && !policy.allowedClasses.includes(current.className)) {
+      throw new Error("Diese Klasse ist nicht mehr erlaubt.");
+    }
+    return;
+  }
+  const target = patch.progression.last;
+  if (patch.level !== current.level + 1) throw new Error(staleAdvancement);
+  classLevels({ ...current, ...patch });
+  const expected = nextProgression(current, target, policy, patch.progression.secondary[target]);
+  if (!sameValue(expected, patch.progression)) throw new Error(staleAdvancement);
+}
+
 /** Rolls belong to the current table. Never read or duplicate another table's private history.
  * Keep the original solo scope for existing solo locks; a copy has a distinct character key. */
 export function hpScope(c: Pick<Character, "ownerId" | "campaignId" | "rollScope">, characterId: string): RollScope {
@@ -51,14 +68,18 @@ export function hpScope(c: Pick<Character, "ownerId" | "campaignId" | "rollScope
 
 /** A level-up appends feat choices to features. Existing feats remain when the DM disables new picks. */
 export function checkFeatPolicy(current: Character, patch: Partial<Character>, allowed: boolean) {
-  if (allowed || !patch.features) return;
+  if (allowed) return;
   const count = (list: string[]) => list.filter(f => f.endsWith(" (Feat)")).length;
-  if (count(patch.features) > count(current.features ?? [])) {
+  const track = patch.progression?.last;
+  if ((patch.features && count(patch.features) > count(current.features ?? []))
+    || (track && count(patch.progression?.secondary[track]?.features ?? []) > count(current.progression?.secondary[track]?.features ?? []))) {
     throw new Error("Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.");
   }
 }
 
 export interface HpLock {
+  targetClass?: string;
+  startingClass?: string;
   scope: RollScope;
   characterId: string;
   key: string;
@@ -68,6 +89,9 @@ export interface HpLock {
 /** Never clamp another class's die, a reset record, or a malformed roll into a valid result. */
 export function lockedHpValue(record: RollRecord | undefined, lock: HpLock) {
   const { scope, key, characterId, sides } = lock;
+  if (record && lock.targetClass && (record.advancementClass ?? lock.startingClass) !== lock.targetClass) {
+    throw new Error("Der HP-Wurf gehört zu einer anderen Klasse. Bitte wähle die ursprüngliche Klasse oder bitte den DM um eine Freigabe.");
+  }
   if (!record || record.reset || record.uid !== scope.uid || record.characterId !== characterId
     || (record.campaignId ?? null) !== (scope.kind === "campaign" ? scope.campaignId : null)
     || record.key !== key || record.sides !== sides || record.drop !== undefined

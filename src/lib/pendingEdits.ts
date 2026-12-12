@@ -11,7 +11,7 @@ import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
 
 /** The Builder's locked mechanics plus the dependent fields it writes on rebuild. */
 export const PENDING_EDIT_KEYS: readonly string[] = [
-  ...MECHANICAL_KEYS, "currentHp", "slotsUsed", "landRestCampaign",
+  ...MECHANICAL_KEYS.filter(key => key !== "progression"), "currentHp", "slotsUsed", "landRestCampaign",
 ];
 
 function isMap(value: unknown): value is Record<string, unknown> {
@@ -42,6 +42,8 @@ export function reviewedPendingEdit(current: Character | undefined, reviewed: Pe
 /** Plan an approval against the transaction's current sheet, not against stale sheet state. */
 export function pendingEditFields(current: Character, reviewed: PendingEdit, ownerUid: string, rules?: RulesEngine): Record<string, unknown> {
   const request = reviewedPendingEdit(current, reviewed);
+  // Only the guided level-up can change a multiclass build. Rejection must remain available.
+  if (current.progression !== undefined) throw new Error("Dieser Antrag ist nach dem Multiclass-Aufstieg veraltet. Bitte ablehnen.");
   if (request.by !== ownerUid || !Number.isFinite(request.at) || !isMap(request.changes)) throw invalidEdit();
   const entries = Object.entries(request.changes);
   if (!entries.length || entries.some(([key, value]) => !PENDING_EDIT_KEYS.includes(key) || value === undefined

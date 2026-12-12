@@ -1,3 +1,6 @@
+import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
+import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
+import type { AdvancementPolicy } from "../rules/multiclass";
 import { MagicInitiateReplacement } from "../components/MagicInitiateChoice";
 import { initiateList, MAGIC_INITIATE, sameInitiate, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
@@ -53,19 +56,52 @@ export interface LevelUpProps {
   homebrewSpells: { name: string; level: number }[];
   ruleset?: string;
   lockHp: boolean;
-  rollHp: (level: number) => Promise<number>;
-  onCommit: (patch: Partial<Character>, summary: string, rolled?: number) => Promise<void>;
+  multiclassPolicy?: AdvancementPolicy;
+  rollHp: (level: number, targetClass?: string) => Promise<number>;
+  onCommit: (patch: Partial<Character>, summary: string, rolled?: number, targetClass?: string) => Promise<void>;
   onClose: () => void;
 }
 
 interface AsiState { kind: "asi" | "feat"; split: "2" | "11"; a?: Ability; b?: Ability; feat?: string; featAbility?: Ability }
 
 export default function LevelUp(p: LevelUpProps) {
+  const { c, multiclassPolicy: policy } = p;
+  const [target, setTarget] = useState<string>();
+  const { rules, ready } = useRules(p.ruleset ?? c.ruleset);
+  if (!ready) return <div className="card">Regelwerk lädt…</div>;
+  const chooser = (error?: string) => <ClassAdvanceChoice c={c} rules={rules} policy={policy}
+    error={error} onSelect={setTarget} onClose={p.onClose} />;
+  if (c.progression !== undefined && (!policy?.multiclass || p.mode !== "level")) {
+    return <ClassAdvanceChoice c={c} rules={rules} error="Diese Klassenverteilung kann hier nicht geändert werden."
+      onSelect={setTarget} onClose={p.onClose} />;
+  }
+  if (p.mode !== "level" || !policy?.multiclass) {
+    // Don't silently advance the starter if a selected class loses campaign approval.
+    if (target || (p.mode === "level" && policy?.allowedClasses?.length && !policy.allowedClasses.includes(c.className))) {
+      return chooser("Klassenwahl nicht mehr erlaubt. Bitte schließe den Aufstieg.");
+    }
+    return <LevelWizard {...p} />;
+  }
+  if (!target) return chooser();
+  let advance: ClassAdvance;
+  try { advance = classAdvance(rules, c, target, policy); }
+  catch (e) { return chooser((e as Error).message); }
+  return <LevelWizard key={JSON.stringify([c.id, c.level, rules.id, target])} {...p} c={advance.current}
+    {...(advance.mixed && { allowImported: false, imported: [], homebrewSpells: [] })}
+    advance={advance} onReselect={() => setTarget(undefined)} />;
+}
+
+function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: () => void }) {
+  const { advance } = p;
+  const root = advance?.root ?? p.c;
+  const [entry, setEntry] = useState<EntryPicks>({});
+  const [preparedDraft, setPreparedDraft] = useState<string[]>();
   const { c, mode } = p;
   const { rules: R, ready } = useRules(p.ruleset ?? c.ruleset);
   const cls = R.getClass(c.className);
-  const hitDie = hitDieOf(c.className);
+  const hitDie = advance?.step.hitDie ?? hitDieOf(c.className);
   const next = mode === "level" ? c.level + 1 : c.level;
+  const total = advance?.step.level ?? next;
   const method: HpMethod = p.hpMethod ?? "average";
   const features = c.features ?? [];
 
@@ -130,26 +166,33 @@ export default function LevelUp(p: LevelUpProps) {
       list.unshift(...earlier);
     }
     return list;
-  }, [mode, subInfo, subclass, c.className, c.level, next]);
+  }, [R, mode, subInfo, subclass, c.className, c.level, next]);
 
   // Weapon Mastery (SRD 5.2): new kinds when the class table count grows; missing choices of older sheets too.
   const masteryNow = chosenMasteries(c);
   const masteryNext = mode === "level" ? masteryCount(R.id, c.className, next) : 0;
   const masteryNeed = Math.max(0, masteryNext - masteryNow.length);
   const masteryPicks = masteryDraft ?? masteryNow;
+  const otherMasteries = advance?.mixed ? [
+    ...(root.className === c.className ? [] : root.weaponMasteries ?? []),
+    ...Object.entries(root.progression?.secondary ?? {}).flatMap(([name, path]) =>
+      name === c.className ? [] : path.weaponMasteries ?? []),
+  ] : [];
+  const repeatedMastery = masteryPicks.filter(id => !masteryNow.includes(id)).some(id => otherMasteries.includes(id));
   const masteryAdded = masteryPicks.filter((m) => !masteryNow.includes(m));
   const carriedWeapons = (Array.isArray(c.items) ? c.items : []).flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
   const styleFeature = mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
-  const takenStyles = choicesOf(features, "Fighting Style");
+  const takenStyles = choicesOf(advance?.features ?? features, "Fighting Style");
   const styleOptions: { name: string; summary: string }[] = [
     ...FEATS.filter((f) => f.category === "fighting-style" && !takenStyles.includes(f.name)).map((f) => R.id === "5e-2014" && f.name === "Great Weapon Fighting" ? { ...f, summary: "Bei zweihändigen Nahkampfwaffen Schadenswürfel von 1 oder 2 einmal neu würfeln." } : f),
     ...(R.id !== "5e-2014" && STYLE_ALTERNATIVES[c.className] && !takenStyles.includes(STYLE_ALTERNATIVES[c.className].name) ? [STYLE_ALTERNATIVES[c.className]] : []),
   ];
 
   const expertiseNeed = mode === "level" ? Math.max(0, R.expertiseCount(c.className, next) - (c.expertise?.length ?? 0)) : 0;
-  const expertiseOptions = (c.skillProficiencies ?? []).filter((s) =>
-    !(c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
+  const skilled = advance?.skills ?? c.skillProficiencies ?? [];
+  const expertiseOptions = [...skilled, ...(entry.skill ? [entry.skill] : [])].filter((s) =>
+    !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const counts = choiceCounts(c.className, next, R.id);
   const metaNeed = mode === "level" ? Math.max(0, counts.metamagic - choicesOf(features, "Metamagic").length) : 0;
   const invNeed = mode === "level" ? Math.max(0, counts.invocations - choicesOf(features, "Eldritch Invocation").length) : 0;
@@ -158,10 +201,10 @@ export default function LevelUp(p: LevelUpProps) {
   // ---- ASI / feat ----
   const asiStep = mode === "level" && (R.asiLevels(c.className).includes(next) || R.epicBoonLevel(c.className) === next);
   const hasStyleFeature = ["Fighter", "Paladin", "Ranger"].includes(c.className);
-  const takenFeats = features.filter((f) => f.endsWith(" (Feat)")).map((f) => f.slice(0, -7));
+  const takenFeats = (advance?.features ?? features).filter((f) => f.endsWith(" (Feat)")).map((f) => f.slice(0, -7));
   const featOk = (f: Feat) =>
     (f.repeatable || !takenFeats.includes(f.name))
-    && (!f.minLevel || next >= f.minLevel)
+    && (!f.minLevel || total >= f.minLevel)
     && (!f.ability13 || f.ability13.some((a) => c.abilities[a] >= 13))
     && (f.category !== "epic-boon" || hasEpicBoons(p.ruleset))
     && (f.category !== "fighting-style" || hasStyleFeature);
@@ -186,8 +229,9 @@ export default function LevelUp(p: LevelUpProps) {
 
   // ---- spells ----
   const isCaster = !!cls?.caster;
-  const slotsNow = R.spellSlots(c.className, c.level);
+  const slotsNow = advance?.previousSlots ?? R.spellSlots(c.className, c.level);
   const slotsNext = R.spellSlots(c.className, next);
+  const combinedSlots = advance?.step.slots ?? slotsNext;
   const maxSpell = slotsNext.reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const homebrewLevel = (n: string) => p.homebrewSpells.find((h) => h.name === n)?.level;
   const levelOf = (n: string) => R.getSpell(n)?.level ?? homebrewLevel(n) ?? 1;
@@ -213,7 +257,7 @@ export default function LevelUp(p: LevelUpProps) {
   const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
   const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
-  const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? 2 : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
+  const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? (advance?.step.spellbookAdditions ?? 2) : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
   const pool = useMemo(() => {
     if (!isCaster) return [];
     const srd = subclassSpellChoices(R, c.className, gains).filter((s) => s.level <= maxSpell).map((s) => ({
@@ -230,8 +274,14 @@ export default function LevelUp(p: LevelUpProps) {
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
   const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
-  const originList = initiateList(c);
-  const oldInitiate = mode === "level" && validInitiate(originList, c.magicInitiate) ? c.magicInitiate : undefined;
+  // A new Wizard knows six spells but cannot prepare the whole book by default.
+  const prepareWizard = isWizard && advance?.mixed;
+  const preparationLimit = prepareWizard ? R.spellCount(c.className, next, newAbilities).count : 0;
+  const book = [...finalSpells.filter(s => levelOf(s) > 0), ...Object.values(savantBook)];
+  const prepared = (preparedDraft ?? c.preparedSpells ?? spells.filter(s => levelOf(s) > 0))
+    .filter(s => book.includes(s)).slice(0, preparationLimit);
+  const originList = initiateList(root);
+  const oldInitiate = mode === "level" && validInitiate(originList, root.magicInitiate) ? root.magicInitiate : undefined;
   const changedInitiate = initiateDraft && oldInitiate && !sameInitiate(oldInitiate, initiateDraft) ? initiateDraft : undefined;
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
@@ -256,13 +306,15 @@ export default function LevelUp(p: LevelUpProps) {
         return p.featsAllowed && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
+          && (!advance || advance.trainingDone(entry))
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
           && invocations.filter((v) => v.trim()).length >= invNeed
-          && masteryAdded.length >= masteryNeed;
+          && !repeatedMastery && masteryAdded.length >= masteryNeed;
       case "spells":
-        return loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
+        return (!prepareWizard || prepared.length === Math.min(preparationLimit, book.length))
+          && loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
       default: return true;
     }
   };
@@ -270,9 +322,13 @@ export default function LevelUp(p: LevelUpProps) {
 
   // ---- result ----
   const dieValue = mode === "level" ? hpDieValue(hitDie, method, rolled) : 0;
-  const gain = hpGain({ c, newLevel: next, dieValue, newAbilities, subclass: chosenSub, ruleset: R.id });
+  const gain = advance?.mixed ? advance.step.hpGain(c.species, newAbilities.con, chosenSub, dieValue)
+    : hpGain({ c, newLevel: next, dieValue, newAbilities, subclass: chosenSub, ruleset: R.id });
   const newMaxHp = Math.max(1, c.maxHp + gain);
-  const newAc = characterArmorClass(R, { className: c.className, level: next, subclass: chosenSub, abilities: newAbilities },
+  const tracks = advance?.step.next.map(t => ({ ...t, subclass: t.className === c.className ? chosenSub
+    : t.className === root.className ? root.subclass : root.progression?.secondary[t.className]?.subclass }));
+  const newAc = characterArmorClass(R, { className: root.className, level: tracks?.[0].level ?? next,
+    subclass: tracks ? tracks[0].subclass : chosenSub, abilities: newAbilities, tracks },
     splitEquipment(c.equipment ?? []).items, Array.isArray(c.items) ? c.items : []).total;
 
   const addedFeatures: string[] = [
@@ -285,7 +341,12 @@ export default function LevelUp(p: LevelUpProps) {
 
   const summaryParts = (): string[] => {
     const out: string[] = [];
-    if (mode === "level") out.push(`Stufe ${c.level} → ${next}`);
+    if (mode === "level") out.push(`Stufe ${root.level} → ${total}`);
+    if (advance?.mixed) out.push(`${c.className}: ${c.level || "Neu"} → ${next}`);
+    if (advance?.step.training?.proficiencies.length) out.push("Übung: " + advance.step.training.proficiencies.join(", "));
+    if (entry.skill) out.push("Fertigkeit: " + entry.skill);
+    if (entry.instrument) out.push("Musikinstrument: " + entry.instrument);
+    if (prepareWizard) out.push("Vorbereitet: " + prepared.join(", "));
     if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}${p.lockHp ? ", gesperrt" : ""})` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
     for (const group of hunterMissing) {
       const pick = hunterPick(group, hunterChoices);
@@ -313,7 +374,7 @@ export default function LevelUp(p: LevelUpProps) {
   };
 
   const commit = async () => {
-    if (!ready || !savantDone || firstOpen !== -1 || next > 20) return;
+    if (!ready || !savantDone || firstOpen !== -1 || total > 20) return;
     setBusy(true); setError("");
     const patch: Partial<Character> = {
       maxHp: newMaxHp,
@@ -337,11 +398,13 @@ export default function LevelUp(p: LevelUpProps) {
         patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out && !gains.fixed.has(s)), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
       }
     }
+    if (prepareWizard) patch.preparedSpells = prepared;
     if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
     if (masteryAdded.length) patch.weaponMasteries = masteryPicks;
     if (mode === "level" && c.pendingLevelUp) patch.pendingLevelUp = false;
     try {
-      await p.onCommit(patch, (mode === "level" ? `Stufenaufstieg auf ${next}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "), rolled);
+      const result = advance ? advance.finish(patch, entry) : patch;
+      await p.onCommit(result, (mode === "level" ? `Stufenaufstieg auf ${total}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "), rolled, advance?.current.className);
       p.onClose();
     } catch (e) {
       setError((e as Error).message || "Speichern fehlgeschlagen.");
@@ -350,7 +413,7 @@ export default function LevelUp(p: LevelUpProps) {
     }
   };
 
-  const touched = !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -359,7 +422,11 @@ export default function LevelUp(p: LevelUpProps) {
   const rollNow = async () => {
     setError("");
     setRolling(true);
-    try { setRolled(await p.rollHp(next)); } catch (e) { setError((e as Error).message); } finally { setRolling(false); }
+    try {
+      const value = await p.rollHp(total, advance?.current.className);
+      if (!Number.isInteger(value) || value < 1 || value > hitDie) throw new Error("HP-Wurf passt nicht zur gewählten Klasse.");
+      setRolled(value);
+    } catch (e) { setError((e as Error).message); } finally { setRolling(false); }
   };
 
   const toggle = (list: string[], set: (v: string[]) => void, v: string, max: number) =>
@@ -406,7 +473,7 @@ export default function LevelUp(p: LevelUpProps) {
         <h2>Unterklasse wählen</h2>
         <p className="muted">
           Ab Stufe {subLevel} spezialisiert sich dein {c.className}. Die freien SRD-Regeln enthalten eine Unterklasse pro Klasse
-          {p.allowImported ? "; importierte Unterklassen aus deinen Inhaltspaketen stehen ebenfalls zur Wahl." : "; weitere kommen über den privaten Import (wenn die Kampagne importierte Inhalte erlaubt)."}
+          {advance?.mixed ? "." : p.allowImported ? "; importierte Unterklassen aus deinen Inhaltspaketen stehen ebenfalls zur Wahl." : "; weitere kommen über den privaten Import (wenn die Kampagne importierte Inhalte erlaubt)."}
         </p>
       </div>
       <div className="bld-grid">
@@ -526,6 +593,8 @@ export default function LevelUp(p: LevelUpProps) {
         <h2>{mode === "level" ? `Neu auf Stufe ${next}` : `Merkmale: ${chosenSub ?? "Unterklasse"}`}</h2>
         <p className="muted">{newClassFeatures.length ? "Diese Merkmale kommen dazu." : "Auf dieser Stufe kommen keine neuen Klassenmerkmale dazu."}</p>
       </div>
+      {advance?.mixed && newClassFeatures.some(f => f.name === "Extra Attack") &&
+        <p className="bld-hint">Extra Attack aus mehreren Klassen gewährt keine zusätzlichen Angriffe.</p>}
       {newClassFeatures.length > 0 && (
         <ul className="lu-feats card">
           {newClassFeatures.map((f) => (
@@ -576,6 +645,10 @@ export default function LevelUp(p: LevelUpProps) {
           </div>
         </div>
       )}
+      {masteryNeed > 0 && otherMasteries.length > 0 && <p className="bld-hint">
+        Bereits gemeistert: {otherMasteries.map(id => masteryWeapon(id)?.name ?? id).join(", ")}.
+        {repeatedMastery && <strong role="alert"> Wähle stattdessen eine neue Waffenart.</strong>}
+      </p>}
       {masteryNeed > 0 && (
         <WeaponMasteryChoice className={c.className} count={masteryNext} value={masteryPicks} fixed={masteryNow}
           onChange={setMasteryDraft} highlight={carriedWeapons} />
@@ -602,7 +675,8 @@ export default function LevelUp(p: LevelUpProps) {
       <div className="bld-intro">
         <h2>Zauber</h2>
         <p className="muted">
-          {isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
+          {prepareWizard ? `Wähle ${leveledNeed} Zauber für dein Spellbook und bereite daraus deine Zauber vor.`
+            : isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
           {" "}Höchster Zaubergrad: {maxSpell}.
         </p>
         {addedPrepared.length > 0 && <p className="muted">{subInfo?.spores ? "Sporen-Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {addedPrepared.join(", ")}.</p>}
@@ -611,6 +685,15 @@ export default function LevelUp(p: LevelUpProps) {
         <div className={`bld-spell-tab${pickedCantrips.length >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{pickedCantrips.length}/{cantripTarget}</strong></div>
         <div className={`bld-spell-tab${pickedLeveled.length >= leveledTarget ? " full" : ""}`}><span>{isWizard ? "Spellbook" : "Neue Zauber"}</span><strong>{pickedLeveled.length}/{leveledTarget}</strong></div>
       </div>
+      {prepareWizard && <div className="bld-options">
+        <h3>Vorbereiten <span className="bld-count">{prepared.length}/{preparationLimit}</span></h3>
+        <div className="bld-chips">
+          {book.map(name => <button key={name} className={`bld-chip${prepared.includes(name) ? " on" : ""}`}
+            aria-pressed={prepared.includes(name)} disabled={!prepared.includes(name) && prepared.length >= preparationLimit}
+            onClick={() => toggle(prepared, setPreparedDraft, name, preparationLimit)}>{name}</button>)}
+          {!book.length && <span className="muted">Wähle zuerst Zauber ab Grad 1.</span>}
+        </div>
+      </div>}
       {canSwap && (
         <div className="card lu-swap">
           <div className="bld-label">Optional: einen Zauber tauschen</div>
@@ -663,11 +746,11 @@ export default function LevelUp(p: LevelUpProps) {
     <div className="stack">
       <div className="bld-intro"><h2>Was ist neu</h2><p className="muted">Prüfe alles und bestätige mit „Aufsteigen“. Erst dann wird gespeichert.</p></div>
       <div className="lu-diff card">
-        {mode === "level" && <div><span>Stufe</span><strong>{c.level} → {next}</strong></div>}
+        {mode === "level" && <div><span>{advance?.mixed ? "Gesamtstufe" : "Stufe"}</span><strong>{root.level} → {total}</strong></div>}
         <div><span>Max HP</span><strong>{c.maxHp} → {newMaxHp}</strong></div>
-        {mode === "level" && profBonus(next) !== profBonus(c.level) && <div><span>Proficiency</span><strong>+{profBonus(c.level)} → +{profBonus(next)}</strong></div>}
+        {mode === "level" && profBonus(total) !== profBonus(root.level) && <div><span>Proficiency</span><strong>+{profBonus(root.level)} → +{profBonus(total)}</strong></div>}
         {newAc !== c.ac && <div><span>Armor Class</span><strong>{c.ac} → {newAc}</strong></div>}
-        {isCaster && slotText(slotsNow) !== slotText(slotsNext) && <div><span>Spell Slots</span><strong>{slotText(slotsNext)}</strong></div>}
+        {isCaster && slotText(slotsNow) !== slotText(combinedSlots) && <div><span>Spell Slots</span><strong>{slotText(combinedSlots)}</strong></div>}
         {ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => (
           <div key={a}><span>{ABILITY_NAMES[a]}</span><strong>{c.abilities[a]} → {newAbilities[a]}</strong></div>
         ))}
@@ -689,9 +772,9 @@ export default function LevelUp(p: LevelUpProps) {
       <header className="lu-head">
         <span className="lu-portrait" aria-hidden>{meta.icon}</span>
         <div className="lu-title">
-          <small>{mode === "level" ? "Stufenaufstieg" : "Unterklasse wählen"}</small>
+          <small>{advance?.mixed ? `Gesamtstufe ${root.level} → ${total}` : mode === "level" ? "Stufenaufstieg" : "Unterklasse wählen"}</small>
           <strong>{c.name}</strong>
-          <span>{c.className}{chosenSub ? ` · ${chosenSub}` : ""} · Stufe {c.level}{mode === "level" ? ` → ${next}` : ""}</span>
+          <span>{c.className}{chosenSub ? ` · ${chosenSub}` : ""} · {advance?.step.entry ? "Neu · Stufe 1" : `Stufe ${c.level}${mode === "level" ? ` → ${next}` : ""}`}</span>
         </div>
         <button className="ghost lu-close" onClick={close} aria-label="Schließen">✕</button>
       </header>
@@ -715,6 +798,10 @@ export default function LevelUp(p: LevelUpProps) {
         {step === "subclass" && renderSubclass()}
         {step === "asi" && renderAsi()}
         {step === "features" && <>
+          {advance?.step.entry && <ClassAdvanceTraining advance={advance} picks={entry} onChange={value => {
+            if (value.skill !== entry.skill) setExpertisePicks(expertisePicks.filter(s => s !== entry.skill));
+            setEntry(value);
+          }} />}
           <HunterChoice groups={hunterMissing} value={hunterChoices} edition={R.id} onChange={setHunterDraft} />
           {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}
             edition={R.id} level={next} />}
@@ -732,7 +819,11 @@ export default function LevelUp(p: LevelUpProps) {
         {step === "summary" && renderSummary()}
       </div>
       <div className="lu-bar">
-        <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? "Abbrechen" : "Zurück"}</button>
+        {stepIdx === 0 && p.onReselect && (!p.lockHp || rolled === undefined)
+          ? <button disabled={rolling} onClick={() => {
+              if (!touched || window.confirm("Klasse wechseln und bisherige Auswahl verwerfen?")) p.onReselect?.();
+            }}>Klassenwahl</button>
+          : <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? "Abbrechen" : "Zurück"}</button>}
         <span className="bld-bar-pos">{stepIdx + 1}/{steps.length}</span>
         {isLast
           ? <button className="primary" disabled={busy || firstOpen !== -1} onClick={commit}>{busy ? "Speichert…" : mode === "level" ? "Aufsteigen" : "Übernehmen"}</button>

@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -177,6 +178,7 @@ try {
   await row(desk, "Chill Touch").waitFor();
   assert.equal(await row(desk, "Animate Dead").count(), 0);
   await b(desk, "Stufenaufstieg starten").click();
+  await keepStartingClass(desk);
   await dialog.getByRole("button", { name: /Was ist neu/ }).click();
   await dialog.getByText(/Sporen-Zauber ohne Auswahlkosten: .*Animate Dead/).waitFor();
   await b(dialog, "Aufsteigen").click();

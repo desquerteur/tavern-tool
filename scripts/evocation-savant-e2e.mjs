@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in regression against demo-tavern only. Requires Vite at 8080 with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -167,6 +168,7 @@ try {
   await request(doc(player, cidWizard), player, locked);
   await open(mobile, cidWizard, locked.name);
   await b(mobile, "Level Up").click();
+  await keepStartingClass(mobile);
   const dialog = mobile.getByRole("dialog", { name: "Stufenaufstieg" });
   await b(dialog, "Weiter").click();
   await b(dialog, "Weiter").click();

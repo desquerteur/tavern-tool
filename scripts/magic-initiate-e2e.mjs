@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -147,6 +148,7 @@ try {
   assert(await b(row(mobile, "Bless", true), "Cast").isDisabled());
 
   await b(mobile, "Level Up").click();
+  await keepStartingClass(mobile);
   const level = mobile.getByRole("dialog", { name: "Stufenaufstieg" });
   await b(level, "Weiter").click();
   await level.getByLabel("Erster Cantrip").selectOption("Guidance");

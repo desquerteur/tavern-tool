@@ -1,5 +1,5 @@
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
-import { checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
+import { checkClassStep, checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
 import { checkLoreEdit } from "./lorePlay";
 import { checkInitiateEdit } from "./magicInitiatePlay";
 import { rollDoc, type RollRecord } from "./rolls";
@@ -7,9 +7,9 @@ import type { HpMethod } from "./levelup";
 import type { Character } from "./types";
 import type { RulesEngine } from "../rules/types";
 
-export function hpLock(c: Character, characterId: string, sides: number): HpLock {
+export function hpLock(c: Character, characterId: string, sides: number, targetClass = c.className): HpLock {
   const scope = hpScope(c, characterId);
-  return { scope, characterId, sides, key: `${characterId}_hp${c.level + 1}` };
+  return { scope, characterId, sides, targetClass, startingClass: c.className, key: `${characterId}_hp${c.level + 1}` };
 }
 
 /** A retry must compare against the original review, not a newer snapshot from the sheet listener. */
@@ -19,7 +19,10 @@ export function commitAdvancement(target: DocumentReference, expected: Character
     const current = (await tx.get(target)).data() as Character | undefined;
     if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
     checkAdvancement(current, expected, patch);
-    checkLoreEdit(current, patch, rules);
+    const nextPrimary = patch.progression?.levels[current.className];
+    checkLoreEdit({ ...current, level: current.progression?.levels[current.className] ?? current.level },
+      nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
+    if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
 
     if (patch.level !== undefined && current.campaignId) {
@@ -27,6 +30,8 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       if (!campaign || (campaign.settings?.hpMethod ?? "average") !== method) {
         throw new Error("Die HP-Regel der Kampagne wurde geändert. Bitte öffne den Stufenaufstieg erneut.");
       }
+      checkClassStep(current, patch, { multiclass: campaign.settings?.multiclass === true,
+        allowedClasses: campaign.settings?.allowedClasses });
       checkFeatPolicy(current, patch, campaign.settings?.feats !== false);
       if (campaign.ownerId !== actor && campaign.settings?.freeEdit !== true
         && !levelReleased(current, campaign.settings?.progression, campaign.level)) {
@@ -34,9 +39,9 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       }
     }
     if (patch.level !== undefined && method === "roll" && actor === current.ownerId) {
-      const cls = rules.getClass(current.className);
+      const cls = rules.getClass(patch.progression?.last ?? current.className);
       if (!cls) throw new Error(staleAdvancement);
-      const lock = hpLock(current, target.id, cls.hitDie);
+      const lock = hpLock(current, target.id, cls.hitDie, cls.name);
       // Read the same record as rolls.ts inside this transaction: a DM reset invalidates the review.
       const { scope, key } = lock;
       const ref = rollDoc(scope, key);

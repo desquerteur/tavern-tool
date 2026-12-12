@@ -1,0 +1,34 @@
+import type { Character } from "../lib/types";
+import type { RulesEngine } from "./types";
+import { classLevels, projectClass, spellPools } from "./multiclass";
+import { hitDiceRecovery, multiclassResources } from "./multiclassRecovery";
+import { longRestUses, shortRestUses } from "./classResources";
+
+type PlaySheet = Character & { hitDiceUsed?: number; usesUsed?: Record<string, number> };
+export function sheetClasses(c: PlaySheet, rules: RulesEngine) {
+  // Unrecognized imported single classes must remain readable.
+  const tracks = c.progression ? classLevels(c) : [{ className: c.className, level: c.level }];
+  const paths = tracks.map(t => c.progression ? projectClass(c, t.className) : c);
+  const primary = paths[0];
+  const secondary = paths.slice(1);
+  const title = tracks.map(t => t.className + " " + t.level).join(" / ");
+  const slots = c.progression ? spellPools(rules, tracks) : rules.spellSlots(c.className, c.level);
+  const dice = c.progression ? hitDiceRecovery(rules, tracks, c.hitDiceSpent ?? c.hitDiceUsed, c.pendingHitDiceRecovery) : undefined;
+  const diceLabel = dice ? Object.entries(dice.pools).map(([size, n]) =>
+    (n - dice.spent[Number(size)]) + "/" + n + " d" + size).join(" · ") : undefined;
+  return { tracks, paths, primary, secondary, title, slots, dice, diceLabel };
+}
+
+export const hasPact = (c: Character) => c.className === "Warlock" || !!c.progression?.levels.Warlock;
+export const rechargeShort = (c: PlaySheet) => c.progression ? multiclassResources(c, classLevels(c)).shortRest : shortRestUses(c);
+export const rechargeLong = (c: PlaySheet) => c.progression ? multiclassResources(c, classLevels(c)).longRest : longRestUses(c);
+
+export function mixedDiceRest(c: PlaySheet, rules: RulesEngine, mode: "all" | "half") {
+  const tracks = classLevels(c);
+  const budget = mode === "all" ? c.level
+    : Math.min(c.level, Math.max(1, Math.floor(c.level / 2)) + (c.pendingHitDiceRecovery ?? 0));
+  const dice = hitDiceRecovery(rules, tracks, c.hitDiceSpent ?? c.hitDiceUsed, budget);
+  const hitDiceSpent = dice.needsChoice ? dice.spent : dice.recover();
+  return { hitDiceSpent, hitDiceUsed: Object.values(hitDiceSpent).reduce((a, b) => a + b, 0),
+    pendingHitDiceRecovery: dice.needsChoice ? dice.recoverable : 0 };
+}

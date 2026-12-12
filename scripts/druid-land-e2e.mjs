@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -281,6 +282,7 @@ try {
   }));
   await open(mobile, "advance", "Druid Advancement");
   await b(mobile, "Level Up").click();
+  await keepStartingClass(mobile);
   const advance = mobile.getByRole("dialog", { name: "Stufenaufstieg" });
   await b(advance, "Weiter").click();
   await advance.getByLabel("Heimatgelände").selectOption("Forest");

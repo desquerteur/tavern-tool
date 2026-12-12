@@ -76,3 +76,7 @@
   .lu-body { padding: 20px 24px 28px; }
   .lu-bar { padding: 12px 24px; }
 }
+
+/* Unavailable classes still explain which requirement is missing. */
+.lu-overlay[aria-label="Klasse wählen"] .lu-row:disabled { opacity: 1; background: var(--bg); border-left-color: var(--line); cursor: not-allowed; }
+.lu-overlay[aria-label="Klasse wählen"] .lu-row:disabled :is(small, strong) { color: var(--muted); }

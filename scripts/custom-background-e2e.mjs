@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in custom background creation, editing and DM approval (demo-tavern emulators only).
 import { completeEquipment } from "./builder-equipment.mjs";
 // Requires the isolated demo-tavern emulators (auth 9099, firestore 8089) and Vite on 8080 with VITE_USE_EMULATOR=1.
@@ -151,6 +152,7 @@ try {
     if (mobile) {
       // Advance the actual character, then emulate a recorded style, damage and an AC adjustment.
       await b(p, "Level Up").click();
+      await keepStartingClass(p);
       const wizard = p.getByRole("dialog", { name: "Stufenaufstieg" });
       await b(wizard, "Weiter").click();
       await wizard.locator(".lu-ab").filter({ hasText: "Constitution" }).click();
@@ -159,10 +161,10 @@ try {
       await b(wizard, "Aufsteigen").click();
       const advanced = await persisted(target, player, x => x.level === 4);
       assert.equal(advanced.abilities.con, saved.abilities.con + 2);
-      await p.evaluate(async ({ uid, id, fields }) => {
+      await p.evaluate(async ({ uid, id, fields, advanced }) => {
         const { updateCharacterFields } = await import("/src/lib/characters.ts");
-        await updateCharacterFields(uid, id, fields);
-      }, { uid: player.localId, id, fields: {
+        await updateCharacterFields(uid, id, fields, advanced);
+      }, { uid: player.localId, id, advanced, fields: {
         features: [...advanced.features, "Defense (Fighting Style)"], ac: advanced.ac + 1, currentHp: advanced.currentHp - 5,
       } });
       beforeEdit = await persisted(target, player, x => x.features.includes("Defense (Fighting Style)"));

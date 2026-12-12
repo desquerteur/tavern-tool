@@ -1,6 +1,7 @@
 import {
-  addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
+  addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, updateDoc, type Transaction,
 } from "firebase/firestore";
+import { assertCampaignClasses, settingsOf, type CampaignDoc } from "./campaigns";
 import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
@@ -15,28 +16,54 @@ export const newCharacterId = (uid: string) => doc(charactersRef(uid)).id;
 // Firestore rejects undefined values (also nested), and the id lives in the document path.
 const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
-/** Creates or overwrites a character and returns its id. */
+export class BuilderConflict extends Error {
+  constructor() {
+    super("Dieser Charakter wurde bereits gespeichert oder inzwischen weiterentwickelt. Bitte öffne den aktuellen Charakterbogen.");
+  }
+}
+
+async function currentCampaign(tx: Transaction, id: string) {
+  const camp = (await tx.get(doc(db, "campaigns", id))).data() as CampaignDoc | undefined;
+  if (!camp) throw new Error("Kampagne nicht mehr verfügbar.");
+  return settingsOf(camp);
+}
+
+/** A draft URL can be shared between tabs. It must never overwrite a finished sheet. */
 export async function saveCharacter(uid: string, character: Character, id?: string) {
   const data = clean(Object.fromEntries(
     Object.entries({ ...character, ownerId: uid, updatedAt: Date.now() })
       .filter(([key, value]) => key !== "id" && value !== undefined),
   ));
-  if (id) {
-    await setDoc(characterRef(uid, id), data);
-    return id;
-  }
-  return (await addDoc(charactersRef(uid), data)).id;
+  const target = characterRef(uid, id ?? newCharacterId(uid));
+  await runTransaction(db, async tx => {
+    if ((await tx.get(target)).exists()) throw new BuilderConflict();
+    if (character.campaignId) assertCampaignClasses(character, await currentCampaign(tx, character.campaignId));
+    tx.set(target, data);
+  });
+  return target.id;
 }
 
 export const patchCharacter = (uid: string, id: string, patch: Partial<Character>) =>
   updateDoc(characterRef(uid, id), { ...patch, updatedAt: Date.now() });
 
-/** Writes only the given keys; undefined values delete the field. */
-export const updateCharacterFields = (uid: string, id: string, fields: Record<string, unknown>) =>
-  updateDoc(characterRef(uid, id), {
-    ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v === undefined ? deleteField() : clean(v)])),
-    updatedAt: Date.now(),
+/** Builder only. A stale single-class draft must never replace choices on a newer progression.
+ * Compare structural fields only; unrelated play updates do not invalidate a draft. */
+export async function updateCharacterFields(uid: string, id: string, fields: Record<string, unknown>, expected: Character) {
+  const target = characterRef(uid, id);
+  await runTransaction(db, async tx => {
+    const current = (await tx.get(target)).data() as Character | undefined;
+    if (!current || current.progression !== undefined || expected.progression !== undefined
+      || current.level !== expected.level || current.className !== expected.className
+      || current.campaignId !== expected.campaignId) throw new BuilderConflict();
+    if (current.campaignId && Object.hasOwn(fields, "className")) {
+      assertCampaignClasses({ ...current, ...fields }, await currentCampaign(tx, current.campaignId));
+    }
+    tx.update(target, {
+      ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v === undefined ? deleteField() : clean(v)])),
+      updatedAt: Date.now(),
+    });
   });
+}
 
 /**
  * Deletes a character with its subcollections: the doc first (firestore.rules lets the owner remove history
@@ -78,10 +105,12 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
     if (!current) throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
     const applied = pendingEditFields(current, pending, uid, await loadRules(current.ruleset));
     const after = { ...current, ...applied };
-    if (current.campaignId && after.customBackground && ["background", "customBackground", "backgroundSkills"].some(k => Object.hasOwn(applied, k))) {
-      const campaign = (await tx.get(doc(db, "campaigns", current.campaignId))).data();
-      if (!campaign || !customAllowed(after.ruleset ?? "", campaign.settings?.allowedBackgrounds)
-        || !validCustomSheet(after, campaign.settings?.allowHomebrew ?? campaign.allowHomebrew ?? false)) {
+    const changingBackground = after.customBackground && ["background", "customBackground", "backgroundSkills"].some(k => Object.hasOwn(applied, k));
+    if (current.campaignId) {
+      const settings = await currentCampaign(tx, current.campaignId);
+      assertCampaignClasses(after, settings);
+      if (changingBackground && (!customAllowed(after.ruleset ?? "", settings.allowedBackgrounds)
+        || !validCustomSheet(after, settings.allowHomebrew))) {
         throw new Error("Der eigene Hintergrund passt nicht zu den aktuellen Kampagnenregeln.");
       }
     }

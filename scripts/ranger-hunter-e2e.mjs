@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -173,6 +174,7 @@ try {
   assert.equal(await short(desk).getByLabel(prey).count(), 0);
   await b(short(desk), "Rast beenden").click();
   await b(desk, "Level Up").click();
+  await keepStartingClass(desk);
   const wizard = desk.getByRole("dialog", { name: "Stufenaufstieg", exact: true });
   const onward = b(wizard, "Weiter");
   await onward.click();

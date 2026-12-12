@@ -1,7 +1,9 @@
 import { validCustomSheet } from "../rules/customBackground";
-import { longRestUses, shortRestUses } from "../rules/classResources";
 import { revisedLand } from "../rules/druidLand";
-import { getRuleset } from "../rules";
+import { getRuleset, loadRules, meetsMulticlass } from "../rules";
+import { MULTICLASS_REQ } from "../rules/common";
+import { classLevels, projectClass, type AdvancementPolicy } from "../rules/multiclass";
+import { hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
   query, runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where,
@@ -149,6 +151,8 @@ export interface JoinRequest {
   playerName: string;
   characterId: string;
   characterName: string;
+  /** Detached sheets are private. Only the class names are needed for DM review. */
+  classNames?: string[];
   level?: number;
   className?: string;
   species?: string;
@@ -383,10 +387,6 @@ export const refFromCharacter = (uid: string, c: Character & { id: string }): Ch
 });
 
 /**
- * Attach one of the caller's own characters. Also tags the character doc with campaignId,
- * which lets every campaign member (incl. the DM) read that sheet (see firestore.rules).
- */
-/**
  * Changes the party list from the CURRENT campaign doc (transaction), so a stale snapshot never drops refs
  * that someone else added meanwhile. A player may have several characters; every change works per characterId.
  */
@@ -399,12 +399,23 @@ export async function updateRefs(id: string, fn: (refs: CharacterRef[]) => Chara
   });
 }
 
+/** Recheck the live sheet and policy together. A stale request or party card never authorizes a class. */
 export async function attachCharacter(id: string, r: CharacterRef) {
-  const [ch, camp] = await Promise.all([getDoc(doc(db, "users", r.uid, "characters", r.characterId)), getDoc(ref(id))]);
-  if (!ch.exists() || !camp.exists() || getRuleset(ch.data()) !== getRuleset(camp.data().settings)) throw new Error("Regelwerke stimmen nicht überein. Erstelle einen passenden Charakter.");
-  // Character first: the rules allow campaignId only while it is empty (one campaign at a time).
-  await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: id });
-  await updateRefs(id, (refs) => [...refs.filter((x) => x.characterId !== r.characterId), r]);
+  const target = doc(db, "users", r.uid, "characters", r.characterId);
+  await runTransaction(db, async tx => {
+    const sheet = (await tx.get(target)).data() as Character | undefined;
+    const camp = (await tx.get(ref(id))).data() as CampaignDoc | undefined;
+    if (!sheet || !camp) throw new Error("Charakter oder Kampagne nicht gefunden.");
+    if (getRuleset(sheet) !== getRuleset(camp.settings)) throw new Error("Regelwerke stimmen nicht überein. Erstelle einen passenden Charakter.");
+    if (sheet.campaignId && sheet.campaignId !== id) throw new Error("Dieser Charakter gehört bereits zu einer anderen Kampagne.");
+    assertCampaignClasses(sheet, settingsOf(camp));
+    const refs = (camp.characterRefs ?? []).filter(x => x.uid !== r.uid || x.characterId !== r.characterId);
+    refs.push(refFromCharacter(r.uid, { ...sheet, id: r.characterId }));
+    if (sheet.campaignId !== id) {
+      tx.update(target, { campaignId: id, pendingLevelUp: deleteField(), pendingEdit: deleteField(), landRestCampaign: deleteField() });
+    }
+    tx.update(ref(id), { characterRefs: clean(refs) });
+  });
 }
 
 /**
@@ -430,10 +441,13 @@ export const repairRefs = (id: string, missing: CharacterRef[]) =>
 
 /** Clears a character's link to a campaign the owner can no longer read (left, removed or deleted). */
 export const detachStale = (uid: string, characterId: string) =>
-  updateDoc(doc(db, "users", uid, "characters", characterId), { campaignId: deleteField(), landRestCampaign: deleteField() });
+  updateDoc(doc(db, "users", uid, "characters", characterId), {
+    campaignId: deleteField(), landRestCampaign: deleteField(), pendingLevelUp: deleteField(), pendingEdit: deleteField(),
+  });
 
 // Play state that a copy starts fresh with.
-const PLAY_STATE = ["campaignId", "pendingEdit", "slotsUsed", "usesUsed", "hitDiceUsed", "spellCasts", "concentration",
+const PLAY_STATE = ["campaignId", "pendingEdit", "pendingLevelUp", "pendingHitDiceRecovery", "hitDiceSpent",
+  "hunterRestAt", "xp", "coinLog", "portraitRev", "slotsUsed", "usesUsed", "hitDiceUsed", "spellCasts", "concentration",
   "deathSaves", "exhaustion", "inspiration", "conditions", "tempHp", "updatedAt", "landRestCampaign", "landRestAt"];
 
 /** "Als Kopie hinzufügen": duplicates one of the caller's characters without campaign and play state. */
@@ -452,6 +466,53 @@ export async function copyCharacter(uid: string, c: Character & { id: string }) 
 
 /* ---------- Rules check and join requests ---------- */
 
+type CampaignSheet = Pick<Character, "className" | "level" | "progression" | "abilities"> & { classes?: unknown[] };
+
+function campaignClassNames(ch: CampaignSheet): string[] {
+  if (ch.progression !== undefined) return classLevels(ch).map(row => row.className);
+  if (!Array.isArray(ch.classes) || ch.classes.length < 2) return [ch.className];
+  // Old imports used an array; never let an unrecognized row bypass the allowlist.
+  const names = ch.classes.map(row => {
+    const name = typeof row === "string" ? row : (row as { className?: string })?.className;
+    if (!name) throw new Error("Ungültige Klassenverteilung.");
+    return name;
+  });
+  return [ch.className, ...names.filter(name => name !== ch.className)];
+}
+
+function classDifferences(names: string[], settings: AdvancementPolicy): string[] {
+  // Validate request snapshots independently of the character (which a DM cannot yet read).
+  if (!names.length || new Set(names).size !== names.length || names.some(name =>
+    typeof name !== "string" || !name.trim() || (names.length > 1 && !Object.hasOwn(MULTICLASS_REQ, name)))) {
+    throw new Error("Ungültige Klassenverteilung.");
+  }
+  const diffs = names.length > 1 && !settings.multiclass ? ["Multiclassing ist nicht erlaubt"] : [];
+  for (const name of names) {
+    if (settings.allowedClasses?.length && !settings.allowedClasses.includes(name)) {
+      diffs.push(`Klasse ${name} ist in dieser Kampagne nicht erlaubt`);
+    }
+  }
+  return diffs;
+}
+
+function sheetClassDifferences(ch: CampaignSheet, settings: AdvancementPolicy) {
+  const names = campaignClassNames(ch);
+  const diffs = classDifferences(names, settings);
+  if (Array.isArray(ch.classes) && ch.classes.length > 1 && ch.progression === undefined) {
+    diffs.push("Die alte Klassenliste enthält keine gültige Stufenverteilung.");
+  }
+  if (names.length > 1) {
+    const unmet = names.filter(name => !ch.abilities || !meetsMulticlass(name, ch.abilities));
+    if (unmet.length) diffs.push("Attributvoraussetzungen fehlen: " + unmet.join(", "));
+  }
+  return diffs;
+}
+
+export function assertCampaignClasses(ch: CampaignSheet, settings: AdvancementPolicy) {
+  const diffs = sheetClassDifferences(ch, settings);
+  if (diffs.length) throw new Error(diffs.join(" · "));
+}
+
 const METHOD_FROM_CHAR: Record<string, AbilityMethod> = { array: "standard", standard: "standard", pointbuy: "pointbuy", roll: "roll" };
 const METHOD_NAMES: Record<AbilityMethod, string> = { standard: "Standard Array", pointbuy: "Point Buy", roll: "Würfeln" };
 
@@ -468,8 +529,10 @@ export function checkCharacter(
   const diffs: string[] = [];
   if (getRuleset(ch) !== getRuleset(settings)) diffs.push("Regelwerke stimmen nicht überein – bitte einen neuen Charakter mit dem Kampagnenregelwerk erstellen.");
   if (ch.level !== campaignLevel) diffs.push(`Level ${ch.level} statt Kampagnenlevel ${campaignLevel}`);
-  if (settings.allowedClasses?.length && !settings.allowedClasses.includes(ch.className)) {
-    diffs.push(`Klasse ${ch.className} ist in dieser Kampagne nicht erlaubt`);
+  try {
+    diffs.push(...sheetClassDifferences(ch, settings));
+  } catch {
+    diffs.push("Ungültige Klassenverteilung.");
   }
   if (settings.allowedSpecies?.length && !settings.allowedSpecies.includes(ch.species)) {
     diffs.push(`Spezies ${ch.species} ist nicht erlaubt`);
@@ -493,7 +556,6 @@ export function checkCharacter(
     if (ch.species && !srd.species.includes(ch.species)) diffs.push(`Spezies ${ch.species} ist kein SRD-Inhalt (Homebrew aus)`);
     if (ch.background && (custom ? !validCustomSheet(ch, false) : !srd.backgrounds.includes(ch.background))) diffs.push(`Hintergrund ${ch.background} ist kein SRD-Inhalt (Homebrew aus)`);
   }
-  if (!settings.multiclass && Array.isArray(ch.classes) && ch.classes.length > 1) diffs.push("Multiclassing ist nicht erlaubt");
   return diffs;
 }
 
@@ -502,7 +564,7 @@ const requestsCol = (cid: string) => collection(db, "campaigns", cid, "requests"
 export async function requestJoin(cid: string, user: User, ch: Character & { id: string }, diffs: string[]) {
   const data: Omit<JoinRequest, "id"> = {
     uid: user.uid, playerName: displayName(user), characterId: ch.id, characterName: ch.name,
-    level: ch.level, className: ch.className, species: ch.species, diffs, status: "pending", createdAt: Date.now(),
+    level: ch.level, className: ch.className, classNames: campaignClassNames(ch), species: ch.species, diffs, status: "pending", createdAt: Date.now(),
   };
   await setDoc(doc(requestsCol(cid), `${user.uid}__${ch.id}`), clean(data));
 }
@@ -523,8 +585,21 @@ export function watchOwnRequests(cid: string, uid: string, characterIds: string[
   return () => unsubs.forEach((u) => u());
 }
 
-export const decideRequest = (cid: string, id: string, status: "approved" | "rejected", note = "") =>
-  updateDoc(doc(requestsCol(cid), id), { status, decidedAt: Date.now(), note });
+export async function decideRequest(cid: string, id: string, status: "approved" | "rejected", note = "") {
+  const target = doc(requestsCol(cid), id);
+  await runTransaction(db, async tx => {
+    if (status === "approved") {
+      const request = (await tx.get(target)).data() as JoinRequest | undefined;
+      const camp = (await tx.get(ref(cid))).data() as CampaignDoc | undefined;
+      if (!request?.className || !camp) throw new Error("Anfrage oder Kampagne nicht gefunden.");
+      const names = request.classNames ?? [request.className];
+      if (!Array.isArray(names) || names[0] !== request.className) throw new Error("Ungültige Klassenverteilung.");
+      const diffs = classDifferences(names, settingsOf(camp));
+      if (diffs.length) throw new Error(diffs.join(" · ") + ". Bitte zuerst die Kampagnenregeln anpassen.");
+    }
+    tx.update(target, { status, decidedAt: Date.now(), note });
+  });
+}
 
 export const deleteRequest = (cid: string, id: string) => deleteDoc(doc(requestsCol(cid), id));
 
@@ -533,7 +608,7 @@ export async function detachCharacter(id: string, r: CharacterRef, ownUid: strin
   // Only this one character leaves; the player's other characters stay in the party.
   await updateRefs(id, (refs) => refs.filter((x) => x.characterId !== r.characterId));
   if (r.uid === ownUid) {
-    await updateDoc(doc(db, "users", r.uid, "characters", r.characterId), { campaignId: deleteField(), landRestCampaign: deleteField() }).catch(() => {});
+    await detachStale(r.uid, r.characterId).catch(() => {});
   }
 }
 
@@ -580,7 +655,7 @@ export async function leaveCampaign(c: CampaignDoc, uid: string) {
   const mine = (fresh?.characterRefs ?? c.characterRefs ?? []).filter((r) => r.uid === uid);
   if (mine.length) await updateRefs(c.id, (refs) => refs.filter((r) => r.uid !== uid));
   for (const r of mine) {
-    await updateDoc(doc(db, "users", uid, "characters", r.characterId), { campaignId: deleteField(), landRestCampaign: deleteField() }).catch(() => {});
+    await detachStale(uid, r.characterId).catch(() => {});
   }
   const campaignRef = ref(c.id);
   const removal = { members: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() };
@@ -639,43 +714,50 @@ export async function levelUpParty(c: CampaignDoc) {
 export const refreshOwnRef = (id: string, characterId: string, patch: Partial<CharacterRef>) =>
   updateRefs(id, (refs) => refs.map((r) => (r.characterId === characterId ? { ...r, ...patch } : r)));
 
-/**
- * "Rast für Gruppe" (DM): applies a short or long rest to every linked character, touching only fields the
- * rules allow the DM (currentHp, slotsUsed, usesUsed, hitDiceUsed, spellCasts, concentration, exhaustion, updatedAt).
- * Short rest: restore Pact Magic slots and apply the same edition-specific recharge as an individual rest;
- * spending Hit Dice stays the player's choice. Long rest: HP, all slots, all uses, Hit Dice per settings,
- * concentration ends, one Exhaustion level goes away (SRD 5.2).
- */
+type RestSheet = Character & {
+  hitDiceUsed?: number;
+  exhaustion?: number;
+  usesUsed?: Record<string, number>;
+};
+
+/** Use the live sheet and campaign settings for each party member. No short-rest die is spent for a player. */
 export async function restParty(c: CampaignDoc, kind: "short" | "long") {
-  const s = settingsOf(c);
   const failed: string[] = [];
   for (const r of c.characterRefs ?? []) {
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
     try {
       await runTransaction(db, async tx => {
-        const ch = (await tx.get(cRef)).data() as (Character & Record<string, unknown> & { usesUsed?: Record<string, number> }) | undefined;
-        if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
+        const ch = (await tx.get(cRef)).data() as RestSheet | undefined;
+        const camp = (await tx.get(ref(c.id))).data() as CampaignDoc | undefined;
+        if (!ch || ch.campaignId !== c.id || !camp) throw new Error("not linked");
+        const { rest } = settingsOf(camp);
         const patch: Record<string, unknown> = { updatedAt: Date.now() };
         if (kind === "short") {
-          const slots = { ...(ch.slotsUsed ?? {}) };
-          if (ch.className === "Warlock" && slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
-          const recharge = shortRestUses(ch);
+          if (ch.slotsUsed?.pact && hasPact(ch)) patch.slotsUsed = { ...ch.slotsUsed, pact: 0 };
+          const recharge = rechargeShort(ch);
           if (Object.keys(recharge).length) patch.usesUsed = { ...ch.usesUsed, ...recharge };
         } else {
-          patch.currentHp = s.rest.longRestHp === "all"
-            ? ch.maxHp
-            : Math.min(ch.maxHp, ch.currentHp + Math.ceil(ch.maxHp / 2));
-          if (revisedLand(ch)) {
+          const rules = await loadRules(ch.ruleset);
+          const fatigue = Math.max(0, Math.min(6, ch.exhaustion ?? 0));
+          const maxHp = rules.exhaustionMaxHp(ch.maxHp, fatigue);
+          patch.currentHp = rest.longRestHp === "all" ? maxHp : Math.min(maxHp, ch.currentHp + Math.floor(maxHp / 2));
+          patch.tempHp = 0;
+          patch.deathSaves = { success: 0, fail: 0 };
+          if (revisedLand(ch.progression ? projectClass(ch, ch.className) : ch)) {
             patch.landRestCampaign = c.id;
             patch.landRestAt = serverTimestamp();
           }
           patch.slotsUsed = {};
-          patch.usesUsed = longRestUses(ch);
+          patch.usesUsed = rechargeLong(ch);
           patch.spellCasts = {};
           patch.concentration = deleteField();
-          const usedDice = Number(ch.hitDiceUsed ?? 0);
-          patch.hitDiceUsed = s.rest.longRestHitDice === "all" ? 0 : Math.max(0, usedDice - Math.max(1, Math.floor(ch.level / 2)));
-          if (typeof ch.exhaustion === "number" && ch.exhaustion > 0) patch.exhaustion = ch.exhaustion - 1;
+          if (ch.progression) {
+            Object.assign(patch, mixedDiceRest(ch, rules, rest.longRestHitDice));
+          } else {
+            const used = Math.min(ch.level, ch.hitDiceUsed ?? 0);
+            patch.hitDiceUsed = rest.longRestHitDice === "all" ? 0 : Math.max(0, used - Math.max(1, Math.floor(ch.level / 2)));
+          }
+          if (fatigue > 0) patch.exhaustion = fatigue - 1;
         }
         tx.update(cRef, patch);
       });

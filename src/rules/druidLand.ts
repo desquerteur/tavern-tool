@@ -1,5 +1,7 @@
 // Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
 import type { Character } from "../lib/types";
+import { classLevels, spellPools } from "./multiclass";
+import { getRules } from "./index";
 import { FULL_SLOTS, slotRows } from "./common";
 
 const LEGACY = {
@@ -47,19 +49,22 @@ export function revisedLand(c: Pick<Character, "ruleset" | "className" | "subcla
 }
 
 export const LAND_SLOT_RECOVERY = "lr:circle-slots";
-type RecoverySheet = Pick<Character, "ruleset" | "className" | "subclass" | "level" | "slotsUsed"> & {
+type RecoverySheet = Pick<Character, "ruleset" | "className" | "subclass" | "level" | "slotsUsed" | "progression"> & {
   usesUsed?: Record<string, number>;
 };
 
 export function landRecoveryBudget(c: RecoverySheet) {
-  return c.className === "Druid" && c.subclass === LAND_CIRCLE && Number.isInteger(c.level)
-    && c.level >= (c.ruleset === "5e-2014" ? 2 : 6) && c.level <= 20 ? Math.ceil(c.level / 2) : 0;
+  const level = c.progression?.levels.Druid ?? c.level;
+  return c.className === "Druid" && c.subclass === LAND_CIRCLE && Number.isInteger(level)
+    && level >= (c.ruleset === "5e-2014" ? 2 : 6) && level <= 20 ? Math.ceil(level / 2) : 0;
 }
 
 export function landRecoveryOptions(c: RecoverySheet) {
   const budget = landRecoveryBudget(c);
   if (!budget || c.usesUsed?.[LAND_SLOT_RECOVERY]) return [];
-  return slotRows(FULL_SLOTS[c.level - 1]).flatMap(({ key, spellLevel, total }) => {
+  const slots = c.progression ? spellPools(getRules(c.ruleset), classLevels(c)).filter(r => r.key !== "pact")
+    : slotRows(FULL_SLOTS[c.level - 1]);
+  return slots.flatMap(({ key, spellLevel, total }) => {
     const used = c.slotsUsed?.[key] ?? 0;
     return spellLevel <= 5 && spellLevel <= budget && Number.isInteger(used) && used > 0 && used <= total
       ? [{ key, spellLevel, used }] : [];

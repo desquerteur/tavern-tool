@@ -19,7 +19,7 @@ import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../r
 import Inventory from "../components/Inventory";
 import { attackAbilityMod, chosenMasteries, isMasteryProperty, MASTERY_TEXT, masteryCount, masteryNumbers, masterySwapLimit, masteryWeapon, validMasterySwap } from "../rules/weaponMastery";
 import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
-import { armorClass as itemArmorClass, effectiveAbilities, itemAttacks, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
+import { characterArmorClass, effectiveAbilities, itemAttacks, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
 import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -53,7 +53,11 @@ import {
   ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, parseWeapon,
   type SheetCharacter,
 } from "./sheetData";
-import { limitedUses, longRestUses, resetLabel, shortRestUses, spentCount, type LimitedUse } from "../rules/classResources";
+import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
+import { multiclassResources } from "../rules/multiclassRecovery";
+import { DiceRecovery } from "../components/DiceRecovery";
+import { entryTraining } from "../rules/multiclass";
+import { limitedUses, resetLabel, spentCount, type LimitedUse } from "../rules/classResources";
 import { CoinChip, CoinPurse } from "../components/CoinPurse";
 import { PortraitImage } from "../components/PortraitImage";
 import { removePortrait, savePortrait } from "../lib/images";
@@ -188,6 +192,7 @@ export default function Sheet() {
   const [campMembers, setCampMembers] = useState<string[]>([]);
   const [lvlDraft, setLvlDraft] = useState<Partial<Sheet> | null>(null); // level-up waiting for its spell picks
   // Keep the reviewed sheet stable while live snapshots (including other tabs) continue to arrive.
+  const [castingClass, setCastingClass] = useState("");
   const [wizard, setWizard] = useState<{ mode: "level" | "subclass"; expected: Sheet; id: string; method: CampaignSettings["hpMethod"] }>();
   const loreExpected = useRef<Sheet>(undefined);
   const initiateExpected = useRef<Sheet>(undefined);
@@ -293,6 +298,16 @@ export default function Sheet() {
   if (!c || !id || !rulesReady) return <div className="sh-page muted">Lädt…</div>;
 
   // ---- Derived values (old documents may lack optional or even list fields) ----
+  let classes: ReturnType<typeof sheetClasses>;
+  try { classes = sheetClasses(c, R); }
+  catch { return <div className="sh-page"><p role="alert">Die Klassenstufen oder Hit Dice sind ungültig. Bitte prüfe den Bogen mit dem DM.</p><Link to="/characters">Zurück</Link></div>; }
+  const { primary, secondary, paths, tracks, slots, dice, diceLabel } = classes;
+  const classLevel = primary.level;
+  const casters = paths.filter(t => R.getClass(t.className)?.caster || t.spells?.length);
+  const sourceClass = casters.find(t => t.className === castingClass) ?? casters[0] ?? primary;
+  const starterCasting = sourceClass.className === c.className;
+  const spellClass = R.getClass(sourceClass.className);
+  const fighter = paths.find(t => t.className === "Fighter");
   const equipment = c.equipment ?? [];
   // Purse: coins field plus any legacy coin items still in the equipment list (shown in the purse, not as items).
   const { coins: equipCoins, items: equipmentItems } = splitEquipment(equipment);
@@ -305,33 +320,35 @@ export default function Sheet() {
   const ce = { ...c, abilities: abil };
   const itemBonus = rollBonuses(R.id, items);
   const checkItem = sum(itemBonus.check);
-  const acFor = (list: string[], inv: InventoryItem[]) => itemArmorClass({
-    edition: R.id, abilities: effectiveAbilities(R.id, c.abilities, inv).abilities, equipment: list, items: inv,
-    unarmored: (a, shield) => R.armorClass(shield ? ["Shield"] : [], a, c.className, c.level, c.subclass) - (shield ? 2 : 0) + shield,
-  });
+  const acFor = (list: string[], inv: InventoryItem[]) => characterArmorClass(R, { ...primary, tracks: paths }, list, inv);
   const acInfo = acFor(equipmentItems, items);
-  const masteryMax = masteryCount(R.id, c.className, c.level);
-  const masteries = chosenMasteries(c);
+  const masteryMax = masteryCount(R.id, c.className, classLevel);
+  const masteries = chosenMasteries(primary);
+  const secondaryMasteries = secondary.flatMap(t => chosenMasteries(t));
+  const activeMasteries = [...masteries, ...secondaryMasteries];
+  const repeatedMastery = masteryDraft.some(id => !masteries.includes(id) && secondaryMasteries.includes(id));
   const carriedWeapons = items.flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
-  const hunterOptions = hunterGroups(c);
+  const hunterOptions = hunterGroups(primary);
   const hunterMissing = hunterOptions.filter(group => !hunterPick(group, c.hunterChoices));
-  const hunterCanSwap = revisedHunter(c);
-  const terrains = landTerrains(R.id, c.className, c.level, c.subclass);
-  const revisedTerrain = revisedLand(c);
+  const hunterCanSwap = revisedHunter(primary);
+  const terrains = landTerrains(R.id, c.className, classLevel, c.subclass);
+  const revisedTerrain = revisedLand(primary);
   const hasRestChoice = revisedTerrain && !!c.campaignId && c.landRestCampaign === c.campaignId;
   const spores = selectedSpores(imported, c.className, c.subclass, c.sporesPackId, mayUseImports);
-  const gains = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
-  const spells = (c.spells ?? []).filter((s) => !gains.fixed.has(s));
-  const hasLore = hasLoreSpells(c.className, c.level, c.subclass);
-  const loreSpells: readonly string[] = hasLore ? c.loreSpells ?? [] : [];
-  const needsLore = hasLore && !c.loreSpells;
+  const gains = subclassSpellBenefits(R, sourceClass.className, sourceClass.level, sourceClass.subclass,
+    sourceClass.landTerrain, sourceClass.landBonusCantrip, starterCasting ? spores?.spores : undefined);
+  const spells = (sourceClass.spells ?? []).filter((s) => !gains.fixed.has(s));
+  const hasLore = hasLoreSpells(sourceClass.className, sourceClass.level, sourceClass.subclass);
+  const loreSpells: readonly string[] = hasLore ? sourceClass.loreSpells ?? [] : [];
+  const needsLore = starterCasting && hasLore && !c.loreSpells;
   const lorePool = needsLore && loreDraft ? loreSpellOptions(R, LORE_LEVEL, spells) : [];
   const originList = initiateList(c);
   const initiate = validInitiate(originList, c.magicInitiate) ? c.magicInitiate : undefined;
   const initiateSpells = initiate ? [initiate.cantrip1, initiate.cantrip2, initiate.spell] : [];
   const needsInitiate = !!originList && !c.magicInitiate && (isDemo || !!user);
   const features = c.features ?? [];
-  const skillProfs = c.skillProficiencies ?? [];
+  const skillProfs = [...new Set([...(c.skillProficiencies ?? []),
+    ...Object.values(c.progression?.secondary ?? {}).flatMap(t => t.skill ? [t.skill] : [])])];
   const saves = c.savingThrows ?? [];
   const tempHp = c.tempHp ?? 0;
   const exhaustion = Math.max(0, Math.min(6, c.exhaustion ?? 0));
@@ -340,24 +357,23 @@ export default function Sheet() {
   const prof = profBonus(c.level);
   const cls = R.getClass(c.className);
   const hitDie = cls?.hitDie ?? 8;
-  const hitDiceUsed = Math.min(c.level, c.hitDiceUsed ?? 0);
+  const hitDiceUsed = dice ? Object.values(dice.spent).reduce((a, b) => a + b, 0) : Math.min(c.level, c.hitDiceUsed ?? 0);
   const legacyRules = R.id === "5e-2014";
   const alert = !legacyRules && features.some((f) => f.startsWith("Alert"));
-  const champion = championRolls(R.id, c);
+  const champion = championRolls(R.id, fighter ?? primary);
   const abilityMod = (a: Ability) => mod(abil[a]) + champion.checkBonus(a, prof) + checkItem;
   const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
-  const expertise = c.expertise ?? [];
-  const jack = c.className === "Bard" && c.level >= 2 ? Math.floor(prof / 2) : 0;
+  const expertise = [...new Set(paths.flatMap(t => t.expertise ?? []))];
+  const jack = paths.some(t => t.className === "Bard" && t.level >= 2) ? Math.floor(prof / 2) : 0;
   const skillMod = (s: string) => mod(abil[SKILLS[s]]) + checkItem
     + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack + champion.checkBonus(SKILLS[s], prof, jack > 0));
-  const expertiseMax = R.expertiseCount(c.className, c.level);
+  const expertiseMax = paths.reduce((sum, t) => sum + R.expertiseCount(t.className, t.level), 0);
   const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
-  const slots = R.spellSlots(c.className, c.level);
   const equipmentAc = acInfo.total;
   const acBreakdown = acInfo.parts.map((p, i) => `${i ? (p.value < 0 ? "− " : "+ ") : ""}${p.label}${i || p.label !== "Ohne Rüstung" ? ` ${Math.abs(p.value)}` : ` ${p.value}`}`).join(" ");
-  const baseFeatures = R.featuresFor(c.className, c.level, c.subclass);
-  const classFeatures = spores ? [...baseFeatures, ...sporesFeatures(spores.spores, R).filter(f => f.level <= c.level)]
+  const baseFeatures = R.featuresFor(c.className, classLevel, c.subclass);
+  const classFeatures = spores ? [...baseFeatures, ...sporesFeatures(spores.spores, R).filter(f => f.level <= classLevel)]
     .sort((a, b) => a.level - b.level) : baseFeatures;
   const otherFeatures = features.filter((f) => !R.isClassFeatureName(c.className, f));
   const color = classColor(c.className);
@@ -365,12 +381,12 @@ export default function Sheet() {
   const hpPct = effectiveMaxHp > 0 ? Math.max(0, Math.min(100, (c.currentHp / effectiveMaxHp) * 100)) : 0;
   const background = R.backgrounds.find((b) => b.name === c.background);
   const species = R.species.find((s) => s.name === c.species);
-  const casterMod = cls?.caster ? mod(abil[cls.caster]) : 0;
+  const casterMod = spellClass?.caster ? mod(abil[spellClass.caster]) : 0;
   const spellAtk = casterMod + prof;
   const spellDc = 8 + casterMod + prof;
   const initiateAtk = initiate ? mod(abil[initiate.ability]) + prof : 0;
   const initiateDc = 8 + initiateAtk;
-  const uses = limitedUses(ce);
+  const uses = c.progression ? multiclassResources(ce, tracks).uses : limitedUses(ce);
   const usesUsed = c.usesUsed ?? {};
   const spellCasts = c.spellCasts ?? {};
   const conc = c.concentration || "";
@@ -484,7 +500,7 @@ export default function Sheet() {
   };
 
   /** HP die for a level-up: rolled once and locked (Firestore), reused if it already exists. */
-  const levelUpDie = async (level: number) => {
+  const levelUpDie = async (level: number, hitDie: number, targetClass: string) => {
     if (!wizard || wizard.id !== id || wizard.mode !== "level" || wizard.method !== "roll") throw new Error(staleAdvancement);
     checkAdvancement(c, wizard.expected, { level });
     if (isDemo || isDm) {
@@ -494,9 +510,9 @@ export default function Sheet() {
       return v;
     }
     if (!user || user.uid !== ownerUid || c.ownerId !== ownerUid) throw new Error(staleAdvancement);
-    const lock = hpLock(c, id, hitDie);
+    const lock = hpLock(c, id, hitDie, targetClass);
     const record = await lockRoll(lock.scope, lock.key, {
-      label: rollLabel.levelUpHp(level, hitDie), sides: hitDie, count: 1, characterId: id, characterName: c.name,
+      label: rollLabel.levelUpHp(level, hitDie) + " · " + targetClass, advancementClass: targetClass, sides: hitDie, count: 1, characterId: id, characterName: c.name,
     });
     return lockedHpValue(record, lock);
   };
@@ -516,8 +532,10 @@ export default function Sheet() {
     setWizard({ mode: "level", expected: c, id, method: settings?.hpMethod ?? "average" });
   };
   /** Rolls the level-up HP die once (locked roll) and shows it. */
-  const rollHpDie = async (level: number) => {
-    const r = await levelUpDie(level);
+  const rollHpDie = async (level: number, targetClass = c.className) => {
+    const hitDie = R.getClass(targetClass)?.hitDie;
+    if (!hitDie) throw new Error(staleAdvancement);
+    const r = await levelUpDie(level, hitDie, targetClass);
     rollToast({ label: rollLabel.levelUpHp(level, hitDie), total: r, detail: `d${hitDie} (${r})${isDemo || isDm ? "" : " · 🔒 gespeichert"}` });
     return r;
   };
@@ -629,9 +647,9 @@ export default function Sheet() {
       try {
         if (isDemo || !ownerUid) {
           patch({ slotsUsed: recoverLandSlots(c, restSlots),
-            usesUsed: { ...usesUsed, ...shortRestUses(c), [LAND_SLOT_RECOVERY]: 1 } });
+            usesUsed: { ...usesUsed, ...rechargeShort(c), [LAND_SLOT_RECOVERY]: 1 } });
         } else if (user) {
-          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, shortRestUses);
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort);
         } else {
           return;
         }
@@ -650,9 +668,9 @@ export default function Sheet() {
     setShortRestError("");
     try {
       await saveRest(current => {
-        const next = shortRestUses(current);
+        const next = rechargeShort(current);
         return {
-          ...(current.className === "Warlock" && { slotsUsed: { ...current.slotsUsed, pact: 0 }, spellCasts: {} }),
+          ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 }, ...(!current.progression && { spellCasts: {} }) }),
           ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
         };
       });
@@ -665,10 +683,24 @@ export default function Sheet() {
     setSheet("");
     showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Fähigkeiten gemäß Rastregel erneuert` });
   };
-  const spendHitDie = () => {
-    if (hitDiceUsed >= c.level) return;
+  const spendHitDie = (hitDie: number) => {
+    if (hitDiceUsed >= c.level || c.pendingHitDiceRecovery || !mayRest) return;
+    const spent = dice?.spend(hitDie);
     const n = rollExpr(rollLabel.hitDie(hitDie), `1d${hitDie}${fmtMod(mod(abil.con)).replace("+0", "")}`, "heal");
-    healBy(n, { hitDiceUsed: hitDiceUsed + 1 });
+    healBy(Math.max(0, n), { hitDiceUsed: hitDiceUsed + 1, ...(spent && { hitDiceSpent: spent }) });
+  };
+  const resolveDice = async (hitDiceSpent: Readonly<Record<number, number>>) => {
+    const changes = { hitDiceSpent, pendingHitDiceRecovery: 0,
+      hitDiceUsed: Object.values(hitDiceSpent).reduce((sum, n) => sum + n, 0) };
+    if (isDemo || !ownerUid) { patch(changes); return; }
+    const target = characterRef(ownerUid, id);
+    await runTransaction(target.firestore, async tx => {
+      const current = (await tx.get(target)).data() as Sheet | undefined;
+      if (!current || current.campaignId !== c.campaignId || current.level !== c.level
+        || current.pendingHitDiceRecovery !== c.pendingHitDiceRecovery
+        || JSON.stringify(current.hitDiceSpent) !== JSON.stringify(c.hitDiceSpent)) throw new Error(staleAdvancement);
+      tx.update(target, { ...changes, updatedAt: Date.now() });
+    });
   };
   const restText = `Lange Rast (${longLabel}): ${longRestHp === "all" ? "alle Hit Points" : "halbe Hit Points"}, ${longRestHitDice === "all" ? "alle" : "die Hälfte der"} Hit Dice und alle Spell Slots zurück?`;
   const longRestPatch = (current: Sheet = c): Partial<Sheet> => {
@@ -677,8 +709,9 @@ export default function Sheet() {
     const maxHp = R.exhaustionMaxHp(current.maxHp, fatigue);
     const hp = longRestHp === "all" ? maxHp : Math.min(maxHp, current.currentHp + Math.floor(maxHp / 2));
     return {
-      currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: longRestUses(current), spellCasts: {}, concentration: "",
-      hitDiceUsed: Math.max(0, Math.min(current.level, current.hitDiceUsed ?? 0) - regain), deathSaves: { success: 0, fail: 0 },
+      currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: rechargeLong(current), spellCasts: {}, concentration: "",
+      ...(current.progression ? mixedDiceRest(current, R, longRestHitDice)
+        : { hitDiceUsed: Math.max(0, Math.min(current.level, current.hitDiceUsed ?? 0) - regain) }), deathSaves: { success: 0, fail: 0 },
       exhaustion: Math.max(0, fatigue - 1),
     };
   };
@@ -703,7 +736,7 @@ export default function Sheet() {
     });
   };
   const saveLongRest = (extra: Partial<Sheet> = {}) => saveRest(current => {
-    if (extra.weaponMasteries && chosenMasteries(current).join() !== masteries.join()) {
+    if (extra.weaponMasteries && chosenMasteries({ ...current, level: classLevel }).join() !== masteries.join()) {
       throw new Error("Weapon Mastery geändert. Bitte öffne die Rast erneut.");
     }
     return { ...longRestPatch(current), ...extra };
@@ -725,7 +758,7 @@ export default function Sheet() {
   };
   // One write: the Long Rest with the changed choices (firestore.rules masteryWrite), or only the missing picks.
   const commitMastery = async () => {
-    if (!masteryDialog || masteryBusy) return;
+    if (!masteryDialog || masteryBusy || repeatedMastery) return;
     const mode = masteryDialog;
     if (mode === "rest" ? !mayRest || !validMasterySwap(c.className, masteries, masteryDraft)
       : masteryDraft.length <= masteries.length || !masteries.every((m) => masteryDraft.includes(m))) return;
@@ -765,8 +798,11 @@ export default function Sheet() {
     const restPatch = (current: Sheet): Partial<Sheet> => {
       if (mode === "long") return longRestPatch(current);
       if (mode !== "short") return {};
-      const next = shortRestUses(current);
-      return Object.keys(next).length ? { usesUsed: { ...current.usesUsed, ...next } } : {};
+      const next = rechargeShort(current);
+      return {
+        ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
+        ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 } }),
+      };
     };
     try {
       if (isDemo || !ownerUid) {
@@ -791,7 +827,7 @@ export default function Sheet() {
   const commitLand = async () => {
     if (!canEdit || !landDialog || landBusy) return;
     const mode = landDialog;
-    if (mode === "cantrip" ? !cantripPick || c.landBonusCantrip || !gains.bonusCantrips
+    if (mode === "cantrip" ? !cantripPick || c.landBonusCantrip || !pGains.bonusCantrips
       : !terrainPick || !terrains.includes(terrainPick) || (mode === "rest" && (!mayRest || !revisedTerrain))) return;
     const expected = landSnapshot.current;
     const released = !!expected?.campaign && expected.grant === expected.campaign;
@@ -874,7 +910,7 @@ export default function Sheet() {
     if (used >= u.max) return;
     const next = { [u.key]: used + 1 };
     if (u.key === "Second Wind") {
-      const n = rollExpr("Second Wind", `1d10+${c.level}`, "heal");
+      const n = rollExpr("Second Wind", `1d10+${fighter?.level ?? classLevel}`, "heal");
       patchUses(next, { currentHp: Math.min(effectiveMaxHp, c.currentHp + n),
         ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}) });
     } else {
@@ -921,23 +957,23 @@ export default function Sheet() {
     };
   };
   const levelOf = (name: string) => info(name)?.level ?? 1;
-  const maxSpellLevel = slots.reduce((m, r) => Math.max(m, r.spellLevel), 0);
-  const isWizard = c.className === "Wizard";
-  const savantSpells = hasEvocationSavant(c) ? Object.values(c.savantSpells ?? {}) : [];
+  const maxSpellLevel = R.spellSlots(sourceClass.className, sourceClass.level).reduce((m, r) => Math.max(m, r.spellLevel), 0);
+  const isWizard = sourceClass.className === "Wizard";
+  const savantSpells = hasEvocationSavant(sourceClass) ? Object.values(sourceClass.savantSpells ?? {}) : [];
   const spellbook = [...new Set([...spells, ...savantSpells])];
   // The legacy default still applies to ordinary entries, never to Savant additions.
-  const prepared = (c.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
+  const prepared = (sourceClass.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
   const castable = [...new Set([...spellbook.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells])];
-  const cantripMax = R.cantrips(c.className, c.level);
-  const { count: prepMax, kind: spellCountKind } = R.spellCount(c.className, c.level, abil);
+  const cantripMax = R.cantrips(sourceClass.className, sourceClass.level);
+  const { count: prepMax, kind: spellCountKind } = R.spellCount(sourceClass.className, sourceClass.level, abil);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
-  const bookMax = 6 + 2 * (c.level - 1);
+  const bookMax = 6 + 2 * (sourceClass.level - 1);
   const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
   const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
   const bookCount = spells.filter((s) => levelOf(s) > 0).length;
-  const isCaster = !!cls?.caster || spells.length > 0 || !!originList;
+  const isCaster = !!spellClass?.caster || spells.length > 0 || !!originList;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
-  const pLevel = lvlDraft?.level ?? c.level;
+  const pLevel = lvlDraft?.level ?? classLevel;
   const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
   const pSpells = (lvlDraft?.spells ?? spells).filter((s) => !pGains.fixed.has(s));
   const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
@@ -958,7 +994,7 @@ export default function Sheet() {
     const l = Math.max(1, levelOf(name));
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
-  const mayRecoverCast = (name: string) => revisedTerrain && c.level >= 6 && gains.temporary.has(name)
+  const mayRecoverCast = (name: string) => starterCasting && revisedTerrain && classLevel >= 6 && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   const mayInitiateCast = (name: string) => initiate?.spell === name && !usesUsed[MAGIC_INITIATE];
   /** Spends the selected resource, counts the cast and handles Concentration. */
@@ -1113,7 +1149,7 @@ export default function Sheet() {
             {editLocked && expertise.length < expertiseMax && (
               <small className="muted">🔒 Expertise legt in dieser Kampagne der DM fest.</small>
             )}
-            {canEdit && !editLocked && expertise.length < expertiseMax && expertiseOptions.length > 0 && (
+            {canEdit && !c.progression && !editLocked && expertise.length < expertiseMax && expertiseOptions.length > 0 && (
               <select value="" aria-label="Expertise wählen" onChange={(e) => patch({ expertise: [...expertise, e.target.value] })}>
                 <option value="">+ Expertise wählen</option>
                 {expertiseOptions.map((s) => <option key={s}>{s}</option>)}
@@ -1141,7 +1177,7 @@ export default function Sheet() {
         </span>
         <span className="sh-hp-bar"><span style={{ width: `${hpPct}%`, background: hpPct > 50 ? "var(--ok)" : hpPct > 20 ? "var(--gold)" : "var(--accent)" }} /></span>
         {canEdit && <span className="sh-hp-hint">Heilen / Schaden</span>}
-        <span className="sh-hd">Hit Dice {c.level - hitDiceUsed}/{c.level} · d{hitDie}</span>
+        <span className="sh-hd">Hit Dice {diceLabel ?? `${c.level - hitDiceUsed}/${c.level} · d${hitDie}`}</span>
       </HpTag>
       {c.currentHp === 0 && (
         <div className="sh-death">
@@ -1194,7 +1230,7 @@ export default function Sheet() {
     const { weapon, magic } = w;
     const str = mod(ce.abilities.str), dex = mod(ce.abilities.dex);
     const abil = weapon.ranged ? dex : weapon.finesse ? Math.max(str, dex) : str;
-    const proficient = weapon.simple || MARTIAL_CLASSES.includes(c.className)
+    const proficient = weapon.simple || tracks.some(t => MARTIAL_CLASSES.includes(t.className))
       || (["Rogue", "Bard", "Monk"].includes(c.className) && (weapon.finesse || weapon.light));
     const hit = abil + (proficient ? prof : 0) + magic;
     const dmgBonus = abil + magic;
@@ -1222,7 +1258,7 @@ export default function Sheet() {
   };
   // Weapon Mastery on an attack: only for a chosen weapon kind; Graze, Cleave and Topple get their numbers.
   const masteryRow = (a: ItemAttack) => {
-    const prop = a.weaponId && masteries.includes(a.weaponId) && isMasteryProperty(a.mastery) ? a.mastery : undefined;
+    const prop = a.weaponId && activeMasteries.includes(a.weaponId) && isMasteryProperty(a.mastery) ? a.mastery : undefined;
     if (!prop) return null;
     const n = masteryNumbers(prop, attackAbilityMod(ce.abilities, a.weapon), prof, sum(a.dmgSources));
     const cleave = n.cleaveBonus !== undefined && a.weapon.dmg ? a.weapon.dmg + (n.cleaveBonus ? fmtMod(n.cleaveBonus) : "") : undefined;
@@ -1279,7 +1315,7 @@ export default function Sheet() {
   const actionsPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">Angriffe</h4>
-      {legacyRules && c.className === "Monk" && <label className="muted">
+      {legacyRules && tracks.some(t => t.className === "Monk") && <label className="muted">
         <input type="checkbox" checked={martialArts} onChange={(e) => setMartialArts(e.target.checked)} />
         {" Martial Arts (keine Rüstung, kein Schild, nur Mönchswaffen oder unbewaffnet)"}
       </label>}
@@ -1316,7 +1352,7 @@ export default function Sheet() {
             {unarmed.dmg}<small>Bludgeoning</small>
           </button>
         </div>
-        {[...(cls?.caster ? castable.map(name => ({ name, feat: false })) : []),
+        {[...(spellClass?.caster ? castable.map(name => ({ name, feat: false })) : []),
           ...initiateSpells.map(name => ({ name, feat: true }))].filter(({ name }) => (info(name)?.attack || info(name)?.save) && levelOf(name) === 0).map(({ name: s, feat }) => {
           const si = info(s)!;
           const atk = feat ? initiateAtk : spellAtk;
@@ -1357,7 +1393,7 @@ export default function Sheet() {
                       }} /> : u.max - used}/{u.max}
                   </span>
                 )}
-                {canEdit && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${c.level}` : "Nutzen"}</button>}
+                {canEdit && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
               </div>
             );
           })}
@@ -1427,18 +1463,23 @@ export default function Sheet() {
 
   const spellsPanel = (
     <div className="sh-panel">
-      {cls?.caster && (
+      {casters.length > 1 && <label className="sh-casting-source">Zauberklasse
+        <select value={sourceClass.className} onChange={e => setCastingClass(e.target.value)}>
+          {casters.map(t => <option key={t.className} value={t.className}>{t.className} · {t.level}</option>)}
+        </select>
+      </label>}
+      {spellClass?.caster && (
         <div className="sh-spellstats">
           <button className="sh-stat" onClick={() => d20(rollLabel.spellAttack(), spellAtk, "spell", { attackSource: "spell" })}>
             <strong className="sh-stat-val">{fmtMod(spellAtk)}</strong><span className="sh-label">Spell Attack</span>
           </button>
           <div className="sh-stat"><strong className="sh-stat-val">{spellDc}</strong><span className="sh-label">Save DC</span></div>
-          <div className="sh-stat"><strong className="sh-stat-val">{ABBR[cls.caster]}</strong><span className="sh-label">Attribut</span></div>
+          <div className="sh-stat"><strong className="sh-stat-val">{ABBR[spellClass.caster]}</strong><span className="sh-label">Attribut</span></div>
         </div>
       )}
-      {c.landTerrain && terrains.length > 0 && (
-        <p className="sh-empty-line"><strong>Circle of the Land · {c.landTerrain}</strong>
-          {revisedTerrain && c.level >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
+      {sourceClass.className === "Druid" && sourceClass.landTerrain && (
+        <p className="sh-empty-line"><strong>Circle of the Land · {sourceClass.landTerrain}</strong>
+          {starterCasting && revisedTerrain && classLevel >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
         </p>
       )}
       {savantSpells.length > 0 && <p className="sh-empty-line"><strong>Evocation Savant · im Spellbook:</strong> {savantSpells.join(", ")}</p>}
@@ -1463,20 +1504,21 @@ export default function Sheet() {
           </div>
         </div>
         : <button className="sh-mini" onClick={() => { initiateExpected.current = c; setInitiateError(""); setInitiateDraft({}); }}>Magic Initiate wählen</button>)}
-      {!cls?.caster && spells.length === 0 && !originList && <p className="muted">{c.className} wirkt keine Zauber.</p>}
+      {!spellClass?.caster && spells.length === 0 && !originList && <p className="muted">{c.className} wirkt keine Zauber.</p>}
       {conc && (
         <div className="sh-concbar">
           <span><span className="sh-badge">C</span> Konzentration: <strong>{conc}</strong></span>
           {canEdit && <button className="sh-mini" onClick={() => patch({ concentration: "" })}>Beenden</button>}
         </div>
       )}
-      {canEdit && cls?.caster && (
+      {canEdit && spellClass?.caster && (
         <div className="sh-manage-row">
           <span className="muted">
             {cantripMax > 0 && <>Cantrips {cantripCount}/{cantripMax} · </>}
             {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>{spellCountLabel} {leveledCount}/{prepMax}</>}
           </span>
-          <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
+          {starterCasting ? <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
+            : <small className="muted">Auswahl beim Aufstieg dieser Klasse.</small>}
         </div>
       )}
       {initiate && (
@@ -1493,8 +1535,8 @@ export default function Sheet() {
           {boxes(pact.total, c.slotsUsed?.pact ?? 0, (i) => toggleSlot("pact", i), "Pact Slot")}
         </div>
       )}
-      {[...new Set([...spellGroups.keys(), ...(pact ? [] : slots.map((r) => r.spellLevel))])].sort((a, b) => a - b).map((l) => {
-        const row = pact ? undefined : slots.find((r) => r.spellLevel === l);
+      {[...new Set([...spellGroups.keys(), ...slots.filter(r => r.key !== "pact").map(r => r.spellLevel)])].sort((a, b) => a - b).map((l) => {
+        const row = slots.find((r) => r.key !== "pact" && r.spellLevel === l);
         const list = spellGroups.get(l) ?? [];
         return (
           <div key={l} className="sh-level">
@@ -1561,6 +1603,23 @@ export default function Sheet() {
           </details>
         );
       })}
+      {secondary.map(t => {
+        const path = c.progression!.secondary[t.className];
+        const skills = [...entryTraining(R.id, t.className).proficiencies, path.skill, path.instrument].filter(Boolean);
+        const extras = t.features.filter(f => !R.isClassFeatureName(t.className, f));
+        return <section key={t.className}>
+          <h4 className="sh-sub">{t.className} {t.level}{t.subclass && " · " + t.subclass}</h4>
+          {skills.length > 0 && <p className="muted">{skills.join(" · ")}</p>}
+          {t.weaponMasteries?.length ? <p>Weapon Mastery: {t.weaponMasteries.map(k => masteryWeapon(k)?.name ?? k).join(", ")}</p> : null}
+          {t.hunterChoices && <p>Hunter: {Object.values(t.hunterChoices).join(" · ")}</p>}
+          {t.landTerrain && <p>Circle of the Land: {t.landTerrain}</p>}
+          {R.featuresFor(t.className, t.level, t.subclass).map(f =>
+            <details key={f.level + f.name} className="sh-feature">
+              <summary><span className="sh-lv">Lv {f.level}</span> {f.name}</summary><p className="muted">{f.summary}</p>
+            </details>)}
+          {!!extras.length && <ul className="sh-list">{extras.map(f => <li key={f}>{f}</li>)}</ul>}
+        </section>;
+      })}
       {species && (
         <>
           <h4 className="sh-sub">{species.name} – Species Traits</h4>
@@ -1588,12 +1647,12 @@ export default function Sheet() {
         </>}
         {!!background?.abilities.length && <><dt>Ability Scores</dt><dd>{background.abilities.map((a) => ABBR[a]).join(", ")}</dd></>}
         <dt>Species</dt><dd>{c.species}{species ? ` · Speed ${species.speed} ft` : ""}</dd>
-        <dt>Class</dt><dd>{c.className} {c.level}{cls ? ` · Hit Die d${cls.hitDie}` : ""}</dd>
+        <dt>Class</dt><dd>{classes.title}{!c.progression && cls ? ` · Hit Die d${cls.hitDie}` : ""}</dd>
         <dt>Saving Throws</dt><dd>{saves.map((a) => ABILITY_NAMES[a]).join(", ") || "–"}</dd>
       </dl>
       {c.appearance && <><h4 className="sh-sub">Aussehen</h4><p className="sh-prose">{c.appearance}</p></>}
       {c.backstory && <><h4 className="sh-sub">Hintergrundgeschichte</h4><p className="sh-prose">{c.backstory}</p></>}
-      {!c.appearance && !c.backstory && !isDm && !isDemo && (
+      {!c.appearance && !c.backstory && !isDm && !isDemo && !c.progression && (
         <p className="muted">Aussehen und Geschichte trägst du unter <Link to={`/builder/${id}`}>Bearbeiten</Link> ein.</p>
       )}
     </div>
@@ -1630,7 +1689,7 @@ export default function Sheet() {
       </div>
       <div className="sh-extra-row">
         <span>Hit Dice</span>
-        <strong>{c.level - hitDiceUsed}/{c.level} · d{hitDie}</strong>
+        <strong>{diceLabel ?? `${c.level - hitDiceUsed}/${c.level} · d${hitDie}`}</strong>
       </div>
       <h4 className="sh-sub">Verlauf – Zauber ({castLog.length} diese Sitzung)</h4>
       {castLog.length === 0 && <p className="sh-empty-line">Noch keine Zauber gewirkt.</p>}
@@ -1707,7 +1766,7 @@ export default function Sheet() {
         )}
         <div className="sh-ident">
           <h1 className="sh-name">{c.name}</h1>
-          <div className="sh-line">{c.species} {c.className} {c.level}</div>
+          <div className="sh-line">{c.species} {classes.title}</div>
           {c.subclass && <div className="sh-subline">{c.subclass}</div>}
           <Link className="sh-line" to={`/rules?edition=${R.id}`}>{R.label}</Link>
           <div className="sh-coins"><CoinChip coins={purse} onClick={() => setTab("purse")} /></div>
@@ -1737,7 +1796,7 @@ export default function Sheet() {
                 <>
                   <div className="sh-menu-backdrop" onClick={() => setMenuOpen(false)} />
                   <div className="sh-menu" role="menu">
-                    {!isDemo && !isDm && <Link role="menuitem" className="btn" to={`/builder/${id}`}>Bearbeiten</Link>}
+                    {!isDemo && !isDm && !c.progression && <Link role="menuitem" className="btn" to={`/builder/${id}`}>Bearbeiten</Link>}
                     {!isDemo && !isDm && !c.campaignId && (
                       <Link role="menuitem" className="btn" to={`/join?character=${encodeURIComponent(id)}`}>Zu Kampagne hinzufügen</Link>
                     )}
@@ -1750,9 +1809,10 @@ export default function Sheet() {
                 </>
               )}
             </div>
-            {!isDemo && !isDm && (
+            {!isDemo && !isDm && !c.progression && (
               <Link className="btn sh-edit" to={`/builder/${id}`} aria-label="Charakter bearbeiten">✎ Bearbeiten</Link>
             )}
+            {c.progression && <small className="sh-rest-hint">Klassen änderst du beim Aufstieg. Der Einzelklassen-Editor ist für diesen Bogen gesperrt.</small>}
             {!mayRest && <small className="sh-rest-hint">Rasten löst der Spielleiter aus</small>}
           </div>
         )}
@@ -1771,6 +1831,8 @@ export default function Sheet() {
         </div>
       )}
 
+      {dice && !!c.pendingHitDiceRecovery && <DiceRecovery key={id + JSON.stringify(dice.spent) + dice.recoverable}
+        dice={dice} save={resolveDice} />}
       {canEdit && !isDm && c.pendingLevelUp && c.level < 20 && (
         <div className="sh-levelup-banner">
           <span><strong>Stufenaufstieg freigegeben!</strong> Der DM hat die Gruppe auf die nächste Stufe gebracht.</span>
@@ -1790,13 +1852,13 @@ export default function Sheet() {
           <button className="primary" onClick={() => openLand("choice")}>{hasRestChoice ? "Landtyp nach Rast wählen" : "Gelände wählen"}</button>
         </div>
       )}
-      {canEdit && gains.bonusCantrips > 0 && !c.landBonusCantrip && (
+      {canEdit && pGains.bonusCantrips > 0 && !c.landBonusCantrip && (
         <div className="sh-banner">
           <span>Circle of the Land: Dir steht ein zusätzlicher Druid-Cantrip zu.</span>
           <button className="primary" onClick={() => openLand("cantrip")}>Bonus-Cantrip wählen</button>
         </div>
       )}
-      {canEdit && !c.subclass && c.level >= subclassLevelFor(c.className, c.ruleset) && subclassOptions(c.className, imported, true, R.id).length > 0 && !pending && (
+      {canEdit && !c.subclass && classLevel >= subclassLevelFor(c.className, c.ruleset) && subclassOptions(c.className, imported, true, R.id).length > 0 && !pending && (
         <div className="sh-banner">
           <span>Ab Stufe {subclassLevelFor(c.className, c.ruleset)} hast du eine Unterklasse.</span>
           <button className="primary" onClick={() => setWizard({ mode: "subclass", expected: c, id, method: "average" })}>Unterklasse wählen</button>
@@ -1916,8 +1978,12 @@ export default function Sheet() {
           <div className="sh-sheet tall" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy || hunterBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
-            <p className="muted sh-center-text">Hit Dice übrig: <strong>{c.level - hitDiceUsed}/{c.level}</strong> (d{hitDie} {fmtMod(mod(abil.con))})</p>
-            <button onClick={spendHitDie} disabled={shortRestBusy || hunterBusy || !mayRest || hitDiceUsed >= c.level || c.currentHp >= effectiveMaxHp}>Hit Die würfeln (1d{hitDie}{fmtMod(mod(abil.con))})</button>
+            <p className="muted sh-center-text">Hit Dice übrig: <strong>{diceLabel ?? `${c.level - hitDiceUsed}/${c.level} · d${hitDie}`}</strong> (CON {fmtMod(mod(abil.con))})</p>
+            {dice && !!c.pendingHitDiceRecovery ? <p>Wähle zuerst im Charakterbogen aus, welche Hit Dice zurückkehren.</p>
+              : Object.entries(dice?.pools ?? { [hitDie]: c.level }).map(([size, total]) =>
+                <button key={size} onClick={() => spendHitDie(Number(size))}
+                  disabled={shortRestBusy || hunterBusy || !mayRest || (dice?.spent[Number(size)] ?? hitDiceUsed) >= total || c.currentHp >= effectiveMaxHp}>
+                  Hit Die würfeln (1d{size}{fmtMod(mod(abil.con))})</button>)}
             {shortRestBudget > 0 && (
               <fieldset className="sh-recovery" disabled={shortRestBusy || !mayRest}>
                 <legend>Natural Recovery · Spell Slots</legend>
@@ -1953,7 +2019,7 @@ export default function Sheet() {
             {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
             <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || shortRestCost > shortRestBudget}
               onClick={finishShortRest}>Rast beenden</button>
-            <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten werden gemäß ihrer Rastregel erneuert.</small>
+            <small className="muted">{hasPact(c) ? "Pact Slots und " : ""}Fähigkeiten werden gemäß ihrer Rastregel erneuert.</small>
           </div>
         </div>
       )}
@@ -1972,7 +2038,7 @@ export default function Sheet() {
               </div>
             )}
             {spellsLocked && (
-              <p className="sh-lock-hint">🔒 In dieser Kampagne änderst du Zauber nur beim Level Up oder per Antrag an den DM (Bearbeiten).
+              <p className="sh-lock-hint">🔒 In dieser Kampagne änderst du Zauber beim Level Up{!c.progression && " oder per Antrag an den DM (Bearbeiten)"}.
                 {isWizard ? " Vorbereiten geht jederzeit." : ""}</p>
             )}
             <div className="sh-limits">
@@ -2075,8 +2141,9 @@ export default function Sheet() {
             <WeaponMasteryChoice className={c.className} count={masteryMax} value={masteryDraft} onChange={setMasteryDraft}
               highlight={carriedWeapons} disabled={masteryBusy}
               {...(masteryDialog === "rest" ? { original: masteries, swapLimit: masterySwapLimit(c.className, masteryMax) } : { fixed: masteries })} />
+            {repeatedMastery && <p className="sh-error" role="alert">Diese Wahl hast du bereits in einer anderen Klasse. Wähle eine andere Waffenart.</p>}
             {masteryError && <p className="sh-error" role="alert">{masteryError}</p>}
-            <button className="primary" disabled={masteryBusy || (masteryDialog === "rest"
+            <button className="primary" disabled={masteryBusy || repeatedMastery || (masteryDialog === "rest"
               ? !mayRest || !validMasterySwap(c.className, masteries, masteryDraft)
               : masteryDraft.length <= masteries.length)} onClick={() => void commitMastery()}>
               {masteryDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
@@ -2094,7 +2161,7 @@ export default function Sheet() {
             {landDialog === "rest" && <p className="muted">{restText}</p>}
             {landDialog === "cantrip"
               ? <LandCantripChoice options={landCantripChoices(c.spells ?? [], cantripMax)} value={cantripPick} onChange={setCantripPick} />
-              : <TerrainChoice options={terrains} value={terrainPick} onChange={setTerrainPick} edition={R.id} level={c.level} />}
+              : <TerrainChoice options={terrains} value={terrainPick} onChange={setTerrainPick} edition={R.id} level={classLevel} />}
             {landError && <p className="sh-error" role="alert">{landError}</p>}
             <button className="primary" disabled={landBusy || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
               {landDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
@@ -2113,7 +2180,7 @@ export default function Sheet() {
             <div className="sh-slotpick">
               {slots.filter((r) => r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
                 <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => castWith(castFor, r, castFeat ? "feat" : "class")}>
-                  <strong>Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
+                  <strong>{r.key === "pact" ? "Pact · " : ""}Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
                 </button>
               ))}
               {!castFeat && mayRecoverCast(castFor) && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, "class", "recovery")}><strong>Natural Recovery</strong><small>ohne Slot · 1× pro langer Rast</small></button>}
@@ -2172,6 +2239,7 @@ export default function Sheet() {
           homebrewSpells={homebrew.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
             .map((e) => ({ name: e.name, level: e.level ?? 1 }))}
           ruleset={wizard.expected.ruleset}
+          multiclassPolicy={{ multiclass: !c.campaignId || settings?.multiclass === true, allowedClasses: settings?.allowedClasses }}
           rollHp={rollHpDie}
           onCommit={(patch, summary, rolled) => commitLevelUp(patch, summary, wizard.expected, rolled)}
           onClose={() => setWizard(undefined)}

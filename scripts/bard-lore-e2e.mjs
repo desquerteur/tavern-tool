@@ -1,3 +1,4 @@
+import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in regression against demo-tavern only. Requires Vite at 8080 with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
@@ -127,6 +128,7 @@ async function build(p, a, edition, names) {
 }
 async function advance(p, onSpells) {
   await b(p, "Level Up").click();
+  await keepStartingClass(p);
   const d = p.getByRole("dialog", { name: "Stufenaufstieg" });
   await b(d, "Weiter").click();
   await b(d, "Weiter").click();

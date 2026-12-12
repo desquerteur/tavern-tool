@@ -51,8 +51,8 @@ export function commitLandTerrain(
 export function claimNaturalRecovery(target: DocumentReference, name: string, level: number, concentration: boolean) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
-    if (!current || !revisedLand(current) || current.level < 6 || level <= 0
-      || !landSpells(current.ruleset, current.level, current.landTerrain).includes(name)) {
+    if (!current || !revisedLand(current) || (current.progression?.levels.Druid ?? current.level) < 6 || level <= 0
+      || !landSpells(current.ruleset, current.progression?.levels.Druid ?? current.level, current.landTerrain).includes(name)) {
       throw new Error("Dieser Zauber ist nicht für Natural Recovery verfügbar.");
     }
     if (current.usesUsed?.[LAND_RECOVERY]) throw new Error("Natural Recovery wurde bereits verbraucht.");
@@ -83,7 +83,7 @@ export function finishLandRecoveryRest(
       }
     }
     tx.update(target, {
-      slotsUsed: recoverLandSlots(current, choice),
+      slotsUsed: { ...recoverLandSlots(current, choice), ...(current.progression?.levels.Warlock && { pact: 0 }) },
       usesUsed: { ...current.usesUsed, ...resetShortUses(current), [LAND_SLOT_RECOVERY]: 1 },
       updatedAt: Date.now(),
     });

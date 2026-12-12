@@ -238,3 +238,10 @@ one on narrow phones. GM confirmation uses an 18 px checkbox and 10 px gap.
 On the sheet, preserve line breaks and wrap long text inside the standard
 definition list. At 540 px and below stack labels over values with 4 px gaps
 and 8 px after each value.
+
+## Multiclass progression
+
+The class chooser reuses the level-up overlay, stacked 64px rows, gold class-level labels, and existing type scale.
+Disabled choices retain full text opacity on the page background, with muted labels and a neutral left border.
+The sheet lists each class and its own level in acquisition order. The spell source selector wraps with an 8px gap,
+a 44px minimum control height and 12px bottom margin. Mixed Hit Dice use the recovery fieldset with 12px margins.

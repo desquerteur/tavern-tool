@@ -35,6 +35,7 @@ export function commitHunterChoice<T extends Character>(
 }
 
 export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: "short" | "long" | "repair") {
+  if (c.progression) c = { ...c, level: c.progression.levels.Ranger ?? 0 };
   const groups = hunterGroups(c);
   if (!groups.length || (mode !== "repair" && !revisedHunter(c))) throw new Error("Hunter-Auswahl nicht verfügbar.");
   const choices = { ...addHunterChoices(c, c.hunterChoices, draft) };

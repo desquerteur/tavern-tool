@@ -14,7 +14,23 @@ import type { LandCantrip, LandTerrain } from "../rules/druidLand";
 export type Ability = "str" | "dex" | "con" | "int" | "wis" | "cha";
 export type Abilities = Record<Ability, number>;
 
+/** Only class-specific choices live on a secondary track. The starting class keeps
+ * its existing fields, so single-class characters need no data migration. */
+export type SecondaryClass = Pick<Character, "subclass" | "spells" | "features" | "expertise" |
+  "preparedSpells" | "savantSpells" | "loreSpells" | "weaponMasteries" | "hunterChoices" |
+  "landTerrain" | "landBonusCantrip"> & { skill?: string; instrument?: string };
+
+export interface ClassProgression {
+  order: string[];
+  levels: Record<string, number>;
+  last: string;
+  secondary: Record<string, SecondaryClass>;
+}
+
 export interface Character {
+  progression?: ClassProgression;
+  hitDiceSpent?: Record<number, number>;
+  pendingHitDiceRecovery?: number;
   id?: string;
   ownerId: string;
   name: string;
