@@ -791,25 +791,69 @@ service cloud.firestore {
           && (!entry || meetsEntry(p.order,b.abilities))
           && p.secondary.diff(prior.get('secondary', {})).affectedKeys().hasOnly(name == b.className ? [] : [name]);
       }
-      // Manual play, not a rest or a rebuild. Savant picks were validated at
-      // advancement. Neither source of book entries may change in this write.
+      // BEGIN GENERATED DIVINE CATALOG
+      // Regenerate via scripts/gen-divine-rules.mjs. Spells sorted by grade, then cumulative ends.
+      function divineCatalog(revised, cleric) {
+        return revised ? (cleric ? ["Guidance,Light,Mending,Resistance,Sacred Flame,Spare the Dying,Thaumaturgy","Bane,Bless,Command,Create or Destroy Water,Cure Wounds,Detect Evil and Good,Detect Magic,Detect Poison and Disease,Guiding Bolt,Healing Word,Inflict Wounds,Protection from Evil and Good,Purify Food and Drink,Sanctuary,Shield of Faith,Aid,Augury,Blindness/Deafness,Calm Emotions,Continual Flame,Enhance Ability,Find Traps,Gentle Repose,Hold Person,Lesser Restoration,Locate Object,Prayer of Healing,Protection from Poison,Silence,Spiritual Weapon,Warding Bond,Zone of Truth,Animate Dead,Beacon of Hope,Bestow Curse,Clairvoyance,Create Food and Water,Daylight,Dispel Magic,Glyph of Warding,Magic Circle,Mass Healing Word,Meld into Stone,Protection from Energy,Remove Curse,Revivify,Sending,Speak with Dead,Spirit Guardians,Tongues,Water Walk,Aura of Life,Banishment,Control Water,Death Ward,Divination,Freedom of Movement,Guardian of Faith,Locate Creature,Stone Shape,Commune,Contagion,Dispel Evil and Good,Flame Strike,Geas,Greater Restoration,Hallow,Insect Plague,Legend Lore,Mass Cure Wounds,Planar Binding,Raise Dead,Scrying,Blade Barrier,Create Undead,Find the Path,Forbiddance,Harm,Heal,Heroes' Feast,Planar Ally,Sunbeam,True Seeing,Word of Recall,Conjure Celestial,Divine Word,Etherealness,Fire Storm,Plane Shift,Regenerate,Resurrection,Symbol,Antimagic Field,Control Weather,Earthquake,Holy Aura,Sunburst,Astral Projection,Gate,Mass Heal,Power Word Heal,True Resurrection",[15,32,51,60,73,84,92,97,102]]
+          : ["Druidcraft,Elementalism,Guidance,Mending,Message,Poison Spray,Produce Flame,Resistance,Shillelagh,Spare the Dying,Starry Wisp","Animal Friendship,Charm Person,Create or Destroy Water,Cure Wounds,Detect Magic,Detect Poison and Disease,Entangle,Faerie Fire,Fog Cloud,Goodberry,Healing Word,Ice Knife,Jump,Longstrider,Protection from Evil and Good,Purify Food and Drink,Speak with Animals,Thunderwave,Aid,Animal Messenger,Augury,Barkskin,Continual Flame,Darkvision,Enhance Ability,Enlarge/Reduce,Find Traps,Flame Blade,Flaming Sphere,Gust of Wind,Heat Metal,Hold Person,Lesser Restoration,Locate Animals or Plants,Locate Object,Moonbeam,Pass without Trace,Protection from Poison,Spike Growth,Call Lightning,Conjure Animals,Daylight,Dispel Magic,Meld into Stone,Plant Growth,Protection from Energy,Revivify,Sleet Storm,Speak with Plants,Water Breathing,Water Walk,Wind Wall,Blight,Charm Monster,Confusion,Conjure Minor Elementals,Conjure Woodland Beings,Control Water,Divination,Dominate Beast,Fire Shield,Freedom of Movement,Giant Insect,Hallucinatory Terrain,Ice Storm,Locate Creature,Polymorph,Stone Shape,Stoneskin,Wall of Fire,Antilife Shell,Awaken,Commune with Nature,Cone of Cold,Conjure Elemental,Contagion,Geas,Greater Restoration,Insect Plague,Mass Cure Wounds,Planar Binding,Reincarnate,Scrying,Tree Stride,Wall of Stone,Conjure Fey,Find the Path,Flesh to Stone,Heal,Heroes' Feast,Move Earth,Sunbeam,Transport via Plants,Wall of Thorns,Wind Walk,Fire Storm,Mirage Arcane,Plane Shift,Regenerate,Reverse Gravity,Symbol,Animal Shapes,Antipathy/Sympathy,Befuddlement,Control Weather,Earthquake,Incendiary Cloud,Sunburst,Tsunami,Foresight,Shapechange,Storm of Vengeance,True Resurrection",[18,39,52,70,85,95,101,109,113]])
+          : (cleric ? ["Guidance,Light,Mending,Resistance,Sacred Flame,Spare the Dying,Thaumaturgy","Bane,Bless,Command,Create or Destroy Water,Cure Wounds,Detect Evil and Good,Detect Magic,Detect Poison and Disease,Guiding Bolt,Healing Word,Inflict Wounds,Protection from Evil and Good,Purify Food and Drink,Sanctuary,Shield of Faith,Aid,Augury,Blindness/Deafness,Calm Emotions,Continual Flame,Enhance Ability,Find Traps,Gentle Repose,Hold Person,Lesser Restoration,Locate Object,Prayer of Healing,Protection from Poison,Silence,Spiritual Weapon,Warding Bond,Zone of Truth,Animate Dead,Beacon of Hope,Bestow Curse,Clairvoyance,Create Food and Water,Daylight,Dispel Magic,Glyph of Warding,Magic Circle,Mass Healing Word,Meld into Stone,Protection from Energy,Remove Curse,Revivify,Sending,Speak with Dead,Spirit Guardians,Tongues,Water Walk,Arcane Eye,Banishment,Control Water,Death Ward,Freedom of Movement,Guardian of Faith,Locate Creature,Stone Shape,Commune,Contagion,Dispel Evil and Good,Flame Strike,Geas,Greater Restoration,Hallow,Insect Plague,Legend Lore,Mass Cure Wounds,Planar Binding,Raise Dead,Scrying,Blade Barrier,Create Undead,Find the Path,Forbiddance,Harm,Heal,Heroes' Feast,Planar Ally,True Seeing,Word of Recall,Conjure Celestial,Divine Word,Etherealness,Fire Storm,Plane Shift,Regenerate,Resurrection,Symbol,Antimagic Field,Control Weather,Earthquake,Holy Aura,Astral Projection,Gate,Mass Heal,True Resurrection",[15,32,51,59,72,82,90,94,98]]
+          : ["Druidcraft,Guidance,Mending,Poison Spray,Produce Flame,Resistance,Shillelagh","Animal Friendship,Charm Person,Create or Destroy Water,Cure Wounds,Detect Magic,Detect Poison and Disease,Entangle,Faerie Fire,Fog Cloud,Goodberry,Healing Word,Jump,Longstrider,Purify Food and Drink,Speak with Animals,Thunderwave,Animal Messenger,Barkskin,Darkvision,Enhance Ability,Find Traps,Flame Blade,Flaming Sphere,Gust of Wind,Heat Metal,Hold Person,Lesser Restoration,Locate Animals or Plants,Locate Object,Moonbeam,Pass without Trace,Protection from Poison,Spike Growth,Call Lightning,Conjure Animals,Create Food and Water,Daylight,Dispel Magic,Plant Growth,Protection from Energy,Sleet Storm,Speak with Plants,Water Breathing,Water Walk,Wind Wall,Blight,Confusion,Conjure Minor Elementals,Conjure Woodland Beings,Control Water,Divination,Dominate Beast,Freedom of Movement,Giant Insect,Hallucinatory Terrain,Ice Storm,Locate Creature,Polymorph,Stone Shape,Stoneskin,Wall of Fire,Antilife Shell,Awaken,Commune with Nature,Conjure Elemental,Contagion,Geas,Greater Restoration,Insect Plague,Mass Cure Wounds,Planar Binding,Reincarnate,Scrying,Tree Stride,Wall of Stone,Conjure Fey,Find the Path,Heal,Heroes' Feast,Move Earth,Sunbeam,Transport via Plants,Wall of Thorns,Wind Walk,Fire Storm,Mirage Arcane,Plane Shift,Regenerate,Reverse Gravity,Animal Shapes,Antipathy/Sympathy,Control Weather,Earthquake,Feeblemind,Sunburst,Foresight,Shapechange,Storm of Vengeance,True Resurrection",[16,33,45,61,75,84,89,95,99]]);
+      }
+      function divineGrants(revised, cleric, terrain) {
+        return revised ? (cleric ? "Aid,Bless,Cure Wounds,Lesser Restoration,Mass Healing Word,Revivify,Aura of Life,Death Ward,Greater Restoration,Mass Cure Wounds" : {"Arid":"Blur,Burning Hands,Fire Bolt,Fireball,Blight,Wall of Stone","Polar":"Fog Cloud,Hold Person,Ray of Frost,Sleet Storm,Ice Storm,Cone of Cold","Temperate":"Misty Step,Shocking Grasp,Sleep,Lightning Bolt,Freedom of Movement,Tree Stride","Tropical":"Acid Splash,Ray of Sickness,Web,Stinking Cloud,Polymorph,Insect Plague"}[terrain])
+          : (cleric ? "Bless,Cure Wounds,Lesser Restoration,Spiritual Weapon,Beacon of Hope,Revivify,Death Ward,Guardian of Faith,Mass Cure Wounds,Raise Dead" : {"Arctic":"Hold Person,Spike Growth,Sleet Storm,Slow,Freedom of Movement,Ice Storm,Commune with Nature,Cone of Cold","Coast":"Mirror Image,Misty Step,Water Breathing,Water Walk,Control Water,Freedom of Movement,Conjure Elemental,Scrying","Desert":"Blur,Silence,Create Food and Water,Protection from Energy,Blight,Hallucinatory Terrain,Insect Plague,Wall of Stone","Forest":"Barkskin,Spider Climb,Call Lightning,Plant Growth,Divination,Freedom of Movement,Commune with Nature,Tree Stride","Grassland":"Invisibility,Pass without Trace,Daylight,Haste,Divination,Freedom of Movement,Dream,Insect Plague","Mountain":"Spider Climb,Spike Growth,Lightning Bolt,Meld into Stone,Stone Shape,Stoneskin,Passwall,Wall of Stone","Swamp":"Acid Arrow,Darkness,Water Walk,Stinking Cloud,Freedom of Movement,Locate Creature,Insect Plague,Scrying"}[terrain]);
+      }
+      // END GENERATED DIVINE CATALOG
+      function grantList(row, cleric, revised, level) {
+        let subclass = row.get('subclass','');
+        let terrain = row.get('landTerrain','');
+        let tier = level >= 9 ? 5 : int((level + 1) / 2);
+        let count = cleric ? tier * 2 : revised ? tier + 1 : (tier - 1) * 2;
+        return (cleric ? subclass == 'Life Domain' && (!revised || level >= 3)
+          : subclass == 'Circle of the Land' && level >= 3 && terrain != '')
+          ? divineGrants(revised,cleric,terrain).split(',')[0:count] : [];
+      }
+      function divinePicks(row, spells, cleric, revised, level) {
+        let catalog = divineCatalog(revised, cleric);
+        let end = catalog[2][level >= 17 ? 8 : int((level - 1) / 2)];
+        let allowed = catalog[1].split(',')[0:end];
+        let grants = grantList(row, cleric, revised, level);
+        let fixed = cleric || !revised ? grants : [];
+        let keep = catalog[0].split(',').concat(fixed);
+        let picks = spells.removeAll(keep);
+        let retained = row.spells.removeAll(row.spells.removeAll(keep));
+        return !('preparedSpells' in row) && row.spells.hasOnly(allowed.concat(keep))
+          && row.spells.toSet().size() == row.spells.size()
+          && spells is list && spells.toSet().size() == spells.size()
+          && spells == retained.concat(picks) && picks.hasOnly(allowed)
+          && !picks.removeAll(row.spells).hasAny(grants)
+          && (revised ? picks.size() == [4,5,6,7,9,10,11,12,14,15,16,16,17,17,18,18,19,20,21,22][level-1]
+            : picks.size() > 0 && picks.size() <= level + 10);
+      }
+      // Manual play: authorize exactly one secondary track and one field.
       function secondaryPreparation(uid, b, d, keys) {
         let cid = b.get('campaignId', null);
         let old = b.progression;
-        let level = old.levels.Wizard;
-        let row = old.secondary.Wizard;
-        let next = d.progression.secondary.Wizard;
-        let picks = next.preparedSpells;
+        let delta = d.progression.secondary.diff(old.secondary).affectedKeys();
+        let name = 'Wizard' in delta ? 'Wizard' : 'Cleric' in delta ? 'Cleric' : 'Druid';
+        let level = old.levels[name];
+        let row = old.secondary[name];
+        let next = d.progression.secondary[name];
+        return keys.hasOnly(['progression','updatedAt']) && (!('updatedAt' in keys) || d.updatedAt is number)
+          && (request.auth.uid == uid || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
+          && b.className != name && name in old.order && level is int && level >= 1 && level < b.level && b.level <= 20
+          && d.progression.diff(old).affectedKeys().hasOnly(['secondary']) && delta.hasOnly([name])
+          && edition(b) in ['5e-2014','5e-2024']
+          && (name == 'Wizard'
+            ? next.diff(row).affectedKeys().hasOnly(['preparedSpells']) && wizardPicks(b,row,next.preparedSpells,level)
+            : next.diff(row).affectedKeys().hasOnly(['spells'])
+              && divinePicks(row,next.spells,name == 'Cleric',edition(b) == '5e-2024',level));
+      }
+      function wizardPicks(b, row, picks, level) {
         let revised = edition(b) == '5e-2024';
         let bonus = revised && level >= 3 && row.get('subclass', '') == 'Evoker'
           ? row.get('savantSpells', {}).values() : [];
-        return keys.hasOnly(['progression','updatedAt']) && (!('updatedAt' in keys) || d.updatedAt is number)
-          && (request.auth.uid == uid || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
-          && b.className != 'Wizard' && 'Wizard' in old.order && level is int && level >= 1 && level < b.level && b.level <= 20
-          && d.progression.diff(old).affectedKeys().hasOnly(['secondary'])
-          && d.progression.secondary.diff(old.secondary).affectedKeys().hasOnly(['Wizard'])
-          && next.diff(row).affectedKeys().hasOnly(['preparedSpells'])
-          && picks is list && picks.size() > 0 && picks.toSet().size() == picks.size()
+        return picks is list && picks.size() > 0 && picks.toSet().size() == picks.size()
           // Effective Intelligence can include equipment. Enforce the absolute
           // 2014 ceiling here; the transaction applies the actual modifier.
           && (revised ? picks.size() <= [4,5,6,7,9,10,11,12,14,15,16,16,17,18,19,21,22,23,24,25][level - 1]

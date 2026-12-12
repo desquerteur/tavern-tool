@@ -327,3 +327,11 @@ Use the sheet dialog at up to 90dvh with a scrollable spell list, 6 px row
 gaps and 44 px minimum controls. The selected state combines the existing
 gold border with a check mark. Keep the grade and Savant source separate
 from the name, and show the live count above the list.
+
+## Secondary Cleric and Druid preparation
+
+Reuse the Wizard preparation dialog and selected-row treatment. Show the
+class and level beside the count. For lists over ten entries, put a spell
+name search above the scrolling list; clear the filter after a selection.
+Only Wizard displays the Short Rest hint. Cleric and Druid saves require
+the full count, excluding automatic grants.

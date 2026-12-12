@@ -1,4 +1,5 @@
-import { WizardPreparation } from "./WizardPreparation";
+import { SpellPreparation, type PreparationClass } from "./SpellPreparation";
+import { checkedDivinePreparation } from "../rules/divinePreparation";
 import { checkedPreparation } from "../rules/wizardPreparation";
 import { WizardRest } from "./WizardRest";
 import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
@@ -160,7 +161,7 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
-  const [prepDraft, setPrepDraft] = useState<Sheet>();
+  const [prepDraft, setPrepDraft] = useState<{ expected: Sheet; track: PreparationClass }>();
   const [wizardRest, setWizardRest] = useState<Sheet>();
   const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
   // Weapon Mastery: "rest" = Long Rest with optional change, "fill" = choose missing kinds (no rest).
@@ -1031,6 +1032,8 @@ export default function Sheet() {
   const levelOf = (name: string) => info(name)?.level ?? 1;
   const maxSpellLevel = R.spellSlots(sourceClass.className, sourceClass.level).reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = sourceClass.className === "Wizard";
+  const prepTrack = sourceClass.className === "Wizard" || sourceClass.className === "Cleric" || sourceClass.className === "Druid"
+    ? sourceClass.className : undefined;
   const savantSpells = hasEvocationSavant(sourceClass) ? Object.values(sourceClass.savantSpells ?? {}) : [];
   const spellbook = [...new Set([...spells, ...savantSpells])];
   // The legacy default still applies to ordinary entries, never to Savant additions.
@@ -1661,7 +1664,7 @@ export default function Sheet() {
             {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>{spellCountLabel} {leveledCount}/{prepMax}</>}
           </span>
           {starterCasting ? <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
-            : isWizard && ownerUid && !isDemo ? <button className="sh-mini" onClick={() => setPrepDraft(c)}>Zauber vorbereiten</button>
+            : prepTrack && ownerUid && !isDemo ? <button className="sh-mini" onClick={() => setPrepDraft({ expected: c, track: prepTrack })}>Zauber vorbereiten</button>
             : <small className="muted">Auswahl beim Aufstieg dieser Klasse.</small>}
         </div>
       )}
@@ -2286,18 +2289,19 @@ export default function Sheet() {
         </div>
       )}
 
-      {prepDraft && ownerUid && <WizardPreparation expected={prepDraft} rules={R} onClose={() => setPrepDraft(undefined)}
+      {prepDraft && ownerUid && <SpellPreparation track={prepDraft.track} expected={prepDraft.expected} rules={R} onClose={() => setPrepDraft(undefined)}
         onSave={async picks => {
           const target = characterRef(ownerUid, id);
           await runTransaction(target.firestore, async tx => {
             const current = (await tx.get(target)).data() as Sheet | undefined;
             if (!current) throw new Error("Charakter nicht gefunden.");
-            tx.update(target, {
-              "progression.secondary.Wizard.preparedSpells": checkedPreparation(R, current, prepDraft, picks),
-              updatedAt: Date.now(),
-            });
+            const { track, expected } = prepDraft;
+            const update = track === "Wizard"
+              ? { "progression.secondary.Wizard.preparedSpells": checkedPreparation(R, current, expected, picks) }
+              : { [`progression.secondary.${track}.spells`]: checkedDivinePreparation(R, current, expected, track, picks) };
+            tx.update(target, { ...update, updatedAt: Date.now() });
           });
-          showToast({ label: "Wizard", detail: "Vorbereitung gespeichert" });
+          showToast({ label: prepDraft.track, detail: "Vorbereitung gespeichert" });
         }} />}
 
       {wizardRest && <WizardRest expected={wizardRest} description={restText} mayRest={mayRest}

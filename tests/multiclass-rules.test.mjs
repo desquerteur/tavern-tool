@@ -319,3 +319,54 @@ test("2014 mixed dice choice clears Ki but cannot remove daily or custom uses", 
   await deny(patch({ ...rest, usesUsed: { "Arcane Recovery": 1 } }));
   await allow(patch({ ...rest, usesUsed: { "Arcane Recovery": 1, custom: 2 } }));
 });
+test("divine preparation allows one track, never its cantrips, grants, other classes or unrelated state", async () => {
+  const key = "progression.secondary.Cleric.spells";
+  const can = ["Guidance", "Light", "Mending"];
+  const spells = [...can, "Command", "Bless", "Healing Word", "Cure Wounds"];
+  const row = { spells, features: [] };
+  const progression = { order: ["Fighter", "Cleric", "Druid"], last: "Druid",
+    levels: { Fighter: 6, Cleric: 1, Druid: 3 }, secondary: { Cleric: row, Druid: { spells: ["Guidance"], features: [] } } };
+  const data = { ...base, level: 10, progression };
+  const next = [...can, "Command", "Bless", "Healing Word", "Bane"];
+  await seed(data);
+  await settings({ settings: { multiclass: false, freeEdit: false, rest: { playersMayRest: false } } });
+  await deny(patch({ [key]: next }, "other"));
+  for (const bad of [next.slice(1), next.slice(0,-1), [...next, "Cure Wounds"], [...next, "Guidance"],
+    ["Mending", "Guidance", "Light", ...next.slice(3)], ["Thaumaturgy", ...next.slice(1)],
+    ...["Shield", "Aid", "Command", "Light", "Custom", 1].map(n => [...next.slice(0,-1), n])]) {
+    await deny(patch({ [key]: bad }));
+  }
+  for (const extra of [{ currentHp: 1 }, { slotsUsed: {} }, { spells: ["Shield"] },
+    { "progression.levels.Cleric": 2 }, { "progression.secondary.Cleric.features": ["Extra"] },
+    { "progression.secondary.Cleric.preparedSpells": [] }, { "progression.secondary.Druid.spells": [] }]) {
+    await deny(patch({ [key]: next, ...extra }, "dm"));
+  }
+  await allow(patch({ [key]: next }));
+  await allow(patch({ [key]: spells }, "dm"));
+  await settings({ members: ["dm", "other"] });
+  await deny(patch({ [key]: next }, "dm"));
+  await seed({ ...data, ruleset: "5e-2014", progression: { ...progression, secondary: {
+    ...progression.secondary, Cleric: { ...row, subclass: "Life Domain" } } } }, null);
+  await deny(patch({ [key]: [...can, "Command", "Healing Word"] }));
+  await allow(patch({ [key]: [...can, "Bless", "Cure Wounds", "Bane", "Healing Word"] }));
+});
+
+test("secondary Land Druid preserves fixed entries, excludes new temporary grants and caps level 19 at grade nine", async () => {
+  const key = "progression.secondary.Druid.spells";
+  const can = ["Guidance", "Druidcraft"];
+  const first = ["Cure Wounds", "Healing Word", "Entangle", "Faerie Fire", "Goodberry", "Fog Cloud"];
+  const row = { spells: [...can, ...first], features: [], subclass: "Circle of the Land", landTerrain: "Polar" };
+  const seedDruid = (druid, level, ruleset = "5e-2024") => seed({ ...base, ruleset, level: level + 1,
+    progression: { order: ["Fighter", "Druid"], last: "Fighter", levels: { Fighter: 1, Druid: level },
+      secondary: { Druid: druid } } }, null);
+  await seedDruid(row, 3);
+  const next = [...can, ...first.slice(0,5), "Moonbeam"];
+  await deny(patch({ [key]: [...next.slice(0,-1), "Call Lightning"] }));
+  await allow(patch({ [key]: next }));
+  await deny(patch({ [key]: row.spells }));
+  await seedDruid({ ...row, landTerrain: "Coast", spells: [...can, "Mirror Image", "Goodberry"] }, 3, "5e-2014");
+  await deny(patch({ [key]: [...can, "Moonbeam"] }));
+  await allow(patch({ [key]: [...can, "Mirror Image", "Moonbeam"] }));
+  await seedDruid({ spells: [...can, "Goodberry"], features: [] }, 19, "5e-2014");
+  await allow(patch({ [key]: [...can, "Shapechange"] }));
+});
