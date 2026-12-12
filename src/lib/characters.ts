@@ -55,6 +55,11 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
     if (!current || current.progression !== undefined || expected.progression !== undefined
       || current.level !== expected.level || current.className !== expected.className
       || current.campaignId !== expected.campaignId) throw new BuilderConflict();
+    const requested = (fields.pendingEdit as PendingEdit | undefined)?.changes ?? {};
+    for (const key of ["features", "spells"] as const) {
+      if ((Object.hasOwn(fields, key) || Object.hasOwn(requested, key))
+        && JSON.stringify(current[key]) !== JSON.stringify(expected[key])) throw new BuilderConflict();
+    }
     if (current.campaignId && Object.hasOwn(fields, "className")) {
       assertCampaignClasses({ ...current, ...fields }, await currentCampaign(tx, current.campaignId));
     }

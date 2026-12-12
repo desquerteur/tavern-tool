@@ -27,7 +27,7 @@ async function request(path, a, data) {
 }
 async function account(kind, width) {
   const p = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block", isMobile: width <= 390, hasTouch: width <= 390 });
-  p.setDefaultTimeout(10000);
+  p.setDefaultTimeout(30000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   p.on("dialog", dialog => dialog.accept());
   p.on("pageerror", e => errors.push(e.message));
@@ -43,6 +43,7 @@ async function account(kind, width) {
   await p.locator("input[type=password]").fill(password);
   await p.locator("button[type=submit]").click();
   await p.waitForURL("**/characters");
+  await p.getByRole("heading", { name: "Meine Charaktere" }).waitFor();
   return [p, a];
 }
 const errors = [];

@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadRules } from "../src/rules/index.ts";
+import { canExchangeCantrip, checkCantripAdvance } from "../src/rules/cantripExchange.ts";
+import { checkInvocationAdvance } from "../src/rules/invocations.ts";
+import type { Character } from "../src/lib/types.ts";
+
+const old = await loadRules("5e-2014");
+const revised = await loadRules("5e-2024");
+
+test("ordinary cantrips change on a further level of the relevant revised class only", () => {
+  for (const name of ["Bard", "Cleric", "Druid", "Sorcerer", "Warlock"]) {
+    assert.equal(canExchangeCantrip(old, name, 1), false);
+    for (const level of [0, 1, 19, 20]) assert.equal(canExchangeCantrip(revised, name, level), level > 0 && level < 20);
+  }
+  for (const name of ["Wizard", "Fighter", "Ranger", "Paladin"]) assert.equal(canExchangeCantrip(revised, name, 2), false);
+});
+
+test("transaction rejects two swaps, missing or off-list replacements and legacy exchanges", () => {
+  const c = { className: "Cleric", level: 1, spells: ["Guidance", "Sacred Flame", "Light"] } as Character;
+  const patch = { level: 2, spells: ["Guidance", "Sacred Flame", "Thaumaturgy"] };
+  checkCantripAdvance(revised, c, patch);
+  assert.throws(() => checkCantripAdvance(old, c, patch));
+  for (const names of [[], ["Sacred Flame"], ["Sacred Flame", "Fire Bolt"], ["Thaumaturgy", "Mending"]]) {
+    assert.throws(() => checkCantripAdvance(revised, c, { level: 2, spells: ["Guidance", ...names] }));
+  }
+});
+
+test("secondary Warlock cannot keep an invocation whose source cantrip was exchanged", () => {
+  const features = ["Agonizing Blast: Eldritch Blast", "Armor of Shadows", "Eldritch Mind"].map(s => s + " (Eldritch Invocation)");
+  const track = (level: number, spell: string) => ({
+    order: ["Sorcerer", "Warlock"], last: "Warlock", levels: { Sorcerer: 3, Warlock: level },
+    secondary: { Warlock: { features, spells: [spell, "Mage Hand"] } },
+  });
+  const c = { level: 5, className: "Sorcerer", spells: ["Eldritch Blast"], progression: track(2, "Eldritch Blast") } as Character;
+  const patch = { level: 6, progression: track(3, "Minor Illusion") };
+  checkCantripAdvance(revised, c, patch);
+  assert.throws(() => checkInvocationAdvance(revised, c, patch), /Agonizing Blast/);
+  checkInvocationAdvance(revised, c, { level: 6, progression: track(3, "Eldritch Blast") });
+});

@@ -1,3 +1,5 @@
+import { checkCantripAdvance } from "../rules/cantripExchange";
+import { checkArcanumAdvance } from "../rules/mysticArcanum";
 import { checkBardAdvance } from "../rules/bardSecrets";
 import { checkMetaAdvance } from "../rules/metamagic";
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
@@ -27,6 +29,8 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
+    checkCantripAdvance(rules, current, patch);
+    checkArcanumAdvance(rules, current, patch);
     checkInvocationAdvance(rules, current, patch);
     checkMetaAdvance(rules.id, current, patch);
     checkBardAdvance(rules, current, patch);

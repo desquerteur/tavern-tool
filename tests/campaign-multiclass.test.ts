@@ -86,6 +86,18 @@ test("copies retain choices but no grants, provenance timestamps or spent counte
   }
 });
 
+test("stale Builder edits cannot erase Arcanum completion or a changed spell list", async () => {
+  const before = { ...ch, progression: undefined, className: "Warlock", level: 11 };
+  seed({ ...before, features: ["True Seeing (Mystic Arcanum)"], spells: ["Hex"] });
+  for (const changes of [{ features: ["Pact Magic"] }, { spells: ["Bane"] }]) {
+    await assert.rejects(edit.updateCharacterFields("u", "p", changes, before), edit.BuilderConflict);
+    await assert.rejects(edit.updateCharacterFields("u", "p", { pendingEdit: { changes } }, before), edit.BuilderConflict);
+  }
+  assert.equal(db.writes.size, 0);
+  await edit.updateCharacterFields("u", "p", { name: "Renamed" }, before);
+  assert.equal(db.writes.get(target)?.name, "Renamed");
+});
+
 test("a stale draft, direct rebuild and queued approval cannot flatten a multiclass sheet", async () => {
   const before = { ...ch, progression: undefined, level: 3 };
   const pendingEdit = { by: "u", changes: { className: "Wizard" }, at: 1 };

@@ -19,7 +19,7 @@ are named by feature; individual sections list the associated scripts.
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs | advancement, pending-edits, feat-eligibility | First-level styles, order choices, extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
-| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts and invocation picks | subclass-spells, bard-lore, bard-secrets, metamagic, invocations | Mystic Arcanum picks, non-Bard cantrip exchanges and conditional effects |
+| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap | Wizard rest exchanges, style cantrips and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -448,3 +448,23 @@ database rules enforce the edit lock, not the content of free text.
 Regression: `node --import ./tests/ts-hooks.mjs --test tests/custom-background.test.ts`
 and `node scripts/custom-background-e2e.mjs <output-directory>` with the isolated
 demo-tavern emulators (Auth 9099, Firestore 8089) and emulator Vite on port 8080.
+
+## Ordinary cantrips and Mystic Arcanum
+
+SRD 5.2.1: on a further Bard, Cleric, Druid, Sorcerer or Warlock level,
+the wizard offers one optional exchange for a cantrip from that class list.
+Only the advancing track's ordinary picks are considered. Benefits such as
+Tome, Lore and Magic Initiate are separate. Changing a cantrip does not spend
+the leveled exchange. Invocation prerequisites apply to the final set.
+The 2014 rules do not offer this exchange; Wizard changes on a rest instead
+(not yet guided).
+
+Both SRDs grant Mystic Arcanum at Warlock levels 11, 13, 15 and 17 (grades
+6–9). Feature tags on the Warlock track hold the choices separately from
+Pact Magic. Guided advancement keeps existing 2014 choices and permits one
+same-grade replacement per revised Warlock level. A rebuild is distinct from
+advancement and subject to campaign approval. A slot-free cast uses the existing
+grade counter, not a new pool; swapping spells cannot refresh the counter.
+A Long Rest restores it. No automatic backfill: older characters can complete
+choices during advancement or, for a primary Warlock with edit permission,
+on the spell panel. Locked single-class rebuilds go through the DM.

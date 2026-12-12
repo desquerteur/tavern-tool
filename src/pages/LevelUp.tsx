@@ -5,6 +5,9 @@ import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAd
 import type { AdvancementPolicy } from "../rules/multiclass";
 import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
+import { canExchangeCantrip } from "../rules/cantripExchange";
+import { MysticArcanum } from "../components/MysticArcanum";
+import { arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
 import { InvocationChoice } from "../components/InvocationChoice";
 import {
   invocationCountFor, invocationDraft, invocationProblem, otherPreparedForTome, withInvocations, type InvocationDraft,
@@ -129,6 +132,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [style, setStyle] = useState<string>();
   const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
   const [metaEdit, setMetaEdit] = useState<string[]>();
+  const [arcanumEdit, setArcanumEdit] = useState<string[]>();
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
@@ -205,6 +209,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const metamagic = metaEdit ?? previousMeta;
   const metaError = hasMeta && metaProblem(R.id, next, metamagic, previousMeta);
   const invocationStep = mode === "level" && c.className === "Warlock" && invocationCountFor(R, next) > 0;
+  const hasArcanum = invocationStep && next >= 11;
+  const oldArcanum = arcanumKnown(features);
+  const arcana = arcanumEdit ?? oldArcanum;
+  const arcanumError = hasArcanum && arcanumProblem(R, next, arcana, oldArcanum);
   const previousInvocations = invocationDraft(features);
   const invocations = invocationEdit ?? previousInvocations;
 
@@ -290,7 +298,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const addedKnown = finalSecrets ? finalSecrets.known - leveledNow : pickedLeveled.length;
   const usedSecrets = secrets ? newSpells.filter(secrets.nonBard).length
     + Math.max(0, pickedCantrips.filter(n => !secrets.nonBard(n)).length - cantripNeed) : 0;
-  const canSwapCantrip = mode === "level" && R.id === "5e-2024" && c.className === "Bard" && cantripsNow > 0;
+  const canSwapCantrip = mode === "level" && canExchangeCantrip(R, c.className, c.level) && cantripsNow > 0;
+  const replacements = availableCantrips.filter(s => !newSpells.includes(s.name) && R.getSpell(s.name)?.classes.includes(c.className));
   const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
   // A new Wizard knows six spells but cannot prepare the whole book by default.
   const prepareWizard = isWizard && advance?.mixed;
@@ -339,11 +348,11 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && !metaError
           && !repeatedMastery && masteryAdded.length >= masteryNeed;
-      case "invocations": return !invocationError;
+      case "invocations": return !invocationError && !arcanumError;
       case "spells":
         return (!prepareWizard || prepared.length === Math.min(preparationLimit, book.length))
           && loreDone && savantDone && addedCantrips >= cantripTarget && addedKnown >= leveledTarget && (!swapOut || !!swapIn)
-          && (!cantripOut || !!cantripIn) && !finalSecrets?.problem && usedSecrets <= grant;
+          && (!cantripOut || (canSwapCantrip && spells.includes(cantripOut) && replacements.some(s => s.name === cantripIn))) && !finalSecrets?.problem && usedSecrets <= grant;
       default: return true;
     }
   };
@@ -398,6 +407,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (hasMeta) changes("Metamagic", previousMeta, metamagic);
     if (invocationStep) {
       if (invocations.boon !== previousInvocations.boon) out.push("Pact Boon: " + invocations.boon);
+      if (hasArcanum) changes("Mystic Arcanum", oldArcanum, arcana);
       changes("Invocations", previousInvocations.picks, invocations.picks);
       changes("Tome-Cantrips", previousInvocations.cantrips, invocations.cantrips);
       changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
@@ -433,6 +443,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
     else if (hasMeta && metaEdit) patch.features = withMeta([...features, ...addedFeatures], metamagic);
     else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
+    if (hasArcanum && arcanumEdit) patch.features = withArcanum(patch.features ?? features, arcana);
     if (mode === "level" && (newSpells.length || swapped || swappedCantrip || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
       if (!isWizard && c.preparedSpells) {
@@ -454,7 +465,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -737,7 +748,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       )}
       {canSwapCantrip && (
         <div className="card stack">
-          <div className="bld-label">Optional: einen Barden-Cantrip tauschen</div>
+          <div className="bld-label">Optional: einen Cantrip tauschen ({c.className})</div>
           <select value={cantripOut ?? ""} onChange={e => { setCantripOut(e.target.value || undefined); setCantripIn(undefined); }} aria-label="Cantrip ersetzen">
             <option value="">– kein Tausch –</option>
             {spells.filter(n => levelOf(n) === 0).map(n => <option key={n}>{n}</option>)}
@@ -745,7 +756,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           {cantripOut && (
             <select value={cantripIn ?? ""} onChange={e => setCantripIn(e.target.value || undefined)} aria-label="Neuer Cantrip">
               <option value="">Neuen Cantrip wählen…</option>
-              {availableCantrips.filter(s => !newSpells.includes(s.name) && R.getSpell(s.name)?.classes.includes("Bard"))
+              {replacements
                 .map(s => <option key={s.name}>{s.name}</option>)}
             </select>
           )}
@@ -860,6 +871,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         {step === "features" && originList && oldInitiate &&
           <MagicInitiateReplacement list={originList} before={oldInitiate} value={initiateDraft ?? oldInitiate} onChange={setInitiateDraft} />}
         {step === "spells" && renderSpells()}
+        {step === "invocations" && hasArcanum &&
+          <MysticArcanum rules={R} level={next} value={arcana} previous={oldArcanum} onChange={setArcanumEdit} />}
         {step === "invocations" && invocationInput &&
           <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />}
         {step === "summary" && renderSummary()}

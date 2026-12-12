@@ -281,3 +281,11 @@ spell exchange holds the optional 2024 Bard cantrip exchange.
 Reuse the spell panel’s muted explanatory line and the existing cast result
 overlay. The inline status shows the spell, actual slot grade, d4 face and
 whether the slot was spent, so a player need not rely on the animation or color.
+
+## Class cantrips and Mystic Arcanum
+
+Reuse the separate Bard exchange card with the advancing class in its heading.
+Keep Mystic Arcanum outside Pact Magic counts. Use the existing stacked picker,
+one labeled select per grade, the count in the heading, and muted spell metadata.
+On the sheet, group Arcana under their own heading. Show grade and availability
+in text next to the standard cast control; do not rely on color alone.

@@ -11,6 +11,9 @@ import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, hasEvocationSavant, savantPicks, validSavantSpells, type SavantSpells } from "../rules/evocationSavant";
 import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
+import { checkCantripAdvance } from "../rules/cantripExchange";
+import { MysticArcanum } from "../components/MysticArcanum";
+import { arcanumGrades, arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
 import { InvocationChoice } from "../components/InvocationChoice";
 import { invocationCountFor, invocationDraft, invocationProblem, withInvocations, type InvocationDraft } from "../rules/invocations";
 import { bardSecrets } from "../rules/bardSecrets";
@@ -172,6 +175,7 @@ export default function Builder() {
   const [details, setDetails] = useState(emptyDetails);
   const [spells, setSpells] = useState<string[]>([]);
   const [metaEdit, setMetaEdit] = useState<string[]>();
+  const [arcanumEdit, setArcanumEdit] = useState<string[]>();
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [subclass, setSubclass] = useState("");
   const [sporesPackId, setSporesPackId] = useState<string>();
@@ -299,7 +303,7 @@ export default function Builder() {
         setClassSkills(own.filter((s) => !extras.includes(s)));
         setSpeciesSkills(extras);
         setSpells(c.spells);
-        setInvocationEdit(undefined); setMetaEdit(undefined);
+        setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
         setSubclass(c.subclass ?? "");
         setSporesPackId(c.sporesPackId);
         setLandTerrain(c.landTerrain);
@@ -599,6 +603,12 @@ export default function Builder() {
   const unchangedMeta = oldSorcerer?.level === level && !metaEdit;
   const metaIssue = hasMeta ? metaProblem(R.id, level, metamagic) : undefined;
   const metaError = unchangedMeta ? undefined : metaIssue;
+  const hasArcanum = warlock && level >= 11;
+  const oldArcanum = arcanumKnown(oldWarlock?.features);
+  const arcana = hasArcanum ? arcanumEdit ?? oldArcanum.filter(n => arcanumGrades(level).includes(R.getSpell(n)?.level ?? 0)) : [];
+  const keepArcanum = oldWarlock?.level === level && !arcanumEdit;
+  const arcanumIssue = hasArcanum ? arcanumProblem(R, level, arcana) : undefined;
+  const arcanumError = keepArcanum ? undefined : arcanumIssue;
   const hasInvocations = warlock && invocationCountFor(R, level) > 0;
   const savedInvocations = invocationDraft(hasInvocations ? extras : []);
   // Dropping below the 2014 Pact Boon level must also remove the now-hidden book choices.
@@ -665,7 +675,7 @@ export default function Builder() {
     ? "Prüfe Zauberliste und Anzahl: Magical Secrets gibt es erst ab Bardenstufe 10." : secrets?.problem;
   const spellFull = (s: SpellCard) => secrets ? !secrets.allows(s.name, s.level)
     : s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
-  const spellsDone = !isCaster || (!secretError && loreDone && savantDone && !invocationError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const spellsDone = !isCaster || (!secretError && loreDone && savantDone && !invocationError && !arcanumError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
@@ -690,7 +700,7 @@ export default function Builder() {
     setClassName(next);
     setClassSkills([]);
     setSpells([]);
-    setInvocationEdit(undefined); setMetaEdit(undefined);
+    setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
     setSavantDraft({});
     setSubclass("");
     setSporesPackId(undefined);
@@ -783,6 +793,7 @@ export default function Builder() {
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
     if (metaError) { setError(metaError); return; }
+    if (arcanumError) { setError(arcanumError); return; }
     if (invocationError) { setError(invocationError); return; }
     if (secretError) { setError(secretError); return; }
     if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
@@ -804,6 +815,8 @@ export default function Builder() {
       // Only replace the origin grant. A second matching tag can be a separate level-up choice.
       : sameProgression ? [...originFeat, ...existing.features.filter((_, i) => i !== originIndex)]
       : [...features, ...extras];
+    const casterFeatures = warlock && !unchangedWarlock ? withInvocations(baseFeatures, invocations)
+      : sorcerer && !unchangedMeta ? withMeta(baseFeatures, metamagic) : baseFeatures;
     const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
@@ -840,8 +853,7 @@ export default function Builder() {
       coins: existing
         ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
         : addCoins(splitEquipment(equipment).coins, { gp: resolved?.gp ?? 0 }),
-      features: warlock && !unchangedWarlock ? withInvocations(baseFeatures, invocations)
-        : sorcerer && !unchangedMeta ? withMeta(baseFeatures, metamagic) : baseFeatures,
+      features: warlock && !keepArcanum ? withArcanum(casterFeatures, arcana) : casterFeatures,
       notes: existing?.notes ?? "",
       campaignId: id ? undefined : campaignId ?? undefined,
       expertise: chosenExpertise,
@@ -904,9 +916,16 @@ export default function Builder() {
       // A rebuild that exceeds the normal replacement allowance needs DM approval even at +1.
       const invocationRevision = oldWarlock && level === existing.level + 1
         && invocationProblem({ ...invocationInput, previous: oldWarlock.features }, invocations);
+      const arcanumRevision = oldWarlock && level === existing.level + 1
+        && arcanumProblem(R, level, arcana, oldArcanum);
       const metaRevision = oldSorcerer && level === existing.level + 1
         && metaProblem(R.id, level, metamagic, savedMeta);
-      const plainLevelUp = !touchesLocked && !landRevision && !invocationRevision && !metaRevision && level === existing.level + 1;
+      let cantripRevision = false;
+      if (locked && existing.className === character.className && level === existing.level + 1) {
+        try { checkCantripAdvance(R, existing, character); }
+        catch { cantripRevision = true; }
+      }
+      const plainLevelUp = !cantripRevision && !touchesLocked && !landRevision && !invocationRevision && !arcanumRevision && !metaRevision && level === existing.level + 1;
       const mech = locked && (touchesLocked || landRevision || (touchesLevelUp && !plainLevelUp))
         ? keys.filter((k) => PENDING_EDIT_KEYS.includes(k)) : [];
       const direct = Object.fromEntries(Object.entries(changes).filter(([k]) => !mech.includes(k)));
@@ -967,6 +986,7 @@ export default function Builder() {
     !loreDone && loreFeature(R),
     secretError && "Magical Secrets (Zauber)",
     metaError && "Metamagic (Zauber)",
+    arcanumError && "Mystic Arcanum (Zauber)",
     invocationError && "Eldritch Invocations (Zauber)",
     !initiateDone && "Magic Initiate",
     !savantDone && "Evocation Savant",
@@ -1052,7 +1072,7 @@ export default function Builder() {
           {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · {R.label} · Level {level}</div>}
         </div>
         <label className="bld-level">Level
-          <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setInvocationEdit(undefined); setMetaEdit(undefined); }}>
+          <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); }}>
             {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
@@ -1070,7 +1090,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1502,6 +1522,15 @@ export default function Builder() {
         {hasMeta && oldSorcerer && metaEdit && (
           <button onClick={() => setMetaEdit(undefined)}>Gespeicherte Metamagic wiederherstellen</button>
         )}
+        {hasArcanum && (keepArcanum && arcanumIssue ? (
+          <div className="card stack">
+            <h3>Mystic Arcanum</h3>
+            <p className="bld-hint">Bisherige Auswahl: {oldArcanum.join(", ") || "keine"}. Du kannst sie unverändert behalten oder ergänzen.</p>
+            <button onClick={() => setArcanumEdit(arcana)}>Mystic Arcanum bearbeiten</button>
+          </div>
+        ) : <MysticArcanum rules={R} level={level} value={arcana} onChange={setArcanumEdit} />)}
+        {hasArcanum && oldWarlock && arcanumEdit &&
+          <button onClick={() => setArcanumEdit(undefined)}>Gespeicherte Arcana wiederherstellen</button>}
         {hasInvocations && (unchangedWarlock && invocationIssue ? (
           <div className="card bld-options">
             <h3>Eldritch Invocations</h3>
@@ -1552,6 +1581,7 @@ export default function Builder() {
               ))}
             </div>
             {hasMeta && <p className="muted" data-testid="builder-metamagic">Metamagic: {metamagic.join(", ") || "keine"}</p>}
+            {hasArcanum && <p className="muted">Mystic Arcanum: {arcana.join(", ") || "keine"}</p>}
             {hasInvocations && <p className="muted" data-testid="builder-invocations">Eldritch Invocations: {invocationSummary || "keine"}</p>}
             {hasLore && <p className="muted">{loreFeature(R)}: {lorePicks.filter(Boolean).join(", ") || "noch keine gewählt"}</p>}
             {!!savantNames.length && <p className="muted">Evocation Savant · im Spellbook: {savantNames.join(", ")}</p>}
@@ -1582,7 +1612,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!!secretError || !loreDone || !savantDone || !!invocationError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

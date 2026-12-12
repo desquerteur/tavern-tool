@@ -1,4 +1,7 @@
 import { sameCastingSource } from "../lib/advancement";
+import { arcanumKey, claimArcanum } from "../lib/mysticArcanumPlay";
+import { arcanumGrades, arcanumProblem, castableArcana, warlockTrack, withArcanum } from "../rules/mysticArcanum";
+import { MysticArcanum } from "../components/MysticArcanum";
 import { canRecall, recallCost, RECALL } from "../rules/featEligibility";
 import { MetamagicPlay } from "../components/MetamagicPlay";
 import { metaSpend, pointKey } from "../rules/metamagic";
@@ -99,6 +102,7 @@ interface Toast {
   criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
 }
 interface CastLog { key: number; spell: string; level: string; time: string }
+type SpellSource = "class" | "feat" | "arcanum";
 
 /** Normalised spell info for SRD and homebrew spells. */
 interface SpellInfo {
@@ -170,6 +174,9 @@ export default function Sheet() {
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [loreBusy, setLoreBusy] = useState(false);
   const [loreError, setLoreError] = useState("");
+  const [arcanumDraft, setArcanumDraft] = useState<{ expected: Sheet; picks: string[] }>();
+  const [arcanumBusy, setArcanumBusy] = useState(false);
+  const [arcanumError, setArcanumError] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [martialArts, setMartialArts] = useState(false);
   // ?tab=purse etc. opens a tab directly (deep links, screenshots).
@@ -185,7 +192,8 @@ export default function Sheet() {
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>();
   const [initiateBusy, setInitiateBusy] = useState(false);
   const [initiateError, setInitiateError] = useState("");
-  const [detailFeat, setDetailFeat] = useState(false);
+  const [detailSource, setDetailSource] = useState<SpellSource>("class");
+  const detailFeat = detailSource === "feat";
   const [castFeat, setCastFeat] = useState(false);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
@@ -217,6 +225,7 @@ export default function Sheet() {
   useEffect(() => {
     setWizard(undefined);
     setLoreDraft(undefined);
+    setArcanumDraft(undefined);
     setInitiateDraft(undefined);
     setLandDialog(undefined);
     if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
@@ -313,6 +322,9 @@ export default function Sheet() {
   const casters = paths.filter(t => R.getClass(t.className)?.caster || t.spells?.length);
   const sourceClass = casters.find(t => t.className === castingClass) ?? casters[0] ?? primary;
   const starterCasting = sourceClass.className === c.className;
+  const arcanum = sourceClass.className === "Warlock" && arcanumGrades(sourceClass.level).length ? warlockTrack(c) : undefined;
+  const arcanumSpells = arcanum ? castableArcana(R, arcanum.level, arcanum.picks) : [];
+  const incompleteArcanum = arcanum && !!arcanumProblem(R, arcanum.level, arcanum.picks);
   const spellClass = R.getClass(sourceClass.className);
   const fighter = paths.find(t => t.className === "Fighter");
   const equipment = c.equipment ?? [];
@@ -558,6 +570,24 @@ export default function Sheet() {
     await commitAdvancement(characterRef(ownerUid, id), expected, p, R, user.uid, wizard?.method, rolled);
     logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
     if (c.campaignId && (p.level || p.subclass)) refreshOwnRef(c.campaignId, id, { level: p.level ?? c.level }).catch(() => {});
+  };
+  // Only the primary features list can be completed outside a level-up.
+  const mayFillArcanum = canEdit && starterCasting && incompleteArcanum
+    && (!c.campaignId || (settingsCampaign === c.campaignId && (freeEdit || campOwner === user?.uid)));
+  const fillArcanum = async () => {
+    if (!arcanum || !mayFillArcanum || !arcanumDraft || arcanumBusy) return;
+    const { expected, picks } = arcanumDraft;
+    if (arcanumProblem(R, arcanum.level, picks, arcanum.picks, true)) return;
+    setArcanumBusy(true);
+    setArcanumError("");
+    try {
+      await commitLevelUp({ features: withArcanum(expected.features ?? [], picks) }, "Mystic Arcanum: " + picks.join(", "), expected);
+      setArcanumDraft(undefined);
+    } catch (e) {
+      setArcanumError((e as Error).message);
+    } finally {
+      setArcanumBusy(false);
+    }
   };
   const fillInitiate = async () => {
     if (!needsInitiate || !validInitiate(originList, initiateDraft) || initiateBusy) return;
@@ -1037,10 +1067,15 @@ export default function Sheet() {
   const mayRecoverCast = (name: string) => starterCasting && revisedTerrain && classLevel >= 6 && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   const mayInitiateCast = (name: string) => initiate?.spell === name && !usesUsed[MAGIC_INITIATE];
+  const mayCastArcanum = (name: string) => canEdit && !claimingRecovery && arcanumSpells.includes(name)
+    && (usesUsed[arcanumKey(levelOf(name))] ?? 0) === 0;
   /** Spends the selected resource, counts the cast and handles Concentration. */
-  const castWith = async (name: string, row?: SlotRow, source: "class" | "feat" = "class", spend?: "recovery" | "initiate") => {
+  const castWith = async (name: string, row?: SlotRow, source: SpellSource = "class", spend?: "recovery" | "initiate") => {
     const feat = source === "feat";
-    if (!canEdit || recoveryBusy.current || !(feat ? initiateSpells : castable).includes(name)
+    const mystic = source === "arcanum";
+    if (!canEdit || recoveryBusy.current) return;
+    if (mystic && (row || spend || !mayCastArcanum(name))) return;
+    if ((!mystic && !(feat ? initiateSpells : castable).includes(name))
       || (spend === "recovery" && (feat || !mayRecoverCast(name)))
       || (spend === "initiate" && (!feat || !mayInitiateCast(name)))) return;
     if (row && ((!feat && pactOnly(name)) || free(row) <= 0)) return;
@@ -1048,7 +1083,7 @@ export default function Sheet() {
     // expended slot, not the spell's base grade (also when upcasting).
     const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
     const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
-    const freeCast = spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? MAGIC_INITIATE : undefined;
+    const freeCast = mystic ? arcanumKey(levelOf(name)) : spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? MAGIC_INITIATE : undefined;
     const s = info(name);
     const lvl = s?.level ?? 1;
     const p: Partial<Sheet> = {};
@@ -1057,7 +1092,7 @@ export default function Sheet() {
     let previousConcentration = conc;
     if (isDemo || !ownerUid) {
       p.spellCasts = { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 };
-      if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : MAGIC_INITIATE]: 1 };
+      if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : freeCast]: 1 };
       patch(p);
     } else if (row && recall) {
       recoveryBusy.current = true;
@@ -1091,11 +1126,13 @@ export default function Sheet() {
       setCastError("");
       try {
         const ref = characterRef(ownerUid, id);
-        previousConcentration = (spend === "recovery"
+        previousConcentration = (mystic ? await claimArcanum(ref, c, R, name) : spend === "recovery"
           ? await claimNaturalRecovery(ref, name, lvl, !!s?.concentration)
           : await claimMagicInitiate(ref, name, !!s?.concentration)) ?? "";
       } catch (e) {
-        setCastError((e as Error).message || `${freeCast} konnte nicht gespeichert werden.`);
+        const message = (e as Error).message || `${freeCast} konnte nicht gespeichert werden.`;
+        if (mystic) showToast({ label: freeCast, detail: message });
+        else setCastError(message);
         return;
       } finally {
         recoveryBusy.current = false;
@@ -1519,18 +1556,22 @@ export default function Sheet() {
   }
   const pact = slots.find((r) => r.key === "pact");
 
-  const spellRow = (s: string, feat = false) => {
+  const spellRow = (s: string, source: SpellSource = "class") => {
+    const feat = source === "feat";
+    const mystic = source === "arcanum";
     const atk = feat ? initiateAtk : spellAtk;
     const dc = feat ? initiateDc : spellDc;
     const si = info(s);
     const dmg = si ? damageExpr(si, feat) : undefined;
     const n = spellCasts[s] ?? 0;
     return (
-      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={feat ? "magic-initiate" : undefined}>
-        <button className="sh-cast" disabled={!canCast(s, feat)} onClick={() => cast(s, feat)}>
-          {levelOf(s) === 0 ? "Wirken" : "Cast"}
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={mystic ? "mystic-arcanum" : feat ? "magic-initiate" : undefined}>
+        <button className="sh-cast" aria-label={mystic ? `Mystic Arcanum: ${s} wirken` : undefined}
+          disabled={mystic ? !mayCastArcanum(s) : !canCast(s, feat)}
+          onClick={() => mystic ? void castWith(s, undefined, "arcanum") : cast(s, feat)}>
+          {mystic || levelOf(s) === 0 ? "Wirken" : "Cast"}
         </button>
-        <button className="sh-spell-main" onClick={() => { setDetailFeat(feat); setDetail(s); }}>
+        <button className="sh-spell-main" onClick={() => { setDetailSource(source); setDetail(s); }}>
           <span className="sh-spell-name">{s}
             {si?.concentration && <span className="sh-badge" title="Concentration">C</span>}
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
@@ -1541,6 +1582,7 @@ export default function Sheet() {
             {!feat && savantSpells.includes(s) && <span className="sh-badge" title="Evocation Savant · normal vorbereitet">Savant</span>}
             {!feat && loreSpells.includes(s) && <span className="sh-badge" title={`${loreFeature(R)} · ${R.id === "5e-2024" ? "Immer vorbereitet" : "Zusätzlich bekannt"} · zählt nicht zum Limit`}>Lore</span>}
           </span>
+          {mystic && <small>Grad {levelOf(s)} · {usesUsed[arcanumKey(levelOf(s))] ? "verbraucht" : "verfügbar"}</small>}
           <small>{feat && (si?.level === 0 ? "Feat-Cantrip · " : "Immer vorbereitet · ")}{si ? `${!feat && chainCast(s) ? "Magic Action" : si.castingTime} · ${spellRange(si, feat)}` : "Kein SRD-Zauber"}{spellNote(s, feat) && " · " + spellNote(s, feat)}{n ? ` · ${n}× gewirkt` : ""}</small>
         </button>
         {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(feat ? `${s} (Magic Initiate)` : s), atk, "spell", { attackSource: "spell" })}>{fmtMod(atk)}</button>
@@ -1619,9 +1661,31 @@ export default function Sheet() {
           <h4 className="sh-sub">Magic Initiate ({originList})</h4>
           <p className="muted">{ABILITY_NAMES[initiate.ability]} · Spell Attack {fmtMod(initiateAtk)} · Save DC {initiateDc}
             {" · "}{mayInitiateCast(initiate.spell) ? "1× ohne Slot verfügbar" : "Slot-freie Nutzung verbraucht"}</p>
-          {initiateSpells.map(s => spellRow(s, true))}
+          {initiateSpells.map(s => spellRow(s, "feat"))}
         </section>
       )}
+      {arcanum && <section aria-label="Mystic Arcanum">
+        <h4 className="sh-sub">Mystic Arcanum</h4>
+        {arcanumSpells.length > 0 && <>
+          <p className="muted">Jeder Zauber einmal pro langer Rast · ohne Slot</p>
+          {arcanumSpells.map(s => spellRow(s, "arcanum"))}
+        </>}
+        {mayFillArcanum && arcanumDraft && <div className="stack">
+          <MysticArcanum rules={R} level={arcanum.level} value={arcanumDraft.picks} previous={arcanum.picks} fixed
+            onChange={picks => setArcanumDraft({ ...arcanumDraft, picks })} />
+          {arcanumError && <p className="sh-error" role="alert">{arcanumError}</p>}
+          <div className="sh-manage-row">
+            <button className="sh-mini" disabled={arcanumBusy} onClick={() => setArcanumDraft(undefined)}>Abbrechen</button>
+            <button className="primary" disabled={arcanumBusy || !!arcanumProblem(R, arcanum.level, arcanumDraft.picks, arcanum.picks, true)}
+              onClick={() => void fillArcanum()}>Auswahl speichern</button>
+          </div>
+        </div>}
+        {mayFillArcanum && !arcanumDraft && <button className="sh-mini" onClick={() => { setArcanumError(""); setArcanumDraft({ expected: c, picks: arcanum.picks }); }}>
+          Mystic Arcanum ergänzen
+        </button>}
+        {incompleteArcanum && !mayFillArcanum && <p className="muted">Auswahl unvollständig. {starterCasting ? "Bitte den DM, die fehlenden Zauber zu ergänzen."
+          : c.level < 20 ? "Ergänze die Zauber beim nächsten Warlock-Aufstieg." : "Notiere die Zauber unter „Notizen“ und zähle ihre Nutzungen unter „Aktionen“."}</p>}
+      </section>}
       {pact && (
         <div className="sh-level-head">
           <h4 className="sh-sub">Pact Slots · Grad {pact.spellLevel}</h4>
@@ -2173,7 +2237,7 @@ export default function Sheet() {
                               {pPrepared.includes(s.name) ? "Vorbereitet" : "Vorbereiten"}
                             </button>
                           )}
-                          <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => { setDetailFeat(false); setDetail(s.name); }}>ⓘ</button>
+                          <button className="sh-x" aria-label={`${s.name} Details`} onClick={() => { setDetailSource("class"); setDetail(s.name); }}>ⓘ</button>
                         </div>
                       );
                     })}
@@ -2294,7 +2358,7 @@ export default function Sheet() {
         <div className="sh-sheet-backdrop" onClick={() => setDetail(undefined)}>
           <div className="sh-sheet tall" role="dialog" aria-label={detail} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head">
-              <h3>{detail}{detailFeat && " · Magic Initiate"}</h3>
+              <h3>{detail}{detailFeat && " · Magic Initiate"}{detailSource === "arcanum" && " · Mystic Arcanum"}</h3>
               <button className="sh-x" aria-label="Schließen" onClick={() => setDetail(undefined)}>×</button>
             </div>
             {detailInfo ? (
@@ -2315,7 +2379,9 @@ export default function Sheet() {
                 </dl>
                 <p className="sh-desc">{detailInfo.description}</p>
                 {detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? "Cantrip Upgrade." : "Using a Higher-Level Spell Slot."}</strong> {detailInfo.higherLevels}</p>}
-                {(detailFeat ? initiateSpells : castable).includes(detail) && canCast(detail, detailFeat) && (
+                {detailSource === "arcanum" ? (
+                  <button className="primary" disabled={!mayCastArcanum(detail)} onClick={() => { setDetail(undefined); void castWith(detail, undefined, "arcanum"); }}>Ohne Slot wirken</button>
+                ) : (detailFeat ? initiateSpells : castable).includes(detail) && canCast(detail, detailFeat) && (
                   <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n, detailFeat); }}>{detailInfo.level === 0 ? "Wirken" : "Cast"}</button>
                 )}
                 <small className="muted">{detailInfo.homebrew ? "Homebrew aus deinem Content Pack." : `${R.srd}, CC-BY-4.0.`}</small>

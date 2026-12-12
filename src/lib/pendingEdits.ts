@@ -1,4 +1,5 @@
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
+import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
 import { metaKnown, metaProblem } from "../rules/metamagic";
 import { invocationDraft, invocationProblem, otherPreparedForTome } from "../rules/invocations";
 import { validCustomSheet } from "../rules/customBackground";
@@ -83,6 +84,10 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .some(k => Object.hasOwn(fields, k))) {
     if (!rules || !Array.isArray(after.features) || !Array.isArray(after.spells)
       || [...after.features, ...after.spells].some(s => typeof s !== "string")) throw invalidEdit();
+    const arcana = arcanumKnown(after.features);
+    const sameArcana = current.className === "Warlock" && after.level === current.level
+      && sameValue(arcana, arcanumKnown(current.features));
+    if (!sameArcana && arcanumProblem(rules, after.level, arcana)) throw invalidEdit();
     const draft = invocationDraft(after.features);
     const feats = (c: Character) => (c.features ?? []).filter(f => f.endsWith(" (Feat)"));
     const untouched = sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
