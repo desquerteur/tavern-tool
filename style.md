@@ -216,6 +216,12 @@ buttons, and the shared cast dialog. No new palette, images or fonts.
 ### Official reference search
 Use the existing rules cards and wrapping search bar. Chapter names and publisher page links use the gold link treatment. Highlight the first match per page with bold gold text on the card surface; never render PDF text as HTML. Limit results to 25 per batch on all widths.
 
+### Level-up conflicts
+Keep transaction errors inside the scrollable wizard body above the active step
+using the existing sheet error style and an accessible alert. If the campaign
+disables a selected feat, show an inline card with a direct return to ability
+selection. Reserve the lock indicator for persisted player rolls.
+
 ### Limited-use counters
 On the Actions sheet, retain the existing accent checkboxes, muted 12px recharge notes and
 line separators. Wrap desktop counters after four boxes. Through 540px the label spans a full

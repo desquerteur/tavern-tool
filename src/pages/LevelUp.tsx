@@ -52,9 +52,9 @@ export interface LevelUpProps {
   /** Homebrew spells allowed in the campaign. */
   homebrewSpells: { name: string; level: number }[];
   ruleset?: string;
-  /** Rolls the HP die once (locked roll); returns the die value. */
+  lockHp: boolean;
   rollHp: (level: number) => Promise<number>;
-  onCommit: (patch: Partial<Character>, summary: string) => Promise<void>;
+  onCommit: (patch: Partial<Character>, summary: string, rolled?: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -165,7 +165,7 @@ export default function LevelUp(p: LevelUpProps) {
     && (!f.ability13 || f.ability13.some((a) => c.abilities[a] >= 13))
     && (f.category !== "epic-boon" || hasEpicBoons(p.ruleset))
     && (f.category !== "fighting-style" || hasStyleFeature);
-  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general" })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
+  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general", ...(f.name === "Grappler" && { ability13: ["str"] }) })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
   const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !takenFeats.includes(e.name)) : [];
   const pickedFeat = featOptions.find((f) => f.name === asi.feat);
 
@@ -253,7 +253,7 @@ export default function LevelUp(p: LevelUpProps) {
       case "subclass": return !!subclass;
       case "asi":
         if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
-        return !!asi.feat && (!pickedFeat?.asi || !!asi.featAbility);
+        return p.featsAllowed && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
@@ -286,7 +286,7 @@ export default function LevelUp(p: LevelUpProps) {
   const summaryParts = (): string[] => {
     const out: string[] = [];
     if (mode === "level") out.push(`Stufe ${c.level} → ${next}`);
-    if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}, gesperrt)` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
+    if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}${p.lockHp ? ", gesperrt" : ""})` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
     for (const group of hunterMissing) {
       const pick = hunterPick(group, hunterChoices);
       if (pick) out.push(group.label + ": " + pick);
@@ -339,9 +339,9 @@ export default function LevelUp(p: LevelUpProps) {
     }
     if (expertisePicks.length) patch.expertise = [...(c.expertise ?? []), ...expertisePicks];
     if (masteryAdded.length) patch.weaponMasteries = masteryPicks;
-    if (c.pendingLevelUp) patch.pendingLevelUp = false;
+    if (mode === "level" && c.pendingLevelUp) patch.pendingLevelUp = false;
     try {
-      await p.onCommit(patch, (mode === "level" ? `Stufenaufstieg auf ${next}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "));
+      await p.onCommit(patch, (mode === "level" ? `Stufenaufstieg auf ${next}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "), rolled);
       p.onClose();
     } catch (e) {
       setError((e as Error).message || "Speichern fehlgeschlagen.");
@@ -352,11 +352,12 @@ export default function LevelUp(p: LevelUpProps) {
 
   const touched = !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
-    if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
+    if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
   };
 
   const rollNow = async () => {
+    setError("");
     setRolling(true);
     try { setRolled(await p.rollHp(next)); } catch (e) { setError((e as Error).message); } finally { setRolling(false); }
   };
@@ -376,7 +377,7 @@ export default function LevelUp(p: LevelUpProps) {
       <div className="bld-intro">
         <h2>Trefferpunkte</h2>
         <p className="muted">
-          {method === "roll" ? `Würfle einmal d${hitDie} – das Ergebnis wird gesperrt und gilt.`
+          {method === "roll" ? `Würfle einmal d${hitDie}.${p.lockHp ? " Das Ergebnis wird gesperrt und gilt." : ""}`
             : method === "max" ? `Diese Kampagne nutzt den Maximalwert (${hitDie}).`
             : `Durchschnittswert: ${hitDie / 2 + 1} (d${hitDie}).`} Dazu kommt dein CON-Modifikator ({fmtMod(conMod)}), mindestens 1.
         </p>
@@ -388,7 +389,7 @@ export default function LevelUp(p: LevelUpProps) {
           </div>
           {rolled === undefined
             ? <button className="primary" disabled={rolling} onClick={rollNow}>{rolling ? "Würfelt…" : `d${hitDie} würfeln (einmalig)`}</button>
-            : <span className="muted">🔒 Gesperrt – ein neuer Wurf ist nicht möglich.</span>}
+            : <span className="muted">{p.lockHp ? "🔒 Gesperrt – ein neuer Wurf ist nicht möglich." : "Gewürfelt"}</span>}
         </div>
       )}
       <div className="lu-big">
@@ -469,7 +470,12 @@ export default function LevelUp(p: LevelUpProps) {
           <button className={asi.kind === "feat" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "feat" })}>Feat</button>
         </div>
       )}
-      {asi.kind === "asi" ? (
+      {!p.featsAllowed && asi.kind === "feat" ? (
+        <div className="stack">
+          <p role="alert">Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.</p>
+          <button onClick={() => setAsi({ kind: "asi", split: "2" })}>Attribute wählen</button>
+        </div>
+      ) : asi.kind === "asi" ? (
         <>
           <div className="bld-methods lu-two">
             <button className={asi.split === "2" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "2" })}>+2 auf eins</button>
@@ -670,7 +676,6 @@ export default function LevelUp(p: LevelUpProps) {
         {summaryParts().filter((s) => !s.startsWith("Stufe ") && !s.startsWith("Max HP")).map((s) => <li key={s}>{s}</li>)}
         {newClassFeatures.map((f) => <li key={`f-${f.level}-${f.name}`}>Neues Merkmal: {f.name}</li>)}
       </ul>
-      {error && <p className="sh-error">{error}</p>}
     </div>
   );
 
@@ -699,6 +704,13 @@ export default function LevelUp(p: LevelUpProps) {
         ))}
       </nav>
       <div className="lu-body">
+        {error && <p className="sh-error" role="alert">{error}</p>}
+        {step !== "asi" && asiStep && asi.kind === "feat" && !p.featsAllowed && (
+          <div className="card stack">
+            <p role="alert">Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.</p>
+            <button onClick={() => { setAsi({ kind: "asi", split: "2" }); setStepIdx(steps.indexOf("asi")); }}>Attribute wählen</button>
+          </div>
+        )}
         {step === "hp" && renderHp()}
         {step === "subclass" && renderSubclass()}
         {step === "asi" && renderAsi()}

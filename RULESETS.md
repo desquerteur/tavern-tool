@@ -129,6 +129,29 @@ characters show and store none.
   player can only add missing kinds or change them in the same write as a permitted Long Rest reset. The allowlist is
   generated from the catalog: `node scripts/gen-mastery-rules.mjs` (`--check` in the unit tests).
 
+## Guided advancement and concurrent changes
+
+The wizard keeps the reviewed character snapshot until it closes. A Firestore
+transaction compares the original mechanical state and fields being written
+against the latest character, including Lore and Magic Initiate choices. Damage
+or another level-up requires reopening the wizard. Unrelated notes and temporary
+HP changes survive. The transaction also checks the current campaign HP method,
+level release or XP threshold, and whether a new feat is still allowed.
+These are client checks in addition to the existing Firestore edit restrictions;
+the database does not adjudicate every character-building choice.
+
+A signed-in player advancing with rolled HP must have a matching, unreset roll
+for this character, target level and die. Reopening at the same table reuses
+that result. New advancement rolls use the active campaign, not a prior party
+or the creation draft. Prior tables' rolls remain private to those tables and
+are not copied. Solo advancement retains the original solo scope where present.
+Failure to store a roll is not permission to roll again locally. Demo rolls and
+DM rolls on another player's sheet are not player locks.
+
+Run `node scripts/advancement-e2e.mjs` with the isolated demo-tavern emulators
+and Vite to exercise concurrent edits, transferred characters, DM roll resets
+and a feat-policy change during review.
+
 ## Class counters and rest recovery
 
 Actions → **Begrenzte Nutzungen** derives counters from the character's own edition,

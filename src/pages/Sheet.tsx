@@ -2,11 +2,12 @@ import { CustomBackgroundSummary } from "../components/CustomBackground";
 import { validCustomSheet } from "../rules/customBackground";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
 import { initiateList, MAGIC_INITIATE, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
-import { claimMagicInitiate, commitInitiateChoice } from "../lib/magicInitiatePlay";
+import { claimMagicInitiate } from "../lib/magicInitiatePlay";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasEvocationSavant } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
-import { commitLoreSpells } from "../lib/lorePlay";
+import { checkAdvancement, lockedHpValue, staleAdvancement, XP_TABLE, levelReleased } from "../lib/advancement";
+import { commitAdvancement, hpLock } from "../lib/advancementPlay";
 import { HunterChoice } from "../components/HunterChoice";
 import { commitHunterChoice, hunterChoiceResult, hunterSnapshot } from "../lib/hunterPlay";
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, type HunterChoices } from "../rules/rangerHunter";
@@ -29,7 +30,7 @@ import { useUser } from "../lib/useUser";
 import {
   applyPendingEdit, characterRef, labelKeys, logChange, patchCharacter, rejectPendingEdit, removeCharacter, watchHistory,
 } from "../lib/characters";
-import { fmtTime, lockRoll, parseScopeId, resetRolls, scopeOf, watchPlayerRolls, type RollRecord } from "../lib/rolls";
+import { fmtTime, lockRoll, resetRolls, watchPlayerRolls, type RollRecord } from "../lib/rolls";
 import type { HistoryEntry } from "../lib/types";
 import { classColor, refreshOwnRef, settingsOf, watchCampaign, type CampaignSettings } from "../lib/campaigns";
 import { listPacks, loadEntries, watchPackEntries, type ContentEntry } from "../lib/contentPacks";
@@ -74,9 +75,6 @@ type Sheet = SheetCharacter & {
 };
 
 const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
-// SRD 5.2 character advancement: XP needed for levels 1..20.
-const XP_TABLE = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000];
-
 type TabKey = "actions" | "spells" | "inventory" | "purse" | "features" | "background" | "notes" | "extras";
 const TABS: [TabKey, string][] = [
   ["actions", "Aktionen"], ["spells", "Zauber"], ["inventory", "Inventar"], ["purse", "Geldbeutel"], ["features", "Merkmale & Eigenschaften"],
@@ -189,7 +187,11 @@ export default function Sheet() {
   const [campOwner, setCampOwner] = useState<string>();
   const [campMembers, setCampMembers] = useState<string[]>([]);
   const [lvlDraft, setLvlDraft] = useState<Partial<Sheet> | null>(null); // level-up waiting for its spell picks
-  const [wizard, setWizard] = useState<"" | "level" | "subclass">(""); // level-up / subclass wizard
+  // Keep the reviewed sheet stable while live snapshots (including other tabs) continue to arrive.
+  const [wizard, setWizard] = useState<{ mode: "level" | "subclass"; expected: Sheet; id: string; method: CampaignSettings["hpMethod"] }>();
+  const loreExpected = useRef<Sheet>(undefined);
+  const initiateExpected = useRef<Sheet>(undefined);
+  const cantripExpected = useRef<Sheet>(undefined);
   const [privateImports, setPrivateImports] = useState<{ uid: string; entries: ContentEntry[] }>();
   const [settingsCampaign, setSettingsCampaign] = useState<string>();
   const [campLevel, setCampLevel] = useState<number>();
@@ -201,6 +203,10 @@ export default function Sheet() {
   const tabBar = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    setWizard(undefined);
+    setLoreDraft(undefined);
+    setInitiateDraft(undefined);
+    setLandDialog(undefined);
     if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
     if (!ownerUid || !id) return;
     return onSnapshot(
@@ -479,47 +485,50 @@ export default function Sheet() {
 
   /** HP die for a level-up: rolled once and locked (Firestore), reused if it already exists. */
   const levelUpDie = async (level: number) => {
-    const plain = () => { // DM / demo / fallback: plain roll, still shown and logged
+    if (!wizard || wizard.id !== id || wizard.mode !== "level" || wizard.method !== "roll") throw new Error(staleAdvancement);
+    checkAdvancement(c, wizard.expected, { level });
+    if (isDemo || isDm) {
       const v = rollDie(hitDie);
       announce({ expression: `1d${hitDie}`, mode: "normal", total: v, modifier: 0, nat20: false, nat1: false,
         rolls: [{ sides: hitDie, value: v, kept: true }] }, rollLabel.levelUpHp(level, hitDie), "levelup");
       return v;
-    };
-    if (isDemo || !ownerUid || !id || !user || user.uid !== ownerUid) return plain();
-    const scope = parseScopeId(ownerUid, c.rollScope) ?? scopeOf(ownerUid, c.campaignId, id);
-    try {
-      const r = await lockRoll(scope, `${id}_hp${level}`, { label: rollLabel.levelUpHp(level, hitDie), sides: hitDie, count: 1, characterId: id, characterName: c.name });
-      return Math.min(r.total, hitDie);
-    } catch {
-      return plain();
     }
+    if (!user || user.uid !== ownerUid || c.ownerId !== ownerUid) throw new Error(staleAdvancement);
+    const lock = hpLock(c, id, hitDie);
+    const record = await lockRoll(lock.scope, lock.key, {
+      label: rollLabel.levelUpHp(level, hitDie), sides: hitDie, count: 1, characterId: id, characterName: c.name,
+    });
+    return lockedHpValue(record, lock);
   };
 
   // Level-up: the guided wizard (LevelUp.tsx). In a DM-controlled campaign a player levels up only up to the
   // campaign level, when the DM released it ("Gruppe aufsteigen") or – with XP progression – once the XP suffice.
-  const xpEnough = c.level < 20 && xp >= XP_TABLE[Math.min(19, c.level)];
-  const levelBlocked = editLocked && !c.pendingLevelUp
-    && (showXp ? !xpEnough : campLevel !== undefined && c.level >= campLevel);
+  const levelBlocked = editLocked && !levelReleased(c, settings?.progression, campLevel);
   const levelUp = () => {
     if (levelBlocked) {
       showToast({ label: "Stufenaufstieg gesperrt", detail: showXp ? `Noch ${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString("de-AT")} XP bis Stufe ${c.level + 1}.` : "Der DM gibt den nächsten Stufenaufstieg frei (Gruppe aufsteigen)." });
       return;
     }
-    setWizard("level");
+    if (c.campaignId && settingsCampaign !== c.campaignId && !isDemo) {
+      showToast({ label: "Kampagnenregeln werden geladen", detail: "Bitte versuche es gleich erneut." });
+      return;
+    }
+    setWizard({ mode: "level", expected: c, id, method: settings?.hpMethod ?? "average" });
   };
   /** Rolls the level-up HP die once (locked roll) and shows it. */
   const rollHpDie = async (level: number) => {
     const r = await levelUpDie(level);
-    rollToast({ label: rollLabel.levelUpHp(level, hitDie), total: r, detail: `d${hitDie} (${r}) · 🔒 gespeichert` });
+    rollToast({ label: rollLabel.levelUpHp(level, hitDie), total: r, detail: `d${hitDie} (${r})${isDemo || isDm ? "" : " · 🔒 gespeichert"}` });
     return r;
   };
   /** One write for the whole level-up (rules: level-up keys only with level + 1, or a first subclass). */
-  const commitLevelUp = async (p: Partial<Character>, summary: string) => {
-    if (isDemo || !ownerUid || !id) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
-    if (p.loreSpells) await commitLoreSpells(ownerUid, id, c, p, R);
-    else if (p.magicInitiate) await commitInitiateChoice(characterRef(ownerUid, id), c, p);
-    else await patchCharacter(ownerUid, id, p);
-    if (user) logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
+  const commitLevelUp = async (p: Partial<Character>, summary: string, expected: Sheet = c, rolled?: number) => {
+    if (isDemo) { setC((prev) => (prev ? { ...prev, ...p } : prev)); return; }
+    if (!ownerUid || !user || expected.ownerId !== ownerUid || (p.level !== undefined && levelBlocked)) {
+      throw new Error(staleAdvancement);
+    }
+    await commitAdvancement(characterRef(ownerUid, id), expected, p, R, user.uid, wizard?.method, rolled);
+    logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(p), { summary }).catch(() => {});
     if (c.campaignId && (p.level || p.subclass)) refreshOwnRef(c.campaignId, id, { level: p.level ?? c.level }).catch(() => {});
   };
   const fillInitiate = async () => {
@@ -527,7 +536,7 @@ export default function Sheet() {
     setInitiateBusy(true);
     setInitiateError("");
     try {
-      await commitLevelUp({ magicInitiate: initiateDraft }, `Magic Initiate: ${initiateDraft.cantrip1}, ${initiateDraft.cantrip2}, ${initiateDraft.spell}`);
+      await commitLevelUp({ magicInitiate: initiateDraft }, `Magic Initiate: ${initiateDraft.cantrip1}, ${initiateDraft.cantrip2}, ${initiateDraft.spell}`, initiateExpected.current);
       setInitiateDraft(undefined);
     } catch (e) {
       setInitiateError((e as Error).message);
@@ -540,7 +549,7 @@ export default function Sheet() {
     setLoreBusy(true);
     setLoreError("");
     try {
-      await commitLevelUp({ loreSpells: loreDraft }, `${loreFeature(R)}: ${loreDraft.join(", ")}`);
+      await commitLevelUp({ loreSpells: loreDraft }, `${loreFeature(R)}: ${loreDraft.join(", ")}`, loreExpected.current);
       setLoreDraft(undefined);
     } catch (e) {
       setLoreError((e as Error).message);
@@ -701,6 +710,7 @@ export default function Sheet() {
   });
   const restToast = () => showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   const openLand = (mode: typeof landDialog) => {
+    cantripExpected.current = c;
     landSnapshot.current = landChoiceSnapshot(c);
     setLandError("");
     setTerrainPick(c.landTerrain);
@@ -789,7 +799,7 @@ export default function Sheet() {
     setLandBusy(true);
     setLandError("");
     try {
-      if (mode === "cantrip" && cantripPick) await commitLevelUp({ landBonusCantrip: cantripPick }, summary);
+      if (mode === "cantrip" && cantripPick) await commitLevelUp({ landBonusCantrip: cantripPick }, summary, cantripExpected.current);
       else if (terrainPick && expected) {
         if (isDemo || !ownerUid) {
           await commitLevelUp({ landTerrain: terrainPick, ...(mode === "rest" && longRestPatch()) }, summary);
@@ -1442,7 +1452,7 @@ export default function Sheet() {
             <button className="primary" disabled={loreBusy || !validLoreSpells(loreDraft, lorePool)} onClick={() => void fillLore()}>Auswahl speichern</button>
           </div>
         </div>
-        : <button className="sh-mini" onClick={() => { setLoreError(""); setLoreDraft([]); }}>{loreFeature(R)} wählen</button>)}
+        : <button className="sh-mini" onClick={() => { loreExpected.current = c; setLoreError(""); setLoreDraft([]); }}>{loreFeature(R)} wählen</button>)}
       {originList && needsInitiate && (initiateDraft
         ? <div className="stack">
           <MagicInitiateChoice list={originList} value={initiateDraft} onChange={setInitiateDraft} disabled={initiateBusy} />
@@ -1452,7 +1462,7 @@ export default function Sheet() {
             <button className="primary" disabled={initiateBusy || !validInitiate(originList, initiateDraft)} onClick={() => void fillInitiate()}>Magic Initiate speichern</button>
           </div>
         </div>
-        : <button className="sh-mini" onClick={() => { setInitiateError(""); setInitiateDraft({}); }}>Magic Initiate wählen</button>)}
+        : <button className="sh-mini" onClick={() => { initiateExpected.current = c; setInitiateError(""); setInitiateDraft({}); }}>Magic Initiate wählen</button>)}
       {!cls?.caster && spells.length === 0 && !originList && <p className="muted">{c.className} wirkt keine Zauber.</p>}
       {conc && (
         <div className="sh-concbar">
@@ -1764,7 +1774,7 @@ export default function Sheet() {
       {canEdit && !isDm && c.pendingLevelUp && c.level < 20 && (
         <div className="sh-levelup-banner">
           <span><strong>Stufenaufstieg freigegeben!</strong> Der DM hat die Gruppe auf die nächste Stufe gebracht.</span>
-          <button className="primary" onClick={() => setWizard("level")}>Stufenaufstieg starten</button>
+          <button className="primary" onClick={levelUp}>Stufenaufstieg starten</button>
         </div>
       )}
 
@@ -1789,7 +1799,7 @@ export default function Sheet() {
       {canEdit && !c.subclass && c.level >= subclassLevelFor(c.className, c.ruleset) && subclassOptions(c.className, imported, true, R.id).length > 0 && !pending && (
         <div className="sh-banner">
           <span>Ab Stufe {subclassLevelFor(c.className, c.ruleset)} hast du eine Unterklasse.</span>
-          <button className="primary" onClick={() => setWizard("subclass")}>Unterklasse wählen</button>
+          <button className="primary" onClick={() => setWizard({ mode: "subclass", expected: c, id, method: "average" })}>Unterklasse wählen</button>
         </div>
       )}
 
@@ -2150,20 +2160,21 @@ export default function Sheet() {
         </div>
       )}
 
-      {wizard && (
+      {wizard && wizard.id === id && (
         <LevelUp
-          c={c}
-          mode={wizard}
-          hpMethod={settings?.hpMethod}
+          c={wizard.expected}
+          mode={wizard.mode}
+          hpMethod={wizard.method}
+          lockHp={!isDemo && !isDm}
           featsAllowed={settings ? settings.feats !== false : true}
           allowImported={mayUseImports}
           imported={imported}
           homebrewSpells={homebrew.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
             .map((e) => ({ name: e.name, level: e.level ?? 1 }))}
-          ruleset={c.ruleset}
+          ruleset={wizard.expected.ruleset}
           rollHp={rollHpDie}
-          onCommit={commitLevelUp}
-          onClose={() => setWizard("")}
+          onCommit={(patch, summary, rolled) => commitLevelUp(patch, summary, wizard.expected, rolled)}
+          onClose={() => setWizard(undefined)}
         />
       )}
 

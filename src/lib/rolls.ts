@@ -43,7 +43,7 @@ export const parseScopeId = (uid: string, id?: string): RollScope | null => {
   return null;
 };
 
-const rollDoc = (s: RollScope, key: string) => (s.kind === "campaign"
+export const rollDoc = (s: RollScope, key: string) => (s.kind === "campaign"
   ? doc(db, "campaigns", s.campaignId, "rolls", `${s.uid}__${key}`)
   : doc(db, "users", s.uid, "rolls", `${s.scope}__${key}`));
 

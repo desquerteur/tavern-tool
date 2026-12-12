@@ -1,0 +1,48 @@
+import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
+import { checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
+import { checkLoreEdit } from "./lorePlay";
+import { checkInitiateEdit } from "./magicInitiatePlay";
+import { rollDoc, type RollRecord } from "./rolls";
+import type { HpMethod } from "./levelup";
+import type { Character } from "./types";
+import type { RulesEngine } from "../rules/types";
+
+export function hpLock(c: Character, characterId: string, sides: number): HpLock {
+  const scope = hpScope(c, characterId);
+  return { scope, characterId, sides, key: `${characterId}_hp${c.level + 1}` };
+}
+
+/** A retry must compare against the original review, not a newer snapshot from the sheet listener. */
+export function commitAdvancement(target: DocumentReference, expected: Character, patch: Partial<Character>,
+  rules: RulesEngine, actor: string, method: HpMethod = "average", rolled?: number) {
+  return runTransaction(target.firestore, async tx => {
+    const current = (await tx.get(target)).data() as Character | undefined;
+    if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    checkAdvancement(current, expected, patch);
+    checkLoreEdit(current, patch, rules);
+    checkInitiateEdit(current, patch);
+
+    if (patch.level !== undefined && current.campaignId) {
+      const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
+      if (!campaign || (campaign.settings?.hpMethod ?? "average") !== method) {
+        throw new Error("Die HP-Regel der Kampagne wurde geändert. Bitte öffne den Stufenaufstieg erneut.");
+      }
+      checkFeatPolicy(current, patch, campaign.settings?.feats !== false);
+      if (campaign.ownerId !== actor && campaign.settings?.freeEdit !== true
+        && !levelReleased(current, campaign.settings?.progression, campaign.level)) {
+        throw new Error("Der Stufenaufstieg ist nicht mehr freigegeben.");
+      }
+    }
+    if (patch.level !== undefined && method === "roll" && actor === current.ownerId) {
+      const cls = rules.getClass(current.className);
+      if (!cls) throw new Error(staleAdvancement);
+      const lock = hpLock(current, target.id, cls.hitDie);
+      // Read the same record as rolls.ts inside this transaction: a DM reset invalidates the review.
+      const { scope, key } = lock;
+      const ref = rollDoc(scope, key);
+      const record = (await tx.get(ref)).data() as RollRecord | undefined;
+      if (lockedHpValue(record, lock) !== rolled) throw new Error(staleAdvancement);
+    }
+    tx.update(target, { ...patch, updatedAt: Date.now() });
+  });
+}
