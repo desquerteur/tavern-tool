@@ -49,30 +49,10 @@ service cloud.firestore {
     // campaignId: may only be set while empty (one campaign at a time) and only to a campaign the owner
     // belongs to; clearing it (leaving) is always allowed.
     function edition(d) { return d.get("ruleset", "5e-2024"); }
-    function editionMatches(d, cid) { return edition(d) == edition(campaign(cid).get("settings", {})); }
-    function campaignIdOk(uid) {
-      let before = resource.data.get('campaignId', null);
-      let after = request.resource.data.get('campaignId', null);
-      return after == before || after == null
-        || (before == null && after is string && campaignExists(after) && uid in campaign(after).members && editionMatches(request.resource.data, after));
-    }
+    // Bound the character helpers to user documents, not every campaign or feedback path.
+    // Preserve the internal indentation of the four generated catalog blocks.
+    match /users/{uid} {
 
-    // A level-up in a DM-controlled campaign: up to the campaign level, released by the DM ("Gruppe aufsteigen"
-    // sets pendingLevelUp, which this write must clear), or freely with XP progression.
-    function levelAllowed() {
-      let camp = campaign(resource.data.campaignId);
-      return (resource.data.get('pendingLevelUp', false) == true && request.resource.data.get('pendingLevelUp', false) != true)
-        || camp.get('settings', {}).get('progression', 'milestone') == 'xp'
-        || request.resource.data.get('level', 0) <= camp.get('level', 20);
-    }
-    // Choosing the first subclass on its own (character already at or above the subclass level): subclass from
-    // empty to a name plus the HP / feature changes it brings – no level, abilities, spells or expertise.
-    function firstSubclassOnly() {
-      let before = resource.data.get('subclass', null);
-      let after = request.resource.data.get('subclass', null);
-      return (before == null || before == '') && after is string && after.size() > 0 && after.size() <= 80
-        && !changed().hasAny(['level', 'abilities', 'spells', 'expertise', 'weaponMasteries']);
-    }
     function starterLevel(d) {
       return 'progression' in d ? d.progression.levels[d.className] : d.get('level', 0);
     }
@@ -117,14 +97,6 @@ service cloud.firestore {
         || (!('hunterChoices' in keys) && hunterLevel(request.resource.data) < 3)
         || hunterProgress(resource.data, request.resource.data));
     }
-    function hunterRestChoices(d) {
-      let next = d.get('hunterChoices', {});
-      let old = resource.data.get('hunterChoices', {});
-      return next is map && next.keys().hasOnly(['prey', 'defense']) && next.keys().hasAll(old.keys())
-        && (!('prey' in next) || next.prey in ['Colossus Slayer', 'Horde Breaker'])
-        && (!('defense' in next) || (hunterLevel(d) >= 7
-          ? next.defense in ['Escape the Horde', 'Multiattack Defense'] : 'defense' in old && next.defense == old.defense));
-    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -145,57 +117,6 @@ service cloud.firestore {
           'Relentless Endurance', 'Giant Ancestry'
         ]);
     }
-    // A revised Hunter can also have other classes. Limit the rest write to
-    // short-rest counters of those classes, without changing unrelated play state.
-    function hunterRecharge(keys, name, eligible, value) {
-      return !(name in keys) || (eligible && request.resource.data.usesUsed[name] == value);
-    }
-    function hunterRestUses(before, next) {
-      let old = before.get('usesUsed', {});
-      let keys = next.diff(old).affectedKeys();
-      let levels = before.get('progression', {}).get('levels', {});
-      return keys.hasOnly(['Adrenaline Rush','Rage','Bardic Inspiration','Channel Divinity:Cleric',
-          'Channel Divinity:Paladin','Wild Shape','Second Wind','Action Surge','Focus Points'])
-        && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
-        && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)
-        && hunterRecharge(keys,'Action Surge',levels.get('Fighter',0) >= 2,0)
-        && hunterRecharge(keys,'Focus Points',levels.get('Monk',0) >= 2,0)
-        && hunterPartial(keys,'Rage','Barbarian' in levels,old)
-        && hunterPartial(keys,'Channel Divinity:Cleric',levels.get('Cleric',0) >= 2,old)
-        && hunterPartial(keys,'Channel Divinity:Paladin',levels.get('Paladin',0) >= 3,old)
-        && hunterPartial(keys,'Wild Shape',levels.get('Druid',0) >= 2,old)
-        && hunterPartial(keys,'Second Wind','Fighter' in levels,old);
-    }
-    function hunterPartial(keys, name, eligible, old) {
-      return !(name in keys) || (eligible && old[name] is int && old[name] > 0
-        && request.resource.data.usesUsed[name] == old[name] - 1);
-    }
-    function hunterShortRest(before, after) {
-      let keys = changed();
-      return keys.hasOnly(['hunterChoices','hunterRestAt','updatedAt','usesUsed','slotsUsed'])
-        && (!('usesUsed' in keys) || hunterRestUses(before, after.usesUsed))
-        && (!('slotsUsed' in keys) || ('Warlock' in before.get('progression',{}).get('levels',{})
-          && after.slotsUsed.pact == 0
-          && after.slotsUsed.diff(before.get('slotsUsed',{})).affectedKeys().hasOnly(['pact'])));
-    }
-    // Server time binds the choice to the same write as the declared rest, not to
-    // real-world elapsed time. The campaign still decides who may declare it.
-    function hunterRestWrite(uid) {
-      let before = resource.data;
-      let after = request.resource.data;
-      let cid = before.get('campaignId', null);
-      return edition(before) == '5e-2024' && hunterLevel(before) >= 3
-        && after.get('hunterRestAt', null) == request.time
-        && ((isOwner(uid) && maySelfRest(uid, cid))
-          || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
-        && (hunterShortRest(before, after)
-          || (changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
-              'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
-            && after.get('slotsUsed', null) == {} && restedUses(before, after)
-            && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
-        && hunterRestChoices(after);
-    }
-
     // BEGIN GENERATED MAGIC INITIATE CATALOG
     // Regenerate with node scripts/gen-initiate-rules.mjs after changing the SRD data.
     function initiateOptions(background) {
@@ -204,68 +125,6 @@ service cloud.firestore {
         : ["^(Acid Splash|Chill Touch|Dancing Lights|Elementalism|Fire Bolt|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Ray of Frost|Shocking Grasp|True Strike)$", "^(Alarm|Burning Hands|Charm Person|Chromatic Orb|Color Spray|Comprehend Languages|Detect Magic|Disguise Self|Expeditious Retreat|False Life|Feather Fall|Find Familiar|Floating Disk|Fog Cloud|Grease|Hideous Laughter|Ice Knife|Identify|Illusory Script|Jump|Longstrider|Mage Armor|Magic Missile|Protection from Evil and Good|Ray of Sickness|Shield|Silent Image|Sleep|Thunderwave|Unseen Servant)$"];
     }
     // END GENERATED MAGIC INITIATE CATALOG
-    function initiateBackground(d) {
-      return edition(d) == '5e-2024' && d.get('background', '') in ['Acolyte', 'Sage'];
-    }
-    function validInitiate(d) {
-      let m = d.magicInitiate;
-      let pools = initiateOptions(d.get('background', ''));
-      return initiateBackground(d) && m is map
-        && m.keys().hasOnly(['ability', 'cantrip1', 'cantrip2', 'spell'])
-        && m.ability in ['int', 'wis', 'cha'] && m.cantrip1 != m.cantrip2
-        && m.cantrip1 is string && m.cantrip1.matches(pools[0])
-        && m.cantrip2 is string && m.cantrip2.matches(pools[0])
-        && m.spell is string && m.spell.matches(pools[1]);
-    }
-    // On the same background the existing picks were validated already; check only the replacement.
-    function initiateReplacement(before, after) {
-      let m = after.magicInitiate;
-      let old = before.magicInitiate;
-      let fields = m.diff(old).affectedKeys();
-      let pools = initiateOptions(after.background);
-      return after.level == before.level + 1 && after.level <= 20 && fields.size() == 1
-        && (fields.hasOnly(['spell']) ? m.spell is string && m.spell.matches(pools[1])
-          : (m.cantrip1 != m.cantrip2 && (fields.hasOnly(['cantrip1'])
-            ? m.cantrip1 is string && m.cantrip1.matches(pools[0])
-            : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
-    }
-    function initiateChoiceOk(before, after) {
-      return (!('magicInitiate' in before) && !('magicInitiate' in after))
-        || !changed().hasAny(['magicInitiate', 'background'])
-        || (!('magicInitiate' in after)
-          ? (!('magicInitiate' in before) || !initiateBackground(after))
-          : ('magicInitiate' in before && before.background == after.background
-            ? initiateReplacement(before, after)
-            : validInitiate(after)));
-    }
-    function initiateSpent(d) {
-      return d.get('usesUsed', {}).get('Magic Initiate', 0);
-    }
-    function initiateClaim(before, after) {
-      let spell = before.magicInitiate.spell;
-      let casts = after.get('spellCasts', {});
-      let oldCasts = before.get('spellCasts', {});
-      return changed().hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
-        && validInitiate(before)
-        && after.usesUsed.diff(before.get('usesUsed', {})).affectedKeys().hasOnly(['Magic Initiate'])
-        && casts.diff(oldCasts).affectedKeys().hasOnly([spell])
-        && casts.get(spell, 0) == oldCasts.get(spell, 0) + 1
-        && (!changed().hasAny(['concentration']) || after.get('concentration', '') == spell);
-    }
-    // Self-rest is a client-declared game action, not proof that real time elapsed.
-    function initiateReset(before, after) {
-      return changed().hasOnly(['currentHp', 'tempHp', 'slotsUsed', 'usesUsed', 'spellCasts',
-          'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign'])
-        && restedUses(before, after) && after.get('slotsUsed', null) == {}
-        && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
-    }
-    function initiateUseOk(uid, before, after, dm) {
-      return !changed().hasAny(['usesUsed']) || initiateSpent(after) == initiateSpent(before)
-        || (initiateSpent(after) == 1 && initiateSpent(before) == 0 && initiateClaim(before, after))
-        || (initiateSpent(after) == 0 && initiateSpent(before) == 1 && initiateReset(before, after)
-          && (dm || maySelfRest(uid, before.get('campaignId', null))));
-    }
-
     function landDruid(d, minLevel) {
       return d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of the Land'
         && d.get('level', 0) is int && starterLevel(d) >= minLevel && d.level <= 20;
@@ -401,31 +260,8 @@ service cloud.firestore {
         && edition(after) == edition(before) && validMasteries(after);
     }
 
-    // The marker is a pointer to a private, user-supplied pack, not a proof of entitlement.
-    function sporesShape(d) {
-      let pack = d.get('sporesPackId', null);
-      return pack == null || (pack is string && pack.matches('^[A-Za-z0-9]{20}$')
-        && d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of Spores'
-        && d.get('level', 0) is int && d.level <= 20
-        && ((edition(d) == '5e-2014' && starterLevel(d) >= 2) || (edition(d) == '5e-2024' && starterLevel(d) >= 3)));
-    }
-    function validSporesAssignment(uid, d) {
-      let pack = d.get('sporesPackId', null);
-      let cid = d.get('campaignId', null);
-      return pack == null || (
-        (cid == null || (cid is string && campaignExists(cid)
-          && campaign(cid).get('settings', {}).get('allowHomebrew', campaign(cid).get('allowHomebrew', false)) == true))
-        && get(/databases/$(database)/documents/users/$(uid)/content/$(pack)).data.get('sporesVersion', 0) == 1
-      );
-    }
-    function sporesUpdateOk(uid) {
-      let after = request.resource.data;
-      // Disable use in the client when policy changes or the pack is deleted, without blocking edits or rests.
-      return sporesShape(after) && (!changed().hasAny(['sporesPackId']) || validSporesAssignment(uid, after));
-    }
-
     // Isolate rest helpers from the advancement scope for the hosted rules compiler.
-    match /users/{uid}/characters/{charId} {
+    match /characters/{charId} {
       // The Sage pool is generated from the revised Wizard cantrip list. Keep all
       // retained entries in order, including leveled spells and custom entries.
       function wizardExchange(old, next) {
@@ -471,9 +307,181 @@ service cloud.firestore {
       allow update: if 'spellCasts' in request.resource.data && request.resource.data.level == resource.data.level
         && signedIn() && changed().hasAny(['spells','progression'])
         && wizardRestWrite(uid, resource.data, request.resource.data, changed());
+
+      function hunterRestChoices(d) {
+        let next = d.get('hunterChoices', {});
+        let old = resource.data.get('hunterChoices', {});
+        return next is map && next.keys().hasOnly(['prey', 'defense']) && next.keys().hasAll(old.keys())
+          && (!('prey' in next) || next.prey in ['Colossus Slayer', 'Horde Breaker'])
+          && (!('defense' in next) || (hunterLevel(d) >= 7
+            ? next.defense in ['Escape the Horde', 'Multiattack Defense'] : 'defense' in old && next.defense == old.defense));
+      }
+      // A revised Hunter can also have other classes. Limit the rest write to
+      // short-rest counters of those classes, without changing unrelated play state.
+      function hunterRecharge(keys, name, eligible, value) {
+        return !(name in keys) || (eligible && request.resource.data.usesUsed[name] == value);
+      }
+      function hunterRestUses(before, next) {
+        let old = before.get('usesUsed', {});
+        let keys = next.diff(old).affectedKeys();
+        let levels = before.get('progression', {}).get('levels', {});
+        return keys.hasOnly(['Adrenaline Rush','Rage','Bardic Inspiration','Channel Divinity:Cleric',
+            'Channel Divinity:Paladin','Wild Shape','Second Wind','Action Surge','Focus Points'])
+          && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
+          && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)
+          && hunterRecharge(keys,'Action Surge',levels.get('Fighter',0) >= 2,0)
+          && hunterRecharge(keys,'Focus Points',levels.get('Monk',0) >= 2,0)
+          && hunterPartial(keys,'Rage','Barbarian' in levels,old)
+          && hunterPartial(keys,'Channel Divinity:Cleric',levels.get('Cleric',0) >= 2,old)
+          && hunterPartial(keys,'Channel Divinity:Paladin',levels.get('Paladin',0) >= 3,old)
+          && hunterPartial(keys,'Wild Shape',levels.get('Druid',0) >= 2,old)
+          && hunterPartial(keys,'Second Wind','Fighter' in levels,old);
+      }
+      function hunterPartial(keys, name, eligible, old) {
+        return !(name in keys) || (eligible && old[name] is int && old[name] > 0
+          && request.resource.data.usesUsed[name] == old[name] - 1);
+      }
+      function hunterShortRest(before, after) {
+        let keys = changed();
+        return keys.hasOnly(['hunterChoices','hunterRestAt','updatedAt','usesUsed','slotsUsed'])
+          && (!('usesUsed' in keys) || hunterRestUses(before, after.usesUsed))
+          && (!('slotsUsed' in keys) || ('Warlock' in before.get('progression',{}).get('levels',{})
+            && after.slotsUsed.pact == 0
+            && after.slotsUsed.diff(before.get('slotsUsed',{})).affectedKeys().hasOnly(['pact'])));
+      }
+      // Server time binds the choice to the same write as the declared rest, not to
+      // real-world elapsed time. The campaign still decides who may declare it.
+      function hunterRestWrite(uid) {
+        let before = resource.data;
+        let after = request.resource.data;
+        let cid = before.get('campaignId', null);
+        return edition(before) == '5e-2024' && hunterLevel(before) >= 3
+          && after.get('hunterRestAt', null) == request.time
+          && ((isOwner(uid) && maySelfRest(uid, cid))
+            || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
+          && (hunterShortRest(before, after)
+            || (changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
+                'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
+              && after.get('slotsUsed', null) == {} && restedUses(before, after)
+              && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
+          && hunterRestChoices(after);
+      }
+
+      // This separate route can never carry a level-up/rebuild or another subclass's state.
+      allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid)
+        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
     }
 
-    match /users/{uid}/characters/{charId} {
+    match /characters/{charId} {
+      // The marker is a pointer to a private, user-supplied pack, not a proof of entitlement.
+      function sporesShape(d) {
+        let pack = d.get('sporesPackId', null);
+        return pack == null || (pack is string && pack.matches('^[A-Za-z0-9]{20}$')
+          && d.get('className', '') == 'Druid' && d.get('subclass', '') == 'Circle of Spores'
+          && d.get('level', 0) is int && d.level <= 20
+          && ((edition(d) == '5e-2014' && starterLevel(d) >= 2) || (edition(d) == '5e-2024' && starterLevel(d) >= 3)));
+      }
+      function validSporesAssignment(uid, d) {
+        let pack = d.get('sporesPackId', null);
+        let cid = d.get('campaignId', null);
+        return pack == null || (
+          (cid == null || (cid is string && campaignExists(cid)
+            && campaign(cid).get('settings', {}).get('allowHomebrew', campaign(cid).get('allowHomebrew', false)) == true))
+          && get(/databases/$(database)/documents/users/$(uid)/content/$(pack)).data.get('sporesVersion', 0) == 1
+        );
+      }
+      function sporesUpdateOk(uid) {
+        let after = request.resource.data;
+        // Disable use in the client when policy changes or the pack is deleted, without blocking edits or rests.
+        return sporesShape(after) && (!changed().hasAny(['sporesPackId']) || validSporesAssignment(uid, after));
+      }
+
+      function editionMatches(d, cid) { return edition(d) == edition(campaign(cid).get("settings", {})); }
+      function campaignIdOk(uid) {
+        let before = resource.data.get('campaignId', null);
+        let after = request.resource.data.get('campaignId', null);
+        return after == before || after == null
+          || (before == null && after is string && campaignExists(after) && uid in campaign(after).members && editionMatches(request.resource.data, after));
+      }
+
+      // A level-up in a DM-controlled campaign: up to the campaign level, released by the DM ("Gruppe aufsteigen"
+      // sets pendingLevelUp, which this write must clear), or freely with XP progression.
+      function levelAllowed() {
+        let camp = campaign(resource.data.campaignId);
+        return (resource.data.get('pendingLevelUp', false) == true && request.resource.data.get('pendingLevelUp', false) != true)
+          || camp.get('settings', {}).get('progression', 'milestone') == 'xp'
+          || request.resource.data.get('level', 0) <= camp.get('level', 20);
+      }
+      // Choosing the first subclass on its own (character already at or above the subclass level): subclass from
+      // empty to a name plus the HP / feature changes it brings – no level, abilities, spells or expertise.
+      function firstSubclassOnly() {
+        let before = resource.data.get('subclass', null);
+        let after = request.resource.data.get('subclass', null);
+        return (before == null || before == '') && after is string && after.size() > 0 && after.size() <= 80
+          && !changed().hasAny(['level', 'abilities', 'spells', 'expertise', 'weaponMasteries']);
+      }
+      function initiateBackground(d) {
+        return edition(d) == '5e-2024' && d.get('background', '') in ['Acolyte', 'Sage'];
+      }
+      function validInitiate(d) {
+        let m = d.magicInitiate;
+        let pools = initiateOptions(d.get('background', ''));
+        return initiateBackground(d) && m is map
+          && m.keys().hasOnly(['ability', 'cantrip1', 'cantrip2', 'spell'])
+          && m.ability in ['int', 'wis', 'cha'] && m.cantrip1 != m.cantrip2
+          && m.cantrip1 is string && m.cantrip1.matches(pools[0])
+          && m.cantrip2 is string && m.cantrip2.matches(pools[0])
+          && m.spell is string && m.spell.matches(pools[1]);
+      }
+      // On the same background the existing picks were validated already; check only the replacement.
+      function initiateReplacement(before, after) {
+        let m = after.magicInitiate;
+        let old = before.magicInitiate;
+        let fields = m.diff(old).affectedKeys();
+        let pools = initiateOptions(after.background);
+        return after.level == before.level + 1 && after.level <= 20 && fields.size() == 1
+          && (fields.hasOnly(['spell']) ? m.spell is string && m.spell.matches(pools[1])
+            : (m.cantrip1 != m.cantrip2 && (fields.hasOnly(['cantrip1'])
+              ? m.cantrip1 is string && m.cantrip1.matches(pools[0])
+              : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
+      }
+      function initiateChoiceOk(before, after) {
+        return (!('magicInitiate' in before) && !('magicInitiate' in after))
+          || !changed().hasAny(['magicInitiate', 'background'])
+          || (!('magicInitiate' in after)
+            ? (!('magicInitiate' in before) || !initiateBackground(after))
+            : ('magicInitiate' in before && before.background == after.background
+              ? initiateReplacement(before, after)
+              : validInitiate(after)));
+      }
+      function initiateSpent(d) {
+        return d.get('usesUsed', {}).get('Magic Initiate', 0);
+      }
+      function initiateClaim(before, after) {
+        let spell = before.magicInitiate.spell;
+        let casts = after.get('spellCasts', {});
+        let oldCasts = before.get('spellCasts', {});
+        return changed().hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
+          && validInitiate(before)
+          && after.usesUsed.diff(before.get('usesUsed', {})).affectedKeys().hasOnly(['Magic Initiate'])
+          && casts.diff(oldCasts).affectedKeys().hasOnly([spell])
+          && casts.get(spell, 0) == oldCasts.get(spell, 0) + 1
+          && (!changed().hasAny(['concentration']) || after.get('concentration', '') == spell);
+      }
+      // Self-rest is a client-declared game action, not proof that real time elapsed.
+      function initiateReset(before, after) {
+        return changed().hasOnly(['currentHp', 'tempHp', 'slotsUsed', 'usesUsed', 'spellCasts',
+            'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign'])
+          && restedUses(before, after) && after.get('slotsUsed', null) == {}
+          && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
+      }
+      function initiateUseOk(uid, before, after, dm) {
+        return !changed().hasAny(['usesUsed']) || initiateSpent(after) == initiateSpent(before)
+          || (initiateSpent(after) == 1 && initiateSpent(before) == 0 && initiateClaim(before, after))
+          || (initiateSpent(after) == 0 && initiateSpent(before) == 1 && initiateReset(before, after)
+            && (dm || maySelfRest(uid, before.get('campaignId', null))));
+      }
+
       // Structured inventory (SRD presets and custom items, src/rules/items.ts): a list of at most 100 maps.
       // Play state like the free-text equipment, so it stays editable in DM-controlled campaigns.
       function itemsShape(d) {
@@ -838,9 +846,6 @@ service cloud.firestore {
         && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data))
         && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
         && landLongRest(uid, resource.data, request.resource.data);
-      // This separate route can never carry a level-up/rebuild or another subclass's state.
-      allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid)
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Weapon Mastery outside a level-up, also in a DM-controlled campaign: fill missing kinds or a Long Rest
       // change. Its own narrow route, so a rest does not pay for the full owner rule below.
       allow update: if 'weaponMasteries' in request.resource.data && isOwner(uid) && masteryWrite(uid)
@@ -911,6 +916,7 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
     }
+    } // /users/{uid}
 
     match /campaigns/{cid} {
       // Members only; outsiders see the public invite card (invites/{token}) instead.
