@@ -312,3 +312,11 @@ Use a stacked class card shared between creation and advancement. Distinguish
 the current style, optional exchange and Champion grant with separate labels.
 Native selects keep the 390 px view compact. Show a short muted description
 below each new selection and list changes in the level-up summary.
+
+## Wizard Long Rest
+
+Reuse the character sheet dialog with the surface background, accent border
+and 480 px width. Limit height to 90dvh with internal scrolling. Keep the
+default “Alle behalten” visible and reveal the second native select only
+after choosing an outgoing cantrip. Use 44 px minimum controls, 6 px label
+gaps and a separate secondary button for alternative rest actions.

@@ -740,6 +740,7 @@ describe("College of Lore choice rules", () => {
   });
   ok("Bard 7 replaces one discovery with a new level-4 option in a locked campaign", async () => {
     await locked();
+    await assertSucceeds(update("p1", CH1, { spellCasts: {} }));
     return update("p1", CH1, { level: 7, loreSpells: ["Polymorph", "Fireball"] });
   });
   no("Bard 7 replaces both discoveries", async () => {
@@ -755,6 +756,52 @@ describe("College of Lore choice rules", () => {
     await locked();
     await assertFails(update("dm", CH1, { loreSpells: deleteField() }));
     return update("dm", CH1, { level: 5, loreSpells: deleteField() });
+  });
+});
+
+describe("revised Wizard cantrip exchange on a locked sheet", () => {
+  const spells = ["Fire Bolt", "Light", "Mage Hand", "Shield"];
+  const rest = {
+    currentHp: 10, tempHp: 0, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 },
+    hitDiceUsed: 0, deathSaves: { success: 0, fail: 0 }, exhaustion: 0, updatedAt: 123,
+    spells: ["Ray of Frost", ...spells.slice(1)],
+  };
+  const seed = (extra = {}) => env.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), CH1), character("p1", {
+      campaignId: "c1", className: "Wizard", ruleset: "5e-2024", spells, preparedSpells: ["Shield"],
+      currentHp: 4, slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, concentration: "Light",
+      usesUsed: { "Arcane Recovery": 1, "Magic Initiate": 1, custom: 2 }, ...extra,
+    })));
+
+  test("one Wizard cantrip, never a rebuild or another spell source", async () => {
+    await seed();
+    for (const bad of [
+      ["Ray of Frost", "Message", "Mage Hand", "Shield"],
+      ["Ray of Frost", "Mage Hand", "Light", "Shield"],
+      ["Fire Bolt", "Light", "Mage Hand", "Ray of Frost"],
+      ["Magic Missile", ...spells.slice(1)], ["Guidance", ...spells.slice(1)],
+      ["Light", ...spells.slice(1)], spells.slice(1), [...spells, "Message"],
+    ]) await assertFails(update("p1", CH1, { ...rest, spells: bad }));
+    for (const extra of [
+      { preparedSpells: [] }, { maxHp: 99 }, { features: ["extra"] }, { usesUsed: {} },
+      { usesUsed: { custom: 2, "Arcane Recovery": 1 } }, { slotsUsed: { 1: 1 } },
+      { spellCasts: { Shield: 1 } }, { concentration: "Light" }, { pendingHitDiceRecovery: 1 },
+    ]) await assertFails(update("p1", CH1, { ...rest, ...extra }));
+    await assertFails(update("p1", CH1, { spells: rest.spells }));
+    await assertFails(update("p2", CH1, rest));
+    await assertSucceeds(update("p1", CH1, rest));
+  });
+
+  test("only a revised Wizard, with self-rest permission or a member's DM", async () => {
+    for (const extra of [{ ruleset: "5e-2014" }, { className: "Sorcerer" },
+      { spells: ["Fire Bolt", "Light", "Light", "Shield"] }]) {
+      await seed(extra);
+      await assertFails(update("p1", CH1, rest));
+    }
+    await seed();
+    await update("dm", C, { "settings.rest.playersMayRest": false });
+    await assertFails(update("p1", CH1, rest));
+    await assertSucceeds(update("dm", CH1, rest));
   });
 });
 
@@ -950,7 +997,7 @@ describe("2024 background Magic Initiate", () => {
     const pair = { first: "Magic Missile", second: "Thunderwave" };
     await assertSucceeds(update("dm", CH1, {
       ruleset: "5e-2024", className: "Wizard", background: "Sage", level: 4, subclass: "Evoker",
-      savantSpells: pair, pendingLevelUp: true, ...choice(wizard),
+      savantSpells: pair, pendingLevelUp: true, spellCasts: {}, ...choice(wizard),
     })).catch(e => assert.fail("DM assignment: " + e.message));
     await assertSucceeds(update("p1", CH1, {
       level: 5, pendingLevelUp: false, savantSpells: { ...pair, 5: "Fireball" },

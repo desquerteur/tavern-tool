@@ -777,6 +777,51 @@ service cloud.firestore {
           && uid in campaign(resource.data.campaignId).members);
       allow update: if 'progression' in request.resource.data && signedIn() && changed().hasAny(['progression'])
         && multiAdvance(uid, resource.data, request.resource.data, request.resource.data.progression, changed());
+      // The Sage pool is generated from the revised Wizard cantrip list. Keep all
+      // retained entries in order, including leveled spells and custom entries.
+      function wizardExchange(old, next) {
+        let removed = old.removeAll(next);
+        let added = next.removeAll(old);
+        let cantrip = initiateOptions('Sage')[0];
+        return old is list && next is list && old.size() == next.size()
+          && old.toSet().size() == old.size() && next.toSet().size() == next.size()
+          && removed.size() == 1 && added.size() == 1
+          && removed[0] is string && removed[0].matches(cantrip)
+          && added[0] is string && added[0].matches(cantrip)
+          && old.removeAll(removed) == next.removeAll(added);
+      }
+      function secondaryWizardExchange(old, next) {
+        return old.levels.Wizard is int && old.levels.Wizard >= 1 && old.levels.Wizard <= 20
+          && next.diff(old).affectedKeys().hasOnly(['secondary'])
+          && next.secondary.diff(old.secondary).affectedKeys().hasOnly(['Wizard'])
+          && next.secondary.Wizard.diff(old.secondary.Wizard).affectedKeys().hasOnly(['spells'])
+          && wizardExchange(old.secondary.Wizard.spells, next.secondary.Wizard.spells);
+      }
+      // Like mastery replacement, this is a declared individual Long Rest, not
+      // an advancement or permission to rebuild any other part of the sheet.
+      function wizardRestWrite(uid, before, after, keys) {
+        let cid = before.get('campaignId', null);
+        let primary = before.get('className', '') == 'Wizard';
+        return keys.hasOnly([primary ? 'spells' : 'progression', 'updatedAt', 'currentHp', 'tempHp',
+            'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent',
+            'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
+          && edition(before) == '5e-2024'
+          && after.slotsUsed == {} && after.spellCasts == {} && after.concentration == ''
+          && after.tempHp == 0 && after.deathSaves == {'success': 0, 'fail': 0}
+          && !('Arcane Recovery' in after.usesUsed)
+          && ((isOwner(uid) && maySelfRest(uid, cid))
+            || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
+          && (primary
+            ? starterLevel(before) is int && starterLevel(before) >= 1 && starterLevel(before) <= 20
+              && wizardExchange(before.spells, after.spells)
+            : secondaryWizardExchange(before.progression, after.progression))
+          && restedUses(before, after)
+          && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, after));
+      }
+      allow update: if 'spellCasts' in request.resource.data && request.resource.data.level == resource.data.level
+        && signedIn() && changed().hasAny(['spells','progression'])
+        && wizardRestWrite(uid, resource.data, request.resource.data, changed());
+
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
       allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])

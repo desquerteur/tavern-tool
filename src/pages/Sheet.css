@@ -367,3 +367,8 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-casting-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .sh-casting-source select { width: auto; max-width: 100%; min-height: 44px; }
 .sh-page > .sh-recovery { margin: 12px; background: var(--surface); }
+
+.sh-wizard-rest { max-height: 90dvh; overflow-y: auto; }
+.sh-wizard-rest label { display: grid; gap: 6px; }
+.sh-wizard-rest select { width: 100%; min-height: 44px; }
+.sh-wizard-rest p { margin: 0; }

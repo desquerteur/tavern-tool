@@ -1,3 +1,5 @@
+import { WizardRest } from "./WizardRest";
+import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
 import { orderBonus, orderDescription, orderExtra, orderFor, orderTitle } from "../rules/classOrder";
 import { sameCastingSource } from "../lib/advancement";
 import { arcanumKey, claimArcanum } from "../lib/mysticArcanumPlay";
@@ -156,6 +158,7 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
+  const [wizardRest, setWizardRest] = useState<Sheet>();
   const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
   // Weapon Mastery: "rest" = Long Rest with optional change, "fill" = choose missing kinds (no rest).
   const [masteryDialog, setMasteryDialog] = useState<"rest" | "fill">();
@@ -228,6 +231,7 @@ export default function Sheet() {
     setLoreDraft(undefined);
     setArcanumDraft(undefined);
     setInitiateDraft(undefined);
+    setWizardRest(undefined);
     setLandDialog(undefined);
     if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
     if (!ownerUid || !id) return;
@@ -842,12 +846,15 @@ export default function Sheet() {
       setMasteryError((e as Error).message || "Speichern fehlgeschlagen.");
     } finally { setMasteryBusy(false); }
   };
+  const restAlternative = hunterCanSwap
+    ? { label: "Hunter-Optionen", open: () => { prepareHunterChoice(); setHunterDialog("long"); } }
+    : masteries.length > 0 ? { label: "Weapon Mastery", open: () => openMastery("rest") }
+    : revisedTerrain ? { label: "Circle of the Land", open: () => openLand("rest") } : undefined;
   const longRest = () => {
     if (!mayRest) return;
     setMenuOpen(false);
-    if (hunterCanSwap) { prepareHunterChoice(); setHunterDialog("long"); return; }
-    if (masteries.length > 0) { openMastery("rest"); return; }
-    if (revisedTerrain) { openLand("rest"); return; }
+    if (wizardRestChoices(c)) { setWizardRest(c); return; }
+    if (restAlternative) { restAlternative.open(); return; }
     if (!window.confirm(restText)) return;
     void saveLongRest().then(restToast).catch((err: Error) => setError(err.message));
   };
@@ -2273,6 +2280,16 @@ export default function Sheet() {
           </div>
         </div>
       )}
+
+      {wizardRest && <WizardRest expected={wizardRest} description={restText} mayRest={mayRest}
+        alternative={restAlternative} onClose={() => setWizardRest(undefined)}
+        onSave={async (from, to) => {
+          await saveRest(current => ({
+            ...longRestPatch(current),
+            ...(from && wizardRestPatch(current, wizardRest, from, to)),
+          }));
+          restToast();
+        }} />}
 
       {hunterDialog && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!hunterBusy) setHunterDialog(undefined); }}>

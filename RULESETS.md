@@ -19,7 +19,7 @@ are named by feature; individual sections list the associated scripts.
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
-| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap | Wizard rest exchanges, style cantrips and conditional effects |
+| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, wizard-rest | Combined rest choices, style cantrips and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -456,8 +456,15 @@ the wizard offers one optional exchange for a cantrip from that class list.
 Only the advancing track's ordinary picks are considered. Benefits such as
 Tome, Lore and Magic Initiate are separate. Changing a cantrip does not spend
 the leveled exchange. Invocation prerequisites apply to the final set.
-The 2014 rules do not offer this exchange; Wizard changes on a rest instead
-(not yet guided).
+The 2014 rules do not offer this exchange. A revised Wizard may instead
+replace one ordinary Wizard cantrip during an individual Long Rest (SRD
+5.2.1, Wizard, Spellcasting). The sheet locates the Wizard track independently
+of the visible spell tab. The transaction rejects stale lists and preserves
+prepared spells and grants. An owner with permission or a DM can make the
+choice. Bulk party rests only reset resources. Where several special rest
+actions apply, the sheet offers the Wizard exchange **or** the existing
+class action, not both in one rest. Imported cantrips outside the SRD list
+are retained but cannot be exchanged by this picker.
 
 Both SRDs grant Mystic Arcanum at Warlock levels 11, 13, 15 and 17 (grades
 6–9). Feature tags on the Warlock track hold the choices separately from

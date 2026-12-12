@@ -144,6 +144,45 @@ test("no flattening, reordering, two-track changes or total-level unlocks", asyn
   await deny(patch({ level: 21, progression: tracks(19, 2) }));
 });
 
+test("a secondary Wizard's Long Rest changes only its cantrip, never other progression", async () => {
+  const row = { ...wizard, spells: ["Light", "Message", "Fire Bolt", "Shield"], preparedSpells: ["Shield"] };
+  const progression = {
+    order: ["Fighter", "Wizard", "Cleric"], levels: { Fighter: 2, Wizard: 1, Cleric: 1 }, last: "Cleric",
+    secondary: { Wizard: row, Cleric: { features: [], spells: ["Guidance"] } },
+  };
+  const data = { ...multi, progression, level: 4, ruleset: "5e-2024", maxHp: 25, currentHp: 15,
+    hitDiceSpent: { 10: 2, 6: 1, 8: 0 }, hitDiceUsed: 3, usesUsed: { "Arcane Recovery": 1, custom: 2 },
+    slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, concentration: "Light" };
+  const key = "progression.secondary.Wizard.spells";
+  const rest = {
+    [key]: ["Light", "Mage Hand", "Fire Bolt", "Shield"], currentHp: 25, tempHp: 0, slotsUsed: {},
+    spellCasts: {}, concentration: "", usesUsed: { custom: 2 }, deathSaves: { success: 0, fail: 0 },
+    exhaustion: 0, hitDiceSpent: data.hitDiceSpent, hitDiceUsed: 3, pendingHitDiceRecovery: 2, updatedAt: 123,
+  };
+  await seed(data);
+  await deny(patch({ [key]: rest[key] }));
+  await deny(patch(rest, "other"));
+  for (const extra of [
+    { spells: ["Light"] }, { "progression.order": ["Fighter", "Cleric", "Wizard"] },
+    { "progression.last": "Wizard" }, { "progression.levels.Wizard": 2 },
+    { "progression.secondary.Cleric.spells": [] }, { "progression.secondary.Wizard.preparedSpells": [] },
+    { "progression.secondary.Wizard.features": ["extra"] }, { "progression.secondary.Wizard.subclass": "Evoker" },
+    { [key]: ["Light", "Mage Hand", "Mending", "Shield"] }, { [key]: ["Light", "Charm Person", "Fire Bolt", "Shield"] },
+    { pendingHitDiceRecovery: 5 }, { usesUsed: {} }, { concentration: "Light" },
+  ]) await deny(patch({ ...rest, ...extra }, "dm"));
+  await allow(patch(rest));
+
+  await seed({ ...data, ruleset: "5e-2014" });
+  await deny(patch(rest, "dm"));
+  await seed(data);
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(patch(rest));
+  await allow(patch(rest, "dm"));
+  await seed(data);
+  await settings({ members: ["dm", "other"] });
+  await deny(patch(rest, "dm"));
+});
+
 test("secondary Evoker uses class tier and cannot rewrite the original picks", async () => {
   const pair = { first: "Magic Missile", second: "Thunderwave" };
   const evoker = { ...wizard, subclass: "Evoker", savantSpells: pair };
