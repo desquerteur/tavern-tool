@@ -275,3 +275,9 @@ Use the existing muted spell hint above two equal count cards (8px gap,
 64px minimum height). Center the small uppercase label above the number,
 using gold for completed counts. A separate stacked card below the prepared
 spell exchange holds the optional 2024 Bard cantrip exchange.
+
+## Spell Recall
+
+Reuse the spell panel’s muted explanatory line and the existing cast result
+overlay. The inline status shows the spell, actual slot grade, d4 face and
+whether the slot was spent, so a player need not rely on the animation or color.

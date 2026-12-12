@@ -7,6 +7,20 @@ and solo character creation choose the edition first; campaign builders inherit
 it. Firestore rejects mismatched attachment and edition changes, including DM
 changes. Legacy tagging is documented in ops/RULESET-MIGRATION.md.
 
+## Coverage matrix
+
+The rows describe supported workflows, not exhaustive automation. Tests below
+are named by feature; individual sections list the associated scripts.
+
+| Area | Implemented | Regression coverage | Still manual or incomplete |
+| --- | --- | --- | --- |
+| Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
+| Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses | custom-background, starting-equipment, builder flows | Human Versatile, some background bonus distributions and high-level grant choices |
+| Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
+| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs | advancement, pending-edits, feat-eligibility | First-level styles, order choices, extra skills and some feat spells |
+| Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
+| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts and invocation picks | subclass-spells, bard-lore, bard-secrets, metamagic, invocations | Mystic Arcanum picks, non-Bard cantrip exchanges and conditional effects |
+
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
 - Species versus background ability bonuses; racial skill picks.
@@ -272,6 +286,29 @@ of Lore choices remain separate; no new persisted fields or migration.
 Custom spells do not have a verified class history. See
 `tests/bard-secrets.test.ts`, `scripts/bard-secrets-e2e.mjs` and
 `scripts/bard-lore-e2e.mjs` (local emulators only).
+
+## Editing advanced characters
+
+For an unchanged build the editor retains the stored scores, including
+level-up and boon points. Moving 2024 background bonuses with the same base
+scores carries forward the existing gains. Changing class, level or base
+scores is a rebuild, not guided advancement. The editor cannot reconstruct
+an individual feat history from a legacy character's final scores alone.
+Run `scripts/advanced-edit-e2e.mjs` against the local emulators.
+
+## Feat eligibility and Spell Recall
+
+The level-up picker checks prospective class features across all tracks, but
+uses total level for Epic Boons. Styles acquired through feats and class choices
+share ownership. SRD 5.1 pp. 24, 31, 36 define distinct Fighter, Paladin and
+Ranger lists. Conditional effects are still adjudicated at the table.
+
+Boon of Spell Recall (SRD 5.2.1 p. 88) needs the Spellcasting feature; Pact
+Magic alone does not qualify. Roll once for each cast using a slot of grade
+1–4, including upcasts. A matching d4 preserves the slot, not the cast count.
+The die is rolled before retryable writes and shown only after a successful
+cast. No roll is made for a ritual, a slot-free grant or a cantrip. Check
+`tests/feat-eligibility.test.ts` and `scripts/epic-boon-e2e.mjs`.
 
 ## Deliberate limits
 

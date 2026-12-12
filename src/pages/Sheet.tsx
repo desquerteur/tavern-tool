@@ -1,3 +1,5 @@
+import { sameCastingSource } from "../lib/advancement";
+import { canRecall, recallCost, RECALL } from "../rules/featEligibility";
 import { MetamagicPlay } from "../components/MetamagicPlay";
 import { metaSpend, pointKey } from "../rules/metamagic";
 import { invocationEffects, invocationDraft, invocationProblem } from "../rules/invocations";
@@ -140,6 +142,7 @@ export default function Sheet() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState<Toast>();
   const [history, setHistory] = useState<Toast[]>([]);
+  const [recallResult, setRecallResult] = useState<{ id: string; text: string }>();
   const [castLog, setCastLog] = useState<CastLog[]>([]);
   const [sheet, setSheet] = useState<"" | "hp" | "short" | "manage">("");
   const [restSlots, setRestSlots] = useState<Record<string, number>>({});
@@ -1040,18 +1043,48 @@ export default function Sheet() {
     if (!canEdit || recoveryBusy.current || !(feat ? initiateSpells : castable).includes(name)
       || (spend === "recovery" && (feat || !mayRecoverCast(name)))
       || (spend === "initiate" && (!feat || !mayInitiateCast(name)))) return;
-    if (row && !feat && pactOnly(name)) return;
+    if (row && ((!feat && pactOnly(name)) || free(row) <= 0)) return;
+    // Roll once per action, outside the retryable transaction. Match the
+    // expended slot, not the spell's base grade (also when upcasting).
+    const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
+    const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
     const freeCast = spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? MAGIC_INITIATE : undefined;
     const s = info(name);
     const lvl = s?.level ?? 1;
     const p: Partial<Sheet> = {};
-    if (row) p.slotsUsed = { ...(c.slotsUsed ?? {}), [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
+    if (row && !saved) p.slotsUsed = { ...(c.slotsUsed ?? {}), [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
     if (s?.concentration) p.concentration = name;
     let previousConcentration = conc;
     if (isDemo || !ownerUid) {
       p.spellCasts = { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 };
       if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : MAGIC_INITIATE]: 1 };
       patch(p);
+    } else if (row && recall) {
+      recoveryBusy.current = true;
+      setClaimingRecovery(true);
+      setCastError("");
+      try {
+        const ref = characterRef(ownerUid, id);
+        previousConcentration = await runTransaction(ref.firestore, async tx => {
+          const current = (await tx.get(ref)).data() as Sheet | undefined;
+          if (!current || !sameCastingSource(c, current) || !canRecall(R, current, row.spellLevel)) throw new Error("Charakter geändert. Bitte erneut versuchen.");
+          const slot = sheetClasses(current, R).slots.find(slot => slot.key === row.key && slot.spellLevel === row.spellLevel);
+          const used = current.slotsUsed?.[row.key] ?? 0;
+          if (!slot || used >= slot.total || used < 0 || !Number.isInteger(used)) throw new Error("Dieser Slot ist nicht mehr verfügbar.");
+          tx.update(ref, new FieldPath("spellCasts", name), increment(1), "updatedAt", Date.now(),
+            ...(!saved ? [new FieldPath("slotsUsed", row.key), used + 1] : []),
+            ...(s?.concentration ? ["concentration", name] : []));
+          return current.concentration ?? "";
+        });
+      } catch (e) {
+        const message = (e as Error).message || "Zauber konnte nicht gespeichert werden.";
+        if (castFor) setCastError(message);
+        else showToast({ label: RECALL, detail: message });
+        return;
+      } finally {
+        recoveryBusy.current = false;
+        setClaimingRecovery(false);
+      }
     } else if (freeCast) {
       recoveryBusy.current = true;
       setClaimingRecovery(true);
@@ -1073,12 +1106,17 @@ export default function Sheet() {
       void updateDoc(characterRef(ownerUid, id), new FieldPath("spellCasts", name), increment(1),
         "updatedAt", Date.now(), ...Object.entries(p).flat()).catch((e: Error) => setError(e.message));
     }
+    const recallText = recall && row
+      ? name + " · Grad " + row.spellLevel + " · 1d4: " + recall.total + (saved ? " · Slot behalten" : " · Slot verbraucht")
+      : undefined;
+    setRecallResult(recallText ? { id, text: recallText } : undefined);
+    if (recall) announce(recall, RECALL + " · " + name, "spell");
     const note = s?.concentration && previousConcentration && previousConcentration !== name
       ? ` · Konzentration auf ${previousConcentration} endet` : "";
     const viaChain = !feat && !row && chainCast(name);
     const label = viaChain ? "Find Familiar · Pact of the Chain (Magic Action)" : lvl === 0 ? `${name} gewirkt (Cantrip)` : row ? `${name} gewirkt (Grad ${row.spellLevel})` : freeCast ? `${name} gewirkt (${freeCast})` : `${name} als Ritual gewirkt`;
-    showToast({ label: feat && !freeCast ? `${label} · Magic Initiate` : label, kind: "cast", detail: `${viaChain ? "Magic Action" : s?.castingTime ?? ""}${s?.range ? ` · ${spellRange(s, feat)}` : ""}${note}` });
-    setCastLog((log) => [{ key: Date.now(), spell: name, level: lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : viaChain ? "Pact of the Chain" : freeCast ?? "Ritual",
+    (recall ? rollToast : showToast)({ label: feat && !freeCast ? `${label} · Magic Initiate` : label, kind: "cast", detail: recallText ? recallText + note : `${viaChain ? "Magic Action" : s?.castingTime ?? ""}${s?.range ? ` · ${spellRange(s, feat)}` : ""}${note}` });
+    setCastLog((log) => [{ key: Date.now(), spell: name, level: recallText ? recallText.slice(name.length + 3) : lvl === 0 ? "Cantrip" : row ? `Grad ${row.spellLevel}` : viaChain ? "Pact of the Chain" : freeCast ?? "Ritual",
       time: new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) }, ...log].slice(0, 50));
     setCastFor(undefined);
   };
@@ -1528,6 +1566,9 @@ export default function Sheet() {
           <div className="sh-stat"><strong className="sh-stat-val">{ABBR[spellClass.caster]}</strong><span className="sh-label">Attribut</span></div>
         </div>
       )}
+      {recallResult?.id === id && <p className="sh-empty-line" role="status" data-testid="spell-recall-result">
+        <strong>{RECALL}:</strong> {recallResult.text}
+      </p>}
       {sourceClass.className === "Druid" && sourceClass.landTerrain && (
         <p className="sh-empty-line"><strong>Circle of the Land · {sourceClass.landTerrain}</strong>
           {starterCasting && revisedTerrain && classLevel >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}

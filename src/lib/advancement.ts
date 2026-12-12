@@ -25,6 +25,13 @@ function sameValue(a: unknown, b: unknown): boolean {
     && sameValue(Reflect.get(a, k), Reflect.get(b, k)));
 }
 
+/** Spell Recall may finish after another tab has changed preparation or grants. */
+export function sameCastingSource(a: Character, b: Character) {
+  return ["className", "level", "ruleset", "campaignId", "progression", "features", "background",
+    "subclass", "spells", "preparedSpells", "magicInitiate", "loreSpells", "savantSpells",
+    "landTerrain", "landBonusCantrip", "sporesPackId"].every(key => sameValue(Reflect.get(a, key), Reflect.get(b, key)));
+}
+
 /** Compare the wizard's original inputs and every field it writes, never the global updatedAt. */
 export function checkAdvancement(current: Character, expected: Character, patch: Partial<Character>) {
   const keys = new Set(["ownerId", "campaignId", "ruleset", "className", "level", "subclass", "progression", ...Object.keys(patch)]);

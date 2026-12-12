@@ -1,3 +1,4 @@
+import { eligibleFeat, ownsChoice, styleChoices } from "../rules/featEligibility";
 import { bardSecrets, secretGain } from "../rules/bardSecrets";
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
 import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
@@ -29,11 +30,11 @@ import { fmtMod, mod, type Abilities, type Ability, type Character } from "../li
 import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
 
 import { SCHOLAR_SKILLS, type Feature } from "../data/progression";
-import { CATEGORY_LABELS, FEATS, STYLE_ALTERNATIVES, type Feat } from "../data/feats";
+import { CATEGORY_LABELS, FEATS, type Feat } from "../data/feats";
 
 import { useRules, fitsRuleset } from "../rules";
 import {
-  choiceTag, choicesOf, hasEpicBoons, hitDieOf, hpDieValue, hpGain, importedFeatureNames,
+  choiceTag, hasEpicBoons, hitDieOf, hpDieValue, hpGain, importedFeatureNames,
   subclassLevelFor, subclassOptions, type HpMethod,
 } from "../lib/levelup";
 import { classMeta } from "../data/classMeta";
@@ -192,11 +193,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const carriedWeapons = (Array.isArray(c.items) ? c.items : []).flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
   const styleFeature = mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
-  const takenStyles = choicesOf(advance?.features ?? features, "Fighting Style");
-  const styleOptions: { name: string; summary: string }[] = [
-    ...FEATS.filter((f) => f.category === "fighting-style" && !takenStyles.includes(f.name)).map((f) => R.id === "5e-2014" && f.name === "Great Weapon Fighting" ? { ...f, summary: "Bei zweihändigen Nahkampfwaffen Schadenswürfel von 1 oder 2 einmal neu würfeln." } : f),
-    ...(R.id !== "5e-2014" && STYLE_ALTERNATIVES[c.className] && !takenStyles.includes(STYLE_ALTERNATIVES[c.className].name) ? [STYLE_ALTERNATIVES[c.className]] : []),
-  ];
+  const allFeatures = advance?.features ?? features;
+  const styleOptions = styleChoices(R.id, c.className, allFeatures);
 
   const expertiseNeed = mode === "level" ? Math.max(0, R.expertiseCount(c.className, next) - (c.expertise?.length ?? 0)) : 0;
   const skilled = advance?.skills ?? c.skillProficiencies ?? [];
@@ -212,16 +210,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
 
   // ---- ASI / feat ----
   const asiStep = mode === "level" && (R.asiLevels(c.className).includes(next) || R.epicBoonLevel(c.className) === next);
-  const hasStyleFeature = ["Fighter", "Paladin", "Ranger"].includes(c.className);
-  const takenFeats = (advance?.features ?? features).filter((f) => f.endsWith(" (Feat)")).map((f) => f.slice(0, -7));
-  const featOk = (f: Feat) =>
-    (f.repeatable || !takenFeats.includes(f.name))
-    && (!f.minLevel || total >= f.minLevel)
-    && (!f.ability13 || f.ability13.some((a) => c.abilities[a] >= 13))
-    && (f.category !== "epic-boon" || hasEpicBoons(p.ruleset))
-    && (f.category !== "fighting-style" || hasStyleFeature);
+  const nextTracks = advance?.step.next ?? [{ className: c.className, level: next }];
+  const featOk = (f: Feat) => eligibleFeat(R, nextTracks, allFeatures, c.abilities, f);
   const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general", ...(f.name === "Grappler" && { ability13: ["str"] }) })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
-  const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !takenFeats.includes(e.name)) : [];
+  const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !ownsChoice(allFeatures, e.name) && (R.id === "5e-2014" || !FEATS.some(f => f.name === e.name)) && !R.feats.some(f => f.name === e.name)) : [];
   const pickedFeat = featOptions.find((f) => f.name === asi.feat);
 
   const newAbilities: Abilities = useMemo(() => {
@@ -577,7 +569,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const renderAsi = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>{next === 19 && hasEpicBoons(p.ruleset) ? "Epic Boon oder Attribute" : "Attributswerterhöhung oder Feat"}</h2>
+        <h2>{total >= 19 && hasEpicBoons(p.ruleset) ? "Epic Boon oder Attribute" : "Attributswerterhöhung oder Feat"}</h2>
         <p className="muted">Erhöhe ein Attribut um 2 oder zwei Attribute um je 1 (höchstens 20){p.featsAllowed ? " – oder wähle stattdessen ein Feat." : "."}</p>
       </div>
       {p.featsAllowed && (

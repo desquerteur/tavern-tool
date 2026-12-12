@@ -433,21 +433,35 @@ export default function Builder() {
   const scoresComplete = ABILITIES.every((a) => base[a] > 0);
   const pointsSpent = ABILITIES.reduce((s, a) => s + POINT_COST[pointBuy[a]], 0);
 
-  // 2014 backgrounds grant no ASI. Reopening unchanged creation inputs must not erase
-  // level-up points, or apply racial bonuses a second time to a legacy final score.
-  const storedBase = existing?.abilityBase ?? existing?.abilities;
-  const storedChoices = existing?.abilityBonus?.choice ?? [];
-  const keepScores = R.id === "5e-2014" && existing && existing.species === speciesName
-    && storedBase && ABILITIES.every(a => storedBase[a] === base[a])
-    && asiPicks.length === storedChoices.length && asiPicks.every(a => storedChoices.includes(a));
-  const abilities = keepScores ? { ...existing.abilities } : { ...base };
-  if (R.abilityBonusSource === "background" && plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
-  if (R.abilityBonusSource === "background" && plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
-
-  if (!keepScores && R.abilityBonusSource === "species") { for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0; for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0; }
   const chosenSubclass = level >= R.subclassLevel(className) ? subclass || undefined : undefined;
   const sameOrigin = existing && existing.className === className && existing.species === speciesName && existing.level === level;
   const sameProgression = sameOrigin && (existing.subclass ?? undefined) === chosenSubclass;
+  // Creation metadata predates level-up gains. Reuse the final sheet scores when the
+  // relevant choices are unchanged, without reapplying origin bonuses or the creation cap.
+  const storedBase = existing?.abilityBase ?? existing?.abilities;
+  const storedChoices = existing?.abilityBonus?.choice ?? [];
+  const keepScores = existing && existing.species === speciesName
+    && storedBase && ABILITIES.every(a => storedBase[a] === base[a])
+    && (R.abilityBonusSource === "species"
+      ? asiPicks.length === storedChoices.length && asiPicks.every(a => storedChoices.includes(a))
+      : sameProgression && plus2 === (existing.abilityBonus?.plus2 ?? "") && plus1 === (existing.abilityBonus?.plus1 ?? ""));
+  const abilities = keepScores ? { ...existing.abilities } : { ...base };
+  if (!keepScores && R.abilityBonusSource === "background") {
+    if (plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
+    if (plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
+    // A background-only change moves the creation bonuses, not subsequent
+    // ASIs. Preserve the observed post-creation gains, including epic scores.
+    if (sameProgression && existing.abilityBase && ABILITIES.every(a => existing.abilityBase![a] === base[a])) {
+      for (const a of ABILITIES) {
+        const original = Math.min(20, base[a] + (existing.abilityBonus?.plus2 === a ? 2 : existing.abilityBonus?.plus1 === a ? 1 : 0));
+        const gain = existing.abilities[a] - original;
+        abilities[a] = Math.max(1, Math.min(Math.max(20, existing.abilities[a]), abilities[a] + gain));
+      }
+    }
+  } else if (!keepScores && R.abilityBonusSource === "species") {
+    for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0;
+    for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0;
+  }
   const sporesOptions = sporesImports(homebrew, className, allowSpores);
   const spores = selectedSpores(homebrew, className, chosenSubclass, sporesPackId, allowSpores);
   const retainSpores = !!existing?.sporesPackId && existing.sporesPackId === sporesPackId
@@ -461,7 +475,7 @@ export default function Builder() {
   // An edit that leaves class, level, subclass and CON alone keeps the stored max HP (sheet level-ups, DM changes).
   const keepRolledHp = Boolean(existing && existing.className === className && existing.level === level);
   const keepHp = Boolean(keepRolledHp && existing && (existing.subclass ?? undefined) === chosenSubclass
-    && existing.abilities?.con === abilities.con);
+    && (existing.abilities?.con === abilities.con || (sameProgression && mod(existing.abilities.con) === conMod)));
   // Locked HP rolls for levels 2..level (stored die value capped to this class's die).
   const hpRolls = cls ? Array.from({ length: level - 1 }, (_, i) => live(hpKey(i + 2))?.total)
     .map((v) => (v === undefined ? undefined : Math.min(v, cls.hitDie))) : [];
@@ -537,7 +551,8 @@ export default function Builder() {
   ]) : undefined;
   const equipment = existing ? existing.equipment : resolved?.text ?? [];
   const inventory = existing ? (Array.isArray(existing.items) ? existing.items : []) : resolved?.items ?? [];
-  const ac = keepScores && sameProgression ? existing.ac : characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
+  const sameModifiers = sameProgression && ABILITIES.every(a => mod(existing.abilities[a]) === mod(abilities[a]));
+  const ac = sameModifiers ? existing.ac : characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
 
   // --- Weapon Mastery (SRD 5.2): new characters choose; an edit keeps valid choices and may fill missing ones ---
   const masteryMax = masteryCount(R.id, className, level);
@@ -570,11 +585,12 @@ export default function Builder() {
   const oldSorcerer = sorcerer ? oldCaster : undefined;
   // Keep level-up and custom choices when regenerating class, species and origin features.
   const oldFeatures = oldCaster && new Set(R.featuresFor(className, oldCaster.level, oldCaster.subclass).map(f => f.name));
-  const oldFeat = oldCaster && R.getBackground(oldCaster.background)?.feat;
-  const originIndex = oldFeat ? oldCaster?.features.indexOf(`${oldFeat} (Feat)`) : -1;
+  const oldFeat = existing && R.getBackground(existing.background)?.feat;
+  const originIndex = oldFeat ? existing?.features.indexOf(`${oldFeat} (Feat)`) : -1;
   // A Sorcerer downlevel rebuilds from the lower class table. Untiered extras
   // can include feats from lost levels; restore only the validated Metamagic picks.
   const extras = oldSorcerer && level < oldSorcerer.level ? [] : oldCaster?.features.filter((f, i) => !oldFeatures?.has(f) && i !== originIndex
+    && !(level < oldCaster.level && (f.endsWith(" (Feat)") || f.endsWith(" (Fighting Style)")))
     && !f.endsWith(` (${oldCaster.species})`)
     && (oldCaster.subclass === chosenSubclass || !f.endsWith(" (Unterklasse)"))) ?? [];
   const hasMeta = sorcerer && metaCount(R.id, level) > 0;
@@ -774,16 +790,20 @@ export default function Builder() {
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
     setSaving(true);
     setError("");
+    const originFeat = background.feat ? [`${background.feat} (Feat)`] : [];
     const features = [
       ...R.featuresFor(cls.name, level, chosenSubclass).map((f) => f.name),
       ...species.traits.map((t) => `${t} (${species.name})`),
-      ...(background.feat ? [`${background.feat} (Feat)`] : []),
+      ...originFeat,
     ];
     // 2014 background details live separately. Even a rename or a switch to Acolyte
     // must retain level-up choices (styles, feats, Metamagic, invocations).
     const baseFeatures = sameOrigin && (!(warlock || sorcerer) || sameProgression)
       && (existing.background === background.name || (R.id === "5e-2014" && sameProgression))
-      ? existing.features : [...features, ...extras];
+      ? existing.features
+      // Only replace the origin grant. A second matching tag can be a separate level-up choice.
+      : sameProgression ? [...originFeat, ...existing.features.filter((_, i) => i !== originIndex)]
+      : [...features, ...extras];
     const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
@@ -1229,7 +1249,7 @@ export default function Builder() {
               <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
               <span className="bld-ab-score">{value || "–"}</span>
               <span className="bld-ab-mod">{value ? fmtMod(mod(abilities[a])) : " "}</span>
-              {bonus > 0 && <span className="bld-ab-bonus">+{bonus} Hintergrund</span>}
+              {bonus > 0 && <span className="bld-ab-bonus">+{bonus} gesamt</span>}
             </>);
             if (method === "pointbuy") {
               const v = pointBuy[a];
@@ -1314,7 +1334,7 @@ export default function Builder() {
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
             <h3>Attributsboni</h3>
-            {id && <p className="muted">Die gespeicherten Werte enthalten die Boni bereits. Nur wählen, wenn zusätzlich erhöht werden soll.</p>}
+            {id && <p className="muted">Die Auswahl ersetzt die bisherigen Hintergrundboni. Bei unveränderten Basiswerten bleiben Stufenboni erhalten.</p>}
             {([["+2", plus2, setPlus2, plus1], ["+1", plus1, setPlus1, plus2]] as const).map(([label, value, set, other]) => (
               <div key={label} className="bld-bonus-row">
                 <span className="bld-bonus-label">{label}</span>
