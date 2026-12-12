@@ -1,8 +1,6 @@
 // Rule data for the character sheet, from the System Reference Document 5.2
 // by Wizards of the Coast LLC, licensed under CC-BY-4.0.
 import type { Character } from "../lib/types";
-import { mod } from "../lib/types";
-import { profBonus } from "../data/srd";
 
 /** Optional sheet fields; old documents simply lack them. */
 export type SheetCharacter = Character & {
@@ -123,42 +121,3 @@ export function cantripLimit(className: string, level: number) {
   return t ? t[level >= 10 ? 2 : level >= 4 ? 1 : 0] : 0;
 }
 export const preparedLimit = (className: string, level: number) => PREPARED[className]?.[lv(level) - 1] ?? 0;
-
-// ---- Limited uses ----------------------------------------------------------
-export type Reset = "short" | "short-one" | "long";
-export interface LimitedUse { key: string; name: string; max: number; reset: Reset; note: string }
-
-const by = (level: number, steps: [number, number][]) => steps.reduce((n, [from, v]) => (level >= from ? v : n), 0);
-
-/** Limited-use features of a character at its level ("short-one": a Short Rest regains one use). */
-export function limitedUses(c: Character): LimitedUse[] {
-  const L = c.level;
-  const cha = Math.max(1, mod(c.abilities.cha));
-  const pb = profBonus(L);
-  const out: LimitedUse[] = [];
-  const add = (name: string, max: number, reset: Reset, note: string) => { if (max > 0) out.push({ key: name, name, max, reset, note }); };
-  switch (c.className) {
-    case "Barbarian": add("Rage", by(L, [[1, 2], [3, 3], [6, 4], [12, 5], [17, 6]]), "short-one", "Bonus Action"); break;
-    case "Bard": add("Bardic Inspiration", cha, L >= 5 ? "short" : "long", "Bonus Action, d6–d12"); break;
-    case "Cleric": add("Channel Divinity", by(L, [[2, 2], [6, 3], [18, 4]]), "short-one", "Magic Action"); break;
-    case "Druid": add("Wild Shape", by(L, [[2, 2], [6, 3], [17, 4]]), "short-one", "Bonus Action"); break;
-    case "Fighter":
-      add("Second Wind", by(L, [[1, 2], [4, 3], [10, 4]]), "short-one", "Bonus Action, 1d10 + Level HP");
-      add("Action Surge", by(L, [[2, 1], [17, 2]]), "short", "Eine zusätzliche Aktion");
-      add("Indomitable", by(L, [[9, 1], [13, 2], [17, 3]]), "long", "Fehlgeschlagenen Save wiederholen");
-      break;
-    case "Monk": add("Focus Points", L >= 2 ? L : 0, "short", "Flurry of Blows, Patient Defense, Step of the Wind"); break;
-    case "Paladin": add("Channel Divinity", by(L, [[3, 2], [11, 3]]), "short-one", "Magic Action"); break;
-    case "Ranger": add("Favored Enemy", by(L, [[1, 2], [5, 3], [9, 4], [13, 5], [17, 6]]), "long", "Hunter's Mark ohne Slot"); break;
-    case "Sorcerer":
-      add("Innate Sorcery", 2, "long", "Bonus Action, 1 Minute");
-      add("Sorcery Points", L >= 2 ? L : 0, "long", "Metamagic, Slots erschaffen");
-      break;
-    case "Warlock": add("Magical Cunning", L >= 2 ? 1 : 0, "long", "Pact Slots teilweise zurück"); break;
-    case "Wizard": add("Arcane Recovery", 1, "long", "Slots nach Short Rest zurück"); break;
-  }
-  if (c.species === "Dragonborn") add("Breath Weapon", pb, "long", "Ersetzt einen Angriff");
-  if (c.species === "Orc") { add("Adrenaline Rush", pb, "short", "Dash als Bonus Action"); add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0"); }
-  if (c.species === "Goliath") add("Giant Ancestry", pb, "long", "Kraft deines Riesenerbes");
-  return out;
-}

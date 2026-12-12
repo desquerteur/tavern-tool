@@ -534,6 +534,14 @@ describe("Circle of the Land selection and campaign rest authorization", () => {
   };
   const long = () => ({ landTerrain: "Polar", landRestAt: serverTimestamp(),
     slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", currentHp: 10 });
+  test("Land rest clears both claims but cannot alter custom counters", async () => {
+    const sentinel = { "custom.points": 9 };
+    await prep(true, { level: 6, usesUsed: { ...sentinel, "Wild Shape": 2, "lr:circle-slots": 1, "lr:circle-spell": 1 } });
+    for (const usesUsed of [{}, { ...sentinel, "lr:circle-spell": 1 }, { "custom.points": 8 }, { ...sentinel, extra: 1 }]) {
+      await assertFails(update("p1", CH1, { ...long(), usesUsed }));
+    }
+    await assertSucceeds(update("p1", CH1, { ...long(), usesUsed: sentinel }));
+  });
   ok("legacy terrain and a real legacy Druid cantrip on creation", () =>
     set("p1", fresh, character("p1", { ...classic, landTerrain: "Swamp", landBonusCantrip: "Resistance" })));
   no("legacy terrain too early", () => set("p1", fresh, character("p1", { ...classic, level: 2, landTerrain: "Coast" })));
@@ -966,11 +974,16 @@ describe("2024 background Magic Initiate", () => {
     await assertFails(update("p1", CH1, reset));
     await assertFails(update("dm", CH1, { usesUsed: { "sr:Other": 0 } }));
     await assertSucceeds(update("dm", CH1, { usesUsed: { "sr:Other": 0, ...spent } }));
-    await assertSucceeds(update("dm", CH1, { ...reset, concentration: deleteField() }));
+    for (const usesUsed of [{}, { "sr:Other": 1 }, { "sr:Other": 0, injected: 1 }]) {
+      await assertFails(update("dm", CH1, { ...reset, usesUsed, concentration: deleteField() }));
+    }
+    const preserved = { ...reset, usesUsed: { "sr:Other": 0 } };
+    await assertFails(update("p1", CH1, preserved));
+    await assertSucceeds(update("dm", CH1, { ...preserved, concentration: deleteField() }));
     await assertSucceeds(claimMagicInitiate(at("p1", CH1), "Bless", true));
     await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: true } } }));
     await assertFails(update("p1", CH1, { ...reset, magicInitiate: deleteField() }));
-    await assertSucceeds(update("p1", CH1, reset));
+    await assertSucceeds(update("p1", CH1, preserved));
     await assertSucceeds(claimMagicInitiate(at("p1", CH1), "Bless", true));
   });
 });
@@ -987,9 +1000,13 @@ test("locked Hunter advances with an Acolyte replacement and only a long rest re
     level: 3, subclass: "Hunter", hunterChoices: prey, magicInitiate: { ...feat, cantrip1: "Guidance" },
   }));
   await assertSucceeds(claimMagicInitiate(at("p1", ref), "Bless", true));
-  const rest = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" }, usesUsed: {} };
+  await assertSucceeds(update("p1", ref, { "usesUsed.sentinel": 3, "usesUsed.Favored Enemy": 2 }));
+  const rest = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" }, usesUsed: { sentinel: 3 } };
   await assertFails(update("p1", ref, rest));
-  await assertSucceeds(update("p1", ref, { ...rest, slotsUsed: {}, spellCasts: {}, concentration: "" }));
+  const long = { ...rest, slotsUsed: {}, spellCasts: {}, concentration: "" };
+  await assertFails(update("p1", ref, { ...long, usesUsed: {} }));
+  await assertFails(update("p1", ref, { ...long, usesUsed: { sentinel: 3, "Magic Initiate": 1 } }));
+  await assertSucceeds(update("p1", ref, long));
   await assertSucceeds(claimMagicInitiate(at("p1", ref), "Bless", true));
 });
 
@@ -1034,6 +1051,13 @@ describe("SRD starting equipment and 2024 Weapon Mastery", () => {
     await update("p1", WM, { level: 4, maxHp: 18, weaponMasteries: ["greatsword", "flail", "javelin", "longbow", "maul"], pendingLevelUp: false });
   });
   no("locked: swap without a Long Rest", () => update("p1", WM, { weaponMasteries: ["greatsword", "flail", "longbow"] }));
+  test("mastery rest preserves custom counters", async () => {
+    await assertSucceeds(update("p1", WM, { usesUsed: { sentinel: 3, "Action Surge": 1 } }));
+    const swap = { ...rest, weaponMasteries: ["greatsword", "flail", "longbow"] };
+    await assertFails(update("p1", WM, swap));
+    await assertFails(update("p1", WM, { ...swap, usesUsed: { sentinel: 4 } }));
+    await assertSucceeds(update("p1", WM, { ...swap, usesUsed: { sentinel: 3 } }));
+  });
   ok("locked: Long Rest swaps one Fighter kind", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "flail", "longbow"] }));
   no("locked: Long Rest swaps two Fighter kinds", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "maul", "longbow"] }));
   no("locked: Long Rest swap drops a kind", () => update("p1", WM, { ...rest, weaponMasteries: ["greatsword", "flail"] }));

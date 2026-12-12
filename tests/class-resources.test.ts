@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { limitedUses, longRestUses, shortRestUses, spentCount } from "../src/rules/classResources.ts";
+
+const sheet = (className: string, level: number, legacy = false, species = "Human") => ({
+  className, species, level, ruleset: legacy ? "5e-2014" as const : "5e-2024" as const,
+  abilities: { str: 10, dex: 10, con: 10, int: 10, cha: 16, wis: 14 },
+});
+const caps = (...args: Parameters<typeof sheet>) => Object.fromEntries(limitedUses(sheet(...args)).map(u => [u.key, u.max]));
+
+test("legacy features never inherit revised limits or names", () => {
+  assert.deepEqual(caps("Barbarian", 19, true), { Rage: 6 });
+  assert.deepEqual(caps("Barbarian", 20, true), {});
+  assert.deepEqual(caps("Druid", 20, true), {});
+  assert.deepEqual(caps("Druid", 17, true), { "Wild Shape": 2 });
+  assert.deepEqual(caps("Cleric", 18, true), { "Channel Divinity": 3 });
+  assert.deepEqual(caps("Monk", 2, true), { "Ki Points": 2 });
+  assert.deepEqual(caps("Fighter", 17, true), { "Second Wind": 1, "Action Surge": 2, Indomitable: 3 });
+  assert.deepEqual(caps("Paladin", 3, true), { "Divine Sense": 4, "Lay on Hands": 15, "Channel Divinity": 1 });
+  assert.deepEqual(caps("Ranger", 20, true), {});
+  assert.deepEqual(caps("Warlock", 11, true), { "Mystic Arcanum 6": 1 });
+  assert.deepEqual(caps("Rogue", 19, true, "Dragonborn"), { "Breath Weapon": 1 });
+  assert.deepEqual(caps("Rogue", 20, true, "Half-Orc"), { "Stroke of Luck": 1, "Relentless Endurance": 1 });
+});
+
+test("revised breakpoints and missing edition default", () => {
+  assert.equal(caps("Barbarian", 20).Rage, 6);
+  assert.equal(caps("Cleric", 1)["Channel Divinity"], undefined);
+  assert.equal(caps("Cleric", 2)["Channel Divinity"], 2);
+  assert.equal(caps("Cleric", 18)["Channel Divinity"], 4);
+  assert.equal(caps("Druid", 17)["Wild Shape"], 4);
+  assert.equal(caps("Paladin", 11)["Channel Divinity"], 3);
+  assert.equal(caps("Monk", 2)["Focus Points"], 2);
+  assert.equal(caps("Ranger", 14)["Natures Veil"], 2);
+  assert.equal(caps("Ranger", 17)["Favored Enemy"], 6);
+  assert.equal(caps("Warlock", 16)["Mystic Arcanum 9"], undefined);
+  assert.equal(caps("Warlock", 17)["Mystic Arcanum 9"], 1);
+  const c = { ...sheet("Bard", 5), ruleset: undefined };
+  c.abilities.cha = 6;
+  assert.equal(limitedUses(c)[0].max, 1);
+  assert.equal(spentCount(limitedUses(c)[0], 5), 1);
+  assert.equal(spentCount(limitedUses(c)[0], -2), 0);
+});
+
+test("partial and complete recharges leave unrelated and long-only counters untouched", () => {
+  const usesUsed = Object.freeze({ "Second Wind": 3, "Action Surge": 2, Indomitable: 2, "Adrenaline Rush": 3,
+    "Magic Initiate": 1, "lr:circle-slots": 1, "lr:circle-spell": 1, "custom.points": 7 });
+  const c = { ...sheet("Fighter", 17, false, "Orc"), usesUsed };
+  assert.deepEqual(shortRestUses(c), { "Second Wind": 2, "Action Surge": 0, "Adrenaline Rush": 0 });
+  assert.deepEqual(longRestUses(c), { "custom.points": 7 });
+  assert.deepEqual(shortRestUses({ ...sheet("Barbarian", 3, true), usesUsed: { Rage: 3 } }), {});
+  assert.deepEqual(shortRestUses({ ...sheet("Druid", 6, true), usesUsed: { "Wild Shape": 2 } }), { "Wild Shape": 0 });
+  assert.deepEqual(shortRestUses({ ...sheet("Druid", 6), usesUsed: { "Wild Shape": 2 } }), { "Wild Shape": 1 });
+  assert.deepEqual(shortRestUses({ ...sheet("Druid", 6), usesUsed: { "Wild Shape": 0 } }), {});
+  assert.deepEqual(longRestUses({ ...sheet("Wizard", 7, true), usesUsed: { "Arcane Recovery": 1 } }), { "Arcane Recovery": 1 });
+  for (const old of [true, false]) {
+    const usesUsed = { "Bardic Inspiration": 3 };
+    assert.deepEqual(shortRestUses({ ...sheet("Bard", 4, old), usesUsed }), {});
+    assert.deepEqual(shortRestUses({ ...sheet("Bard", 5, old), usesUsed }), { "Bardic Inspiration": 0 });
+  }
+});
+
+test("legacy Sorcerous Restoration is automatic; revised use is optional", () => {
+  const sorc = (spent: number, legacy = true, level = 20) =>
+    shortRestUses({ ...sheet("Sorcerer", level, legacy), usesUsed: { "Sorcery Points": spent } });
+  assert.deepEqual(sorc(9), { "Sorcery Points": 5 });
+  assert.deepEqual(sorc(2), { "Sorcery Points": 0 });
+  assert.deepEqual(sorc(9, true, 19), {});
+  assert.deepEqual(sorc(9, false), {});
+});
+
+test("special rest rule allowlist matches all revised resource keys", () => {
+  const keys = new Set(["lr:circle-slots", "lr:circle-spell", "Magic Initiate"]);
+  for (const cls of ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"]) {
+    for (const species of ["Orc", "Dragonborn", "Goliath"]) {
+      for (const key of Object.keys(caps(cls, 20, false, species))) keys.add(key);
+    }
+  }
+  const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
+  const list = rules.split("delta.removedKeys().hasOnly([")[1].split("]);")[0];
+  assert.deepEqual(new Set([...list.matchAll(/'([^']+)'/g)].map(m => m[1])), keys);
+});

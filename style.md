@@ -215,3 +215,9 @@ buttons, and the shared cast dialog. No new palette, images or fonts.
 
 ### Official reference search
 Use the existing rules cards and wrapping search bar. Chapter names and publisher page links use the gold link treatment. Highlight the first match per page with bold gold text on the card surface; never render PDF text as HTML. Limit results to 25 per batch on all widths.
+
+### Limited-use counters
+On the Actions sheet, retain the existing accent checkboxes, muted 12px recharge notes and
+line separators. Wrap desktop counters after four boxes. Through 540px the label spans a full
+row above the controls, with 30px boxes and 36px-high actions. Large pools use a centered
+68px-wide numeric field for remaining uses, followed by the maximum.

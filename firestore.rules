@@ -154,6 +154,24 @@ service cloud.firestore {
         && (!('defense' in next) || (hunterLevel(d) >= 7
           ? next.defense in ['Escape the Horde', 'Multiattack Defense'] : 'defense' in old && next.defense == old.defense));
     }
+    // A special Long Rest may remove reserved counters, never add/change values or erase
+    // unrelated entries. The independent spell claims must always be cleared together.
+    function restedUses(before, after) {
+      let next = after.usesUsed;
+      let delta = next.diff(before.get('usesUsed', {}));
+      return !next.keys().hasAny(['Magic Initiate', 'lr:circle-slots', 'lr:circle-spell'])
+        && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
+        && delta.removedKeys().hasOnly([
+          'Magic Initiate', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
+          'Bardic Inspiration', 'Channel Divinity', 'Wild Shape', 'Second Wind', 'Action Surge',
+          'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Lay on Hands', 'Paladins Smite',
+          'Faithful Steed', 'Favored Enemy', 'Tireless', 'Natures Veil', 'Stroke of Luck',
+          'Innate Sorcery', 'Sorcery Points', 'Sorcerous Restoration', 'Magical Cunning',
+          'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
+          'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
+          'Relentless Endurance', 'Giant Ancestry'
+        ]);
+    }
     // This is the only resettable short-rest counter currently supported on a revised
     // Ranger. Never let this route reset a long-rest counter or change a slot.
     function hunterShortRest(before, after) {
@@ -175,7 +193,7 @@ service cloud.firestore {
         && (hunterShortRest(before, after)
           || (changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
               'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion'])
-            && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+            && after.get('slotsUsed', null) == {} && restedUses(before, after)
             && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
         && hunterRestChoices(after);
     }
@@ -240,7 +258,7 @@ service cloud.firestore {
     function initiateReset(before, after) {
       return changed().hasOnly(['currentHp', 'tempHp', 'slotsUsed', 'usesUsed', 'spellCasts',
           'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign'])
-        && after.get('usesUsed', null) == {} && after.get('slotsUsed', null) == {}
+        && restedUses(before, after) && after.get('slotsUsed', null) == {}
         && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
     }
     function initiateUseOk(uid, before, after, dm) {
@@ -291,7 +309,7 @@ service cloud.firestore {
         && changed().hasAny(['landRestAt']) && after.get('landRestAt', null) == request.time
         && changed().hasOnly(['landTerrain', 'landRestCampaign', 'landRestAt', 'currentHp', 'tempHp',
           'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion', 'updatedAt'])
-        && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+        && after.get('slotsUsed', null) == {} && restedUses(before, after)
         && after.get('spellCasts', null) == {} && after.get('concentration', null) == '';
     }
     function landChoiceAfterDMRest(before, after) {
@@ -352,7 +370,7 @@ service cloud.firestore {
         && ((changed().hasOnly(['weaponMasteries', 'updatedAt']) && next.hasAll(old) && next.size() > old.size())
           || (changed().hasOnly(['weaponMasteries', 'updatedAt', 'currentHp', 'tempHp', 'slotsUsed', 'usesUsed',
                 'spellCasts', 'concentration', 'hitDiceUsed', 'deathSaves', 'exhaustion'])
-            && after.get('slotsUsed', null) == {} && after.get('usesUsed', null) == {}
+            && after.get('slotsUsed', null) == {} && restedUses(before, after)
             && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''
             && next.size() == old.size()
             && (!(after.get('className', '') in ['Barbarian', 'Fighter']) || next.toSet().difference(old.toSet()).size() <= 1)

@@ -20,7 +20,7 @@ import { armorClass as itemArmorClass, effectiveAbilities, itemAttacks, rollBonu
 import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { FieldPath, increment, onSnapshot, updateDoc } from "firebase/firestore";
+import { doc, FieldPath, increment, onSnapshot, runTransaction, updateDoc } from "firebase/firestore";
 import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, landChoiceSnapshot } from "../lib/landPlay";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
@@ -47,9 +47,10 @@ import { normalizeRuleset, useRules } from "../rules";
 import LevelUp from "./LevelUp";
 import { subclassLevelFor, subclassOptions } from "../lib/levelup";
 import {
-  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, limitedUses, parseWeapon,
-  type LimitedUse, type SheetCharacter,
+  ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, MARTIAL_CLASSES, parseWeapon,
+  type SheetCharacter,
 } from "./sheetData";
+import { limitedUses, longRestUses, resetLabel, shortRestUses, spentCount, type LimitedUse } from "../rules/classResources";
 import { CoinChip, CoinPurse } from "../components/CoinPurse";
 import { PortraitImage } from "../components/PortraitImage";
 import { removePortrait, savePortrait } from "../lib/images";
@@ -361,7 +362,7 @@ export default function Sheet() {
   const spellDc = 8 + casterMod + prof;
   const initiateAtk = initiate ? mod(abil[initiate.ability]) + prof : 0;
   const initiateDc = 8 + initiateAtk;
-  const uses = legacyRules ? [] : limitedUses(ce);
+  const uses = limitedUses(ce);
   const usesUsed = c.usesUsed ?? {};
   const spellCasts = c.spellCasts ?? {};
   const conc = c.concentration || "";
@@ -599,15 +600,6 @@ export default function Sheet() {
     setShortRestError("");
     setSheet("short");
   };
-  const restUses = (current: Character & { usesUsed?: Record<string, number> } = c) => {
-    const next: Record<string, number> = {};
-    for (const u of (current.ruleset === "5e-2014" ? [] : limitedUses(current))) {
-      const used = current.usesUsed?.[u.key] ?? 0;
-      if (u.reset === "long") continue;
-      next[u.key] = u.reset === "short-one" ? Math.max(0, used - 1) : 0;
-    }
-    return next;
-  };
   // Update individual counters so other abilities and short rests cannot erase a
   // Natural Recovery claim made in another tab.
   const patchUses = (next: Record<string, number>, extra: Partial<Sheet> = {}) => {
@@ -626,9 +618,9 @@ export default function Sheet() {
       try {
         if (isDemo || !ownerUid) {
           patch({ slotsUsed: recoverLandSlots(c, restSlots),
-            usesUsed: { ...usesUsed, ...restUses(), [LAND_SLOT_RECOVERY]: 1 } });
+            usesUsed: { ...usesUsed, ...shortRestUses(c), [LAND_SLOT_RECOVERY]: 1 } });
         } else if (user) {
-          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, restUses);
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, shortRestUses);
         } else {
           return;
         }
@@ -643,16 +635,24 @@ export default function Sheet() {
       showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Spell Slots durch Natural Recovery erneuert` });
       return;
     }
-    const p: Partial<Sheet> = {};
-    if (c.className === "Warlock") {
-      p.slotsUsed = { ...(c.slotsUsed ?? {}), pact: 0 };
-      p.spellCasts = {};
+    setShortRestBusy(true);
+    setShortRestError("");
+    try {
+      await saveRest(current => {
+        const next = shortRestUses(current);
+        return {
+          ...(current.className === "Warlock" && { slotsUsed: { ...current.slotsUsed, pact: 0 }, spellCasts: {} }),
+          ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
+        };
+      });
+    } catch (e) {
+      setShortRestError((e as Error).message);
+      return;
+    } finally {
+      setShortRestBusy(false);
     }
-    const next = legacyRules ? {} : restUses();
-    if (Object.keys(next).length) patchUses(next, p);
-    else if (Object.keys(p).length) patch(p);
     setSheet("");
-    showToast({ label: "Kurze Rast beendet", detail: legacyRules ? shortLabel : `${shortLabel} · Short-Rest-Fähigkeiten zurückgesetzt` });
+    showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Fähigkeiten gemäß Rastregel erneuert` });
   };
   const spendHitDie = () => {
     if (hitDiceUsed >= c.level) return;
@@ -666,13 +666,38 @@ export default function Sheet() {
     const maxHp = R.exhaustionMaxHp(current.maxHp, fatigue);
     const hp = longRestHp === "all" ? maxHp : Math.min(maxHp, current.currentHp + Math.floor(maxHp / 2));
     return {
-      currentHp: hp, tempHp: 0, slotsUsed: {}, ...(!legacyRules && { usesUsed: {} }), spellCasts: {}, concentration: "",
+      currentHp: hp, tempHp: 0, slotsUsed: {}, usesUsed: longRestUses(current), spellCasts: {}, concentration: "",
       hitDiceUsed: Math.max(0, Math.min(current.level, current.hitDiceUsed ?? 0) - regain), deathSaves: { success: 0, fail: 0 },
       exhaustion: Math.max(0, fatigue - 1),
     };
   };
-  const restToast = () => showToast({ label: "Lange Rast beendet", detail: legacyRules
-    ? `${longLabel} · Hit Points und Slots erneuert` : `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
+  // Read the latest counters before a whole-map reset so an unrelated concurrent edit survives.
+  const saveRest = async (makePatch: (current: Sheet) => Partial<Sheet>) => {
+    if (isDemo || !ownerUid) { patch(makePatch(c)); return; }
+    const target = characterRef(ownerUid, id);
+    await runTransaction(target.firestore, async tx => {
+      const current = (await tx.get(target)).data() as Sheet | undefined;
+      if (!current || current.campaignId !== c.campaignId || current.level !== c.level
+          || current.className !== c.className || current.ruleset !== c.ruleset) {
+        throw new Error("Charakter geändert. Bitte öffne die Rast erneut.");
+      }
+      if (current.campaignId) {
+        const party = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
+        if (!party || (party.ownerId !== user?.uid && party.settings?.rest?.playersMayRest === false)) {
+          throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
+        }
+      }
+      const changes = makePatch(current);
+      if (Object.keys(changes).length) tx.update(target, { ...changes, updatedAt: Date.now() });
+    });
+  };
+  const saveLongRest = (extra: Partial<Sheet> = {}) => saveRest(current => {
+    if (extra.weaponMasteries && chosenMasteries(current).join() !== masteries.join()) {
+      throw new Error("Weapon Mastery geändert. Bitte öffne die Rast erneut.");
+    }
+    return { ...longRestPatch(current), ...extra };
+  });
+  const restToast = () => showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   const openLand = (mode: typeof landDialog) => {
     landSnapshot.current = landChoiceSnapshot(c);
     setLandError("");
@@ -696,10 +721,11 @@ export default function Sheet() {
     setMasteryError("");
     const changed = masteryDraft.join() !== masteries.join();
     try {
-      const p: Partial<Sheet> = { ...(mode === "rest" && longRestPatch()), ...(changed && { weaponMasteries: masteryDraft }) };
-      if (isDemo || !ownerUid) setC((prev) => (prev ? { ...prev, ...p } : prev));
-      else {
-        await patchCharacter(ownerUid, id, p as Partial<Character>);
+      const p: Partial<Sheet> = changed ? { weaponMasteries: masteryDraft } : {};
+      if (mode === "rest") await saveLongRest(p);
+      else if (isDemo || !ownerUid) patch(p);
+      else await patchCharacter(ownerUid, id, p as Partial<Character>);
+      if (ownerUid && !isDemo) {
         if (user && changed) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["weaponMasteries"], {
           summary: `Weapon Mastery${mode === "rest" ? " · Lange Rast" : ""}: ${masteryDraft.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`,
         }).catch(() => {});
@@ -717,12 +743,7 @@ export default function Sheet() {
     if (masteries.length > 0) { openMastery("rest"); return; }
     if (revisedTerrain) { openLand("rest"); return; }
     if (!window.confirm(restText)) return;
-    if (legacyRules && (shortRestBudget || Object.hasOwn(usesUsed, LAND_SLOT_RECOVERY))) {
-      patchUses({ [LAND_SLOT_RECOVERY]: 0 }, longRestPatch());
-    } else {
-      patch(longRestPatch());
-    }
-    restToast();
+    void saveLongRest().then(restToast).catch((err: Error) => setError(err.message));
   };
   const finishHunterChoice = async (mode: "short" | "long" | "repair") => {
     const expected = hunterExpected.current;
@@ -732,7 +753,7 @@ export default function Sheet() {
     const restPatch = (current: Sheet): Partial<Sheet> => {
       if (mode === "long") return longRestPatch(current);
       if (mode !== "short") return {};
-      const next = restUses(current);
+      const next = shortRestUses(current);
       return Object.keys(next).length ? { usesUsed: { ...current.usesUsed, ...next } } : {};
     };
     try {
@@ -833,11 +854,11 @@ export default function Sheet() {
     patch({ slotsUsed: { ...c.slotsUsed, [key]: used + (index < used ? -1 : 1) } });
   };
   const toggleUse = (u: LimitedUse, index: number) => {
-    const used = usesUsed[u.key] ?? 0;
+    const used = spentCount(u, usesUsed[u.key]);
     patchUses({ [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) });
   };
   const spendUse = (u: LimitedUse) => {
-    const used = usesUsed[u.key] ?? 0;
+    const used = spentCount(u, usesUsed[u.key]);
     if (used >= u.max) return;
     const next = { [u.key]: used + 1 };
     if (u.key === "Second Wind") {
@@ -1304,14 +1325,26 @@ export default function Sheet() {
         <>
           <h4 className="sh-sub">Begrenzte Nutzungen</h4>
           {uses.map((u) => {
-            const used = Math.min(u.max, usesUsed[u.key] ?? 0);
+            const used = spentCount(u, usesUsed[u.key]);
             return (
               <div key={u.key} className="sh-use">
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
-                  <small>{u.note} · {u.reset === "long" ? "Lange Rast" : u.reset === "short" ? "Kurze Rast" : "Kurze Rast: +1, Lange Rast: alle"}</small>
+                  <small>{u.note} · {resetLabel(u.reset)}</small>
                 </div>
-                {u.max <= 8 ? boxes(u.max, used, (i) => toggleUse(u, i), u.name) : <span className="sh-count">{u.max - used}/{u.max}</span>}
+                {u.max <= 8 ? boxes(u.max, used, (i) => toggleUse(u, i), u.name) : (
+                  <span className="sh-count">
+                    {canEdit ? <input key={`${u.max}:${used}`} type="number" min={0} max={u.max} step={1} defaultValue={u.max - used}
+                      aria-label={`${u.name} übrig`}
+                      onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                      onBlur={e => {
+                        const remaining = e.currentTarget.valueAsNumber;
+                        if (!Number.isInteger(remaining) || remaining < 0 || remaining > u.max) {
+                          e.currentTarget.value = String(u.max - used);
+                        } else if (remaining !== u.max - used) patchUses({ [u.key]: u.max - remaining });
+                      }} /> : u.max - used}/{u.max}
+                  </span>
+                )}
                 {canEdit && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${c.level}` : "Nutzen"}</button>}
               </div>
             );
@@ -1904,7 +1937,7 @@ export default function Sheet() {
             {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
             <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || shortRestCost > shortRestBudget}
               onClick={finishShortRest}>Rast beenden</button>
-            <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten mit „Kurze Rast“ werden zurückgesetzt.</small>
+            <small className="muted">{c.className === "Warlock" ? "Pact Slots und " : ""}Fähigkeiten werden gemäß ihrer Rastregel erneuert.</small>
           </div>
         </div>
       )}

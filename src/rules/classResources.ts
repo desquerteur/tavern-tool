@@ -1,0 +1,129 @@
+/** Single-class resource counters adapted from the CC-BY-4.0 SRDs 5.1 and 5.2.1.
+ * Existing labels double as keys; new keys omit typographic apostrophes; keep them stable across releases. */
+import { mod, type Character } from "../lib/types";
+import { profBonus } from "../data/srd";
+import { getRuleset } from "./index";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
+import { MAGIC_INITIATE } from "./magicInitiate";
+
+type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
+  usesUsed?: Record<string, number>;
+};
+type Reset = "short" | "long" | "day" | number; // number = partial Short Rest recharge
+export interface LimitedUse { key: string; name: string; max: number; reset: Reset; note: string }
+
+export function limitedUses(c: ResourceSheet): LimitedUse[] {
+  const old = getRuleset(c) === "5e-2014";
+  const L = c.level;
+  const cha = mod(c.abilities?.cha ?? 10);
+  const wis = Math.max(1, mod(c.abilities?.wis ?? 10));
+  const pb = profBonus(L);
+  const out: LimitedUse[] = [];
+  const add = (name: string, max: number, reset: Reset, note: string) => {
+    if (max > 0) out.push({ key: name.replaceAll("’", ""), name, max, reset, note });
+  };
+  const by = (...levels: number[]) => levels.filter(from => L >= from).length;
+  switch (c.className) {
+    case "Barbarian":
+      if (!old || L < 20) add("Rage", by(1, 1, 3, 6, 12, 17), old ? "long" : 1, "Bonus Action");
+      if (!old && L >= 15) add("Persistent Rage", 1, "long", "Bei Initiative alle Rage-Nutzungen zurück");
+      break;
+    case "Bard":
+      add("Bardic Inspiration", Math.max(1, cha), L >= 5 ? "short" : "long", `Bonus Action, d${6 + 2 * by(5, 10, 15)}`);
+      break;
+    case "Cleric":
+      add("Channel Divinity", old ? by(2, 6, 18) : by(2, 2, 6, 18), old ? "short" : 1, "Göttliche Kraft");
+      break;
+    case "Druid":
+      if (!old || L < 20) add("Wild Shape", old ? by(2, 2) : by(2, 2, 6, 17), old ? "short" : 1, old ? "Aktion" : "Bonus Action");
+      break;
+    case "Fighter":
+      add("Second Wind", old ? 1 : by(1, 1, 4, 10), old ? "short" : 1, "Bonus Action, 1d10 + Level HP");
+      add("Action Surge", by(2, 17), "short", "Eine zusätzliche Aktion");
+      add("Indomitable", by(9, 13, 17), "long", "Fehlgeschlagenen Save wiederholen");
+      break;
+    case "Monk":
+      if (L >= 2) {
+        if (old) add("Ki Points", L, "short", "Mindestens 30 Minuten meditieren");
+        else {
+          add("Focus Points", L, "short", "Flurry of Blows, Patient Defense, Step of the Wind");
+          add("Uncanny Metabolism", 1, "long", "Bei Initiative Focus Points und HP zurück");
+        }
+      }
+      break;
+    case "Paladin":
+      add("Lay on Hands", L * 5, "long", "Heilvorrat in HP");
+      if (old) {
+        add("Divine Sense", 1 + cha, "long", "Aktion");
+        if (L >= 14) add("Cleansing Touch", Math.max(1, cha), "long", "Zauber beenden");
+      } else {
+        if (L >= 2) add("Paladin’s Smite", 1, "long", "Divine Smite ohne Slot");
+        if (L >= 5) add("Faithful Steed", 1, "long", "Find Steed ohne Slot");
+      }
+      add("Channel Divinity", old ? by(3) : by(3, 3, 11), old ? "short" : 1, "Göttliche Kraft");
+      break;
+    case "Ranger":
+      if (!old) {
+        add("Favored Enemy", by(1, 1, 5, 9, 13, 17), "long", "Hunter’s Mark ohne Slot");
+        if (L >= 10) add("Tireless", wis, "long", "Temporäre HP");
+        if (L >= 14) add("Nature’s Veil", wis, "long", "Unsichtbar als Bonus Action");
+      }
+      break;
+    case "Rogue":
+      if (L >= 20) add("Stroke of Luck", 1, "short", "Fehlschlag abwenden");
+      break;
+    case "Sorcerer":
+      if (!old) add("Innate Sorcery", 2, "long", "Bonus Action, 1 Minute");
+      if (L >= 2) add("Sorcery Points", L, old && L >= 20 ? 4 : "long", "Metamagic, Slots erschaffen");
+      if (!old && L >= 5) add("Sorcerous Restoration", 1, "long", `Nach kurzer Rast bis zu ${Math.floor(L / 2)} Punkte manuell zurückgeben`);
+      break;
+    case "Warlock":
+      if (old && L >= 20) add("Eldritch Master", 1, "long", "Pact Slots zurück");
+      if (!old && L >= 2) add("Magical Cunning", 1, "long", L >= 20 ? "Alle Pact Slots zurück" : "Halbe Pact Slots zurück (aufrunden)");
+      if (!old && L >= 9) add("Contact Patron", 1, "long", "Contact Other Plane ohne Slot");
+      for (let grade = 6; grade <= 9 && L >= grade * 2 - 1; grade++) add(`Mystic Arcanum ${grade}`, 1, "long", `Grad ${grade} ohne Slot`);
+      break;
+    case "Wizard":
+      add("Arcane Recovery", 1, old ? "day" : "long", "Slots nach kurzer Rast manuell zurückgeben");
+      break;
+  }
+  if (c.species === "Dragonborn") add("Breath Weapon", old ? 1 : pb, old ? "short" : "long", old ? "Aktion" : "Ersetzt einen Angriff");
+  if (old && c.species === "Half-Orc") add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0");
+  if (!old && c.species === "Orc") {
+    add("Adrenaline Rush", pb, "short", "Dash als Bonus Action");
+    add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0");
+  }
+  if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", "Kraft deines Riesenerbes");
+  return out;
+}
+
+export const resetLabel = (reset: Reset) => reset === "day" ? "1× täglich (manuell)"
+  : reset === "long" ? "Lange Rast" : reset === "short" ? "Kurze oder lange Rast"
+  : `Kurze Rast: +${reset}, lange Rast: alle`;
+
+export function spentCount(use: LimitedUse, used?: number) {
+  return Number.isInteger(used) ? Math.min(use.max, Math.max(0, used!)) : 0;
+}
+
+/** Sparse changes for field-path writes. Keep long-rest-only and unrelated entries intact. */
+export function shortRestUses(c: ResourceSheet) {
+  const next: Record<string, number> = {};
+  for (const use of limitedUses(c)) {
+    const spent = c.usesUsed?.[use.key];
+    if (!spent || use.reset === "long" || use.reset === "day") continue;
+    next[use.key] = use.reset === "short" ? 0 : Math.max(0, spentCount(use, spent) - use.reset);
+  }
+  return next;
+}
+
+/** Only clear counters owned by this sheet. Never discard unknown or daily counters. */
+export function longRestUses(c: ResourceSheet) {
+  const next = { ...c.usesUsed };
+  for (const use of limitedUses(c)) if (use.reset !== "day") delete next[use.key];
+  delete next[LAND_SLOT_RECOVERY];
+  if (getRuleset(c) === "5e-2024") {
+    delete next[LAND_RECOVERY];
+    delete next[MAGIC_INITIATE];
+  }
+  return next;
+}

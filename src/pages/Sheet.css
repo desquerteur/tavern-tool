@@ -172,6 +172,16 @@ button.sh-stat:hover { border-color: var(--accent); }
 
 /* Limited uses, extras, XP */
 .sh-use { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.sh-use .sh-boxes { max-width: 104px; }
+.sh-count input { width: 68px; min-height: 36px; text-align: center; padding: 4px; }
+@media (max-width: 540px) {
+  .sh-use { grid-template-columns: minmax(0, 1fr) auto; }
+  .sh-use-name { grid-column: 1 / -1; }
+  .sh-use .sh-boxes { max-width: none; }
+  .sh-use .sh-box { width: 30px; min-height: 30px; }
+  .sh-use .sh-mini { min-height: 36px; }
+  .sh-use .sh-count { justify-self: start; }
+}
 .sh-use-name { display: flex; flex-direction: column; min-width: 0; }
 .sh-use-name small { font-size: 12px; color: var(--muted); }
 .sh-count { font-weight: 700; min-width: 40px; text-align: center; }

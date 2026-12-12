@@ -129,13 +129,42 @@ characters show and store none.
   player can only add missing kinds or change them in the same write as a permitted Long Rest reset. The allowlist is
   generated from the catalog: `node scripts/gen-mastery-rules.mjs` (`--check` in the unit tests).
 
+## Class counters and rest recovery
+
+Actions → **Begrenzte Nutzungen** derives counters from the character's own edition,
+level and ability scores. A checked box is spent; pools above eight have an editable
+remaining amount. Second Wind's action rolls healing, while toggling its boxes only
+corrects usage. Counters track uses, not targeting, costs, feature effects or spell casts.
+
+- Both editions: Rage, Bardic Inspiration, Channel Divinity (Cleric and Paladin),
+  Wild Shape, Second Wind, Action Surge, Indomitable, Lay on Hands, Stroke of Luck,
+  Sorcery Points, Mystic Arcanum by spell level and Arcane Recovery. Unlimited 2014
+  Rage and Wild Shape at level 20 have no finite counter.
+- 2014: Ki Points, Divine Sense, Cleansing Touch and Eldritch Master. Arcane Recovery
+  is once per day, not per Long Rest: clear it manually. Level-20 Sorcerers automatically
+  regain up to four spent points per Short Rest. Assume the required Ki meditation took place.
+- 2024: Persistent Rage, Focus Points, Uncanny Metabolism, Paladin’s Smite, Faithful Steed,
+  Favored Enemy, Tireless, Nature’s Veil, Innate Sorcery, Sorcerous Restoration,
+  Magical Cunning and Contact Patron. Optional recovery and conversions remain manual:
+  for Sorcerous Restoration, mark the use and adjust points after the chosen Short Rest.
+- SRD sources: 5.1 pp. 8–9, 12–13, 16, 20–21, 24–27, 30–33, 40, 43–44, 48, 53;
+  5.2.1 pp. 28–32, 36–37, 41–43, 47–48, 50–51, 53–55, 58–59, 63, 65–66, 71–72, 78.
+
+Solo and DM party rests use the same recharge table, including the revised one-use
+Short Rest return for Rage, Channel Divinity, Wild Shape and Second Wind. A Long Rest
+also clears the relevant Natural Recovery and Magic Initiate claims. Other stored counters
+survive. The special Firestore rest routes permit removal of reserved keys only; the
+allowlist is checked against the revised catalog by the unit suite. General play state
+remains table-adjudicated. Run `node scripts/class-resources-e2e.mjs <output-directory>`
+with the isolated emulators and Vite below for signed-in player and DM checks.
+
 ## Deliberate limits
 
 This is a guided single-class SRD workflow, not a complete automated VTT rules
 implementation. Feature choices are records for adjudication, not executable
-effects. Feat and invocation effects, class-specific limited-use resources,
-and every class/subclass choice are not automatically enforced (Weapon Mastery:
-see above for what is automated). Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
+effects. Counters automate recovery, not eligibility or action costs. Feats,
+invocations and many class/subclass choices still require manual adjudication
+(see above for Weapon Mastery and other supported features). Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
 Elective additional spells (e.g. Evoker), class-level Bard Magical Secrets and
 most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
@@ -144,7 +173,7 @@ records; imported/homebrew requirements are not automatically validated.
 Multiclass progression is not supported by this wizard. 2014 custom backgrounds
 are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
 monsters and items link to the official SRD landing page rather than mixing
-editions. The 2014 sheet leaves class resources, fighting style bonuses,
+editions. The 2014 sheet leaves fighting style bonuses,
   situational weapon properties, special effects (such as Net restraint), and
   other conditional damage to the players. The attack panel uses the better
   ability for finesse, and does not infer a Monk's armor or shield from inventory. Campaign custom rest settings

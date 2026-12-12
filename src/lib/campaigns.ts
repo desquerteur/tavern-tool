@@ -1,4 +1,5 @@
-import { LAND_SLOT_RECOVERY, revisedLand } from "../rules/druidLand";
+import { longRestUses, shortRestUses } from "../rules/classResources";
+import { revisedLand } from "../rules/druidLand";
 import { getRuleset } from "../rules";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
@@ -636,7 +637,7 @@ export const refreshOwnRef = (id: string, characterId: string, patch: Partial<Ch
 /**
  * "Rast für Gruppe" (DM): applies a short or long rest to every linked character, touching only fields the
  * rules allow the DM (currentHp, slotsUsed, usesUsed, hitDiceUsed, spellCasts, concentration, exhaustion, updatedAt).
- * Short rest: Warlock Pact Magic slots return and short-rest uses (usesUsed keys starting with "sr:") reset;
+ * Short rest: restore Pact Magic slots and apply the same edition-specific recharge as an individual rest;
  * spending Hit Dice stays the player's choice. Long rest: HP, all slots, all uses, Hit Dice per settings,
  * concentration ends, one Exhaustion level goes away (SRD 5.2).
  */
@@ -647,15 +648,14 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
     try {
       await runTransaction(db, async tx => {
-        const ch = (await tx.get(cRef)).data() as (Character & Record<string, unknown>) | undefined;
+        const ch = (await tx.get(cRef)).data() as (Character & Record<string, unknown> & { usesUsed?: Record<string, number> }) | undefined;
         if (!ch || ch.campaignId !== c.id) throw new Error("not linked");
-        const tracksClassUses = getRuleset(ch) === "5e-2024";
-        const uses = (ch.usesUsed ?? {}) as Record<string, number>;
         const patch: Record<string, unknown> = { updatedAt: Date.now() };
         if (kind === "short") {
           const slots = { ...(ch.slotsUsed ?? {}) };
-          if (slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
-          if (tracksClassUses) patch.usesUsed = Object.fromEntries(Object.entries(uses).map(([k, v]) => [k, k.startsWith("sr:") ? 0 : v]));
+          if (ch.className === "Warlock" && slots.pact) { slots.pact = 0; patch.slotsUsed = slots; }
+          const recharge = shortRestUses(ch);
+          if (Object.keys(recharge).length) patch.usesUsed = { ...ch.usesUsed, ...recharge };
         } else {
           patch.currentHp = s.rest.longRestHp === "all"
             ? ch.maxHp
@@ -665,12 +665,7 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
             patch.landRestAt = serverTimestamp();
           }
           patch.slotsUsed = {};
-          if (tracksClassUses) patch.usesUsed = {};
-          else if (Object.hasOwn(uses, LAND_SLOT_RECOVERY)) {
-            const remaining = { ...uses };
-            delete remaining[LAND_SLOT_RECOVERY];
-            patch.usesUsed = remaining;
-          }
+          patch.usesUsed = longRestUses(ch);
           patch.spellCasts = {};
           patch.concentration = deleteField();
           const usedDice = Number(ch.hitDiceUsed ?? 0);
