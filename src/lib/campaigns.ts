@@ -1,3 +1,4 @@
+import { validCustomSheet } from "../rules/customBackground";
 import { longRestUses, shortRestUses } from "../rules/classResources";
 import { revisedLand } from "../rules/druidLand";
 import { getRuleset } from "../rules";
@@ -473,7 +474,8 @@ export function checkCharacter(
   if (settings.allowedSpecies?.length && !settings.allowedSpecies.includes(ch.species)) {
     diffs.push(`Spezies ${ch.species} ist nicht erlaubt`);
   }
-  if (settings.allowedBackgrounds?.length && !settings.allowedBackgrounds.includes(ch.background)) {
+  const custom = ch.customBackground !== undefined || ch.backgroundSkills !== undefined;
+  if (settings.allowedBackgrounds?.length && (custom || !settings.allowedBackgrounds.includes(ch.background))) {
     diffs.push(`Hintergrund ${ch.background} ist nicht erlaubt`);
   }
   const method = ch.abilityMethod ? METHOD_FROM_CHAR[ch.abilityMethod] : undefined;
@@ -484,9 +486,12 @@ export function checkCharacter(
   } else if (settings.abilityMethods?.length && !settings.abilityMethods.includes(method)) {
     diffs.push(`Attributmethode ${METHOD_NAMES[method]} ist nicht erlaubt`);
   }
+  if (custom && settings.allowHomebrew && !validCustomSheet(ch, true)) {
+    diffs.push("Eigener Hintergrund ist unvollständig oder ungültig");
+  }
   if (!settings.allowHomebrew) {
     if (ch.species && !srd.species.includes(ch.species)) diffs.push(`Spezies ${ch.species} ist kein SRD-Inhalt (Homebrew aus)`);
-    if (ch.background && !srd.backgrounds.includes(ch.background)) diffs.push(`Hintergrund ${ch.background} ist kein SRD-Inhalt (Homebrew aus)`);
+    if (ch.background && (custom ? !validCustomSheet(ch, false) : !srd.backgrounds.includes(ch.background))) diffs.push(`Hintergrund ${ch.background} ist kein SRD-Inhalt (Homebrew aus)`);
   }
   if (!settings.multiclass && Array.isArray(ch.classes) && ch.classes.length > 1) diffs.push("Multiclassing ist nicht erlaubt");
   return diffs;

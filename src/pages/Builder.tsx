@@ -1,3 +1,6 @@
+import { CustomBackground } from "../components/CustomBackground";
+import { backgroundError, customAllowed, emptyDetails } from "../rules/customBackground";
+import { CUSTOM_BACKGROUND } from "../rules/2014/data";
 import { HunterChoice } from "../components/HunterChoice";
 import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
@@ -157,7 +160,10 @@ export default function Builder() {
   // Free skill picks of the species (2024 Human: 1, 2014 Half-Elf: 2) and free +1 picks (2014 Half-Elf).
   const [speciesSkills, setSpeciesSkills] = useState<string[]>([]);
   const [asiPicks, setAsiPicks] = useState<Ability[]>([]);
-  // 2014 custom background (SRD 5.1 has only the Acolyte): own name plus two skills.
+  const [custom, setCustom] = useState(false);
+  const [customName, setCustomName] = useState("");
+  const [customSkills, setCustomSkills] = useState<string[]>([]);
+  const [details, setDetails] = useState(emptyDetails);
   const [spells, setSpells] = useState<string[]>([]);
   const [subclass, setSubclass] = useState("");
   const [sporesPackId, setSporesPackId] = useState<string>();
@@ -255,7 +261,11 @@ export default function Builder() {
         setLevel(c.level);
         setClassName(c.className);
         setSpeciesName(c.species);
-        setBackgroundName(c.background);
+        setCustom(custom);
+        setBackgroundName(custom ? "" : c.background);
+        setCustomName(custom ? c.background : "");
+        setCustomSkills(custom ? bgSkills : []);
+        setDetails(custom && c.customBackground ? c.customBackground : emptyDetails);
         // Abilities: the stored method stays locked; legacy characters keep their final scores as manual values.
         const m = c.abilityMethod;
         if (m && c.abilityBase) {
@@ -338,7 +348,8 @@ export default function Builder() {
   }
 
   const homebrewSpecies = settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "race") : [];
-  const homebrewBackgrounds = settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "background") : [];
+  const homebrewBackgrounds = settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "background"
+    && (!settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(e.name))) : [];
   const srdSpecies = R.species.find((s) => s.name === speciesName);
   const hbSpecies = homebrewSpecies.find((e) => e.name === speciesName);
   const species = srdSpecies ?? (hbSpecies
@@ -352,7 +363,18 @@ export default function Builder() {
   const initiateDone = !originList || validInitiate(originList, initiatePicks)
     || (existing?.background === backgroundName && Object.keys(initiateDraft).length === 0);
   const hbBackground = homebrewBackgrounds.find((e) => e.name === backgroundName);
-  const background = srdBackground ?? (hbBackground
+  const offerCustom = customAllowed(R.id, settings.allowedBackgrounds);
+  const usingCustom = offerCustom && custom;
+  const allowGM = !campaignId || settings.allowHomebrew === true;
+  const granted = [...classSkills, ...(srdSpecies?.skills ?? []), ...speciesSkills];
+  const customProblem = !usingCustom ? ""
+    : homebrewBackgrounds.some(b => b.name.toLowerCase() === customName.trim().toLowerCase()) ? "Dieser Hintergrund existiert bereits."
+    : backgroundError(customName, customSkills, details, speciesName, granted, allowGM)
+      || (cls && (classSkills.length !== cls.skillCount || classSkills.some(s => !cls.skills.includes(s))
+        || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0) || new Set(granted).size !== granted.length)
+        ? "Prüfe die Anzahl und Auswahl deiner Klassen- und Spezies-Skills." : "");
+  const background = usingCustom ? { ...CUSTOM_BACKGROUND, name: customName.trim(), skills: customSkills }
+    : srdBackground ?? (hbBackground
     ? { name: hbBackground.name, abilities: [...ABILITIES], skills: [] as string[], feat: "" }
     : undefined);
 
@@ -396,12 +418,21 @@ export default function Builder() {
   const scoresComplete = ABILITIES.every((a) => base[a] > 0);
   const pointsSpent = ABILITIES.reduce((s, a) => s + POINT_COST[pointBuy[a]], 0);
 
-  const abilities = { ...base };
+  // 2014 backgrounds grant no ASI. Reopening unchanged creation inputs must not erase
+  // level-up points, or apply racial bonuses a second time to a legacy final score.
+  const storedBase = existing?.abilityBase ?? existing?.abilities;
+  const storedChoices = existing?.abilityBonus?.choice ?? [];
+  const keepScores = R.id === "5e-2014" && existing && existing.species === speciesName
+    && storedBase && ABILITIES.every(a => storedBase[a] === base[a])
+    && asiPicks.length === storedChoices.length && asiPicks.every(a => storedChoices.includes(a));
+  const abilities = keepScores ? { ...existing.abilities } : { ...base };
   if (R.abilityBonusSource === "background" && plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
   if (R.abilityBonusSource === "background" && plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
 
-  if (R.abilityBonusSource === "species") { for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0; for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0; }
+  if (!keepScores && R.abilityBonusSource === "species") { for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0; for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0; }
   const chosenSubclass = level >= R.subclassLevel(className) ? subclass || undefined : undefined;
+  const sameOrigin = existing && existing.className === className && existing.species === speciesName && existing.level === level;
+  const sameProgression = sameOrigin && (existing.subclass ?? undefined) === chosenSubclass;
   const sporesOptions = sporesImports(homebrew, className, allowSpores);
   const spores = selectedSpores(homebrew, className, chosenSubclass, sporesPackId, allowSpores);
   const retainSpores = !!existing?.sporesPackId && existing.sporesPackId === sporesPackId
@@ -481,7 +512,8 @@ export default function Builder() {
   const catalog = useItemCatalog(R.id, !id && !!cls);
   const classPkgs = !id && cls ? classPackages(R.id, cls.name) : [];
   const classPkg = classPkgs.find((p) => p.key === classEquip.pkg) ?? classPkgs[0];
-  const bgPkgs = !id && srdBackground && !classPkg?.dropsBackground ? backgroundPackages(R.id, srdBackground.name) : [];
+  const kitName = usingCustom ? "Acolyte" : srdBackground?.name;
+  const bgPkgs = !id && kitName && !classPkg?.dropsBackground ? backgroundPackages(R.id, kitName) : [];
   const bgPkg = bgPkgs.find((p) => p.key === bgEquip.pkg) ?? bgPkgs[0];
   const equipOpen = [...openPicks(classPkg, classEquip), ...openPicks(bgPkg, bgEquip)];
   const resolved = !id && catalog && classPkg ? resolveEquipment(R.id, catalog, [
@@ -490,7 +522,7 @@ export default function Builder() {
   ]) : undefined;
   const equipment = existing ? existing.equipment : resolved?.text ?? [];
   const inventory = existing ? (Array.isArray(existing.items) ? existing.items : []) : resolved?.items ?? [];
-  const ac = characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
+  const ac = keepScores && sameProgression ? existing.ac : characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
 
   // --- Weapon Mastery (SRD 5.2): new characters choose; an edit keeps valid choices and may fill missing ones ---
   const masteryMax = masteryCount(R.id, className, level);
@@ -591,13 +623,17 @@ export default function Builder() {
   function chooseSpecies(next: string) {
     setBrowse(false);
     setOpenCard("");
+    if (next === speciesName) return;
+    setSpeciesSkills([]);
+    setAsiPicks([]);
     setSpeciesName(next);
   }
 
-  function chooseBackground(next: string) {
+  function chooseBackground(next: string, isCustom = false) {
     setBrowse(false);
     setOpenCard("");
-    if (next === backgroundName) return;
+    if (next === backgroundName && custom === isCustom) return;
+    setCustom(isCustom);
     setInitiateDraft({});
     setBgEquip({ pkg: "", options: {}, picks: {} });
     const skills = R.backgrounds.find((b) => b.name === next)?.skills ?? [];
@@ -605,6 +641,7 @@ export default function Builder() {
     setPlus2("");
     setPlus1("");
     setClassSkills((list) => list.filter((s) => !skills.includes(s)));
+    setSpeciesSkills((list) => list.filter((s) => !skills.includes(s)));
   }
 
   function switchMethod(next: Method) {
@@ -659,6 +696,7 @@ export default function Builder() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
+    if (customProblem) { setError(customProblem); return; }
     if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
@@ -687,6 +725,8 @@ export default function Builder() {
       ...(existing?.landRestCampaign && !revisedLand({ ruleset: R.id, className, subclass: chosenSubclass, level }) ? { landRestCampaign: null } : {}),
       species: species.name,
       background: background.name, ruleset,
+      backgroundSkills: usingCustom ? customSkills : undefined,
+      customBackground: usingCustom ? details : undefined,
       magicInitiate: validInitiate(originList, initiatePicks) ? initiatePicks : undefined,
       level,
       abilities,
@@ -706,9 +746,10 @@ export default function Builder() {
       coins: existing
         ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
         : addCoins(splitEquipment(equipment).coins, { gp: resolved?.gp ?? 0 }),
-      // Unchanged class/species/background/level: keep the stored list (sheet level-ups may have added to it).
-      features: existing && existing.className === cls.name && existing.species === species.name
-        && existing.background === background.name && existing.level === level ? existing.features : features,
+      // 2014 background details live separately. Even a rename or a switch to Acolyte
+      // must retain level-up choices (styles, feats, Metamagic, invocations).
+      features: sameOrigin && (existing.background === background.name || (R.id === "5e-2014" && sameProgression))
+        ? existing.features : features,
       notes: existing?.notes ?? "",
       campaignId: id ? undefined : campaignId ?? undefined,
       expertise: chosenExpertise,
@@ -751,9 +792,10 @@ export default function Builder() {
         if (skip.has(k)) continue;
         const old = (existing as unknown as Record<string, unknown>)[k];
         // Legacy characters: don't add ability metadata unless the scores themselves change.
-        if (meta.has(k) && old === undefined && !abilitiesChanged) continue;
+        if (meta.has(k) && (keepScores || (old === undefined && !abilitiesChanged))) continue;
         if (k === "hunterChoices" && sameHunterChoices(hunterChoices, existing.hunterChoices)) continue;
-        if (!same(v, old)) changes[k] = v;
+        // Skill order identifies class vs Half-Elf choices on reload, even when the set stays the same.
+        if (k === "skillProficiencies" && usingCustom ? JSON.stringify(v) !== JSON.stringify(old) : !same(v, old)) changes[k] = v;
       }
       if ("maxHp" in changes) changes.currentHp = character.currentHp;
       if (existing.className !== cls.name) changes.slotsUsed = {};
@@ -809,7 +851,7 @@ export default function Builder() {
   }
 
   const missing = [
-    !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", !background && "Hintergrund",
+    !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", (!background || customProblem) && "Hintergrund",
     hpRollsMissing && "Hit Points würfeln", classPkg?.gold && goldMode === "roll" && !goldRoll && "Startgold würfeln",
     !id && !!cls && !resolved && "Ausrüstung lädt", equipOpen.length > 0 && "Ausrüstung wählen", !masteryDone && "Weapon Mastery",
     terrains.length > 0 && !terrain && "Circle-Gelände",
@@ -820,7 +862,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone,
+    rules: rulesReady, class: Boolean(cls) && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -830,11 +872,12 @@ export default function Builder() {
       <h3>Skills <span className="bld-count">{classSkills.length}/{cls.skillCount}</span></h3>
       <div className="bld-chips">
         {cls.skills.map((s) => {
-          const fromBackground = background?.skills.includes(s) ?? false;
-          const on = fromBackground || classSkills.includes(s);
+          const grantedElsewhere = !classSkills.includes(s) && (background?.skills.includes(s)
+            || speciesSkills.includes(s) || srdSpecies?.skills?.includes(s));
+          const on = grantedElsewhere || classSkills.includes(s);
           return (
             <button key={s} className={`bld-chip ${on ? "on" : ""}`}
-              disabled={fromBackground || (!on && classSkills.length >= cls.skillCount)}
+              disabled={grantedElsewhere || (!on && classSkills.length >= cls.skillCount)}
               onClick={() => setClassSkills((l) => toggle(l, s))}>{s}</button>
           );
         })}
@@ -916,7 +959,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setSpells([]); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -975,12 +1018,20 @@ export default function Builder() {
         {(srdSpecies?.skillChoice ?? 0) > 0 && (
           <div className="card bld-options">
             <h3>Zusätzliche Skills ({speciesSkills.length}/{srdSpecies?.skillChoice})</h3>
-            <select value={speciesSkills[0] ?? ""} onChange={(e) => setSpeciesSkills((v) => v.includes(e.target.value) ? v.filter((x) => x !== e.target.value) : [...v, e.target.value].slice(-(srdSpecies?.skillChoice ?? 1)))}>
-              <option value="">– wählen –</option>
-              {Object.keys(SKILLS)
-                .filter((s) => !classSkills.includes(s) && !background?.skills.includes(s))
-                .map((s) => <option key={s}>{s}</option>)}
-            </select>
+            {Array.from({ length: srdSpecies?.skillChoice ?? 0 }, (_, i) => (
+              <select key={i} aria-label={`Spezies-Skill ${i + 1}`} value={speciesSkills[i] ?? ""}
+                disabled={i > speciesSkills.length}
+                onChange={e => setSpeciesSkills(list => {
+                  const picks = [...list];
+                  picks[i] = e.target.value;
+                  return picks.filter(Boolean);
+                })}>
+                <option value="">– wählen –</option>
+                {Object.keys(SKILLS).filter(s => s === speciesSkills[i] || (!classSkills.includes(s)
+                  && !background?.skills.includes(s) && !speciesSkills.includes(s)))
+                  .map(s => <option key={s}>{s}</option>)}
+              </select>
+            ))}
           </div>
         )}
       </>)}
@@ -1130,9 +1181,9 @@ export default function Builder() {
       </>)}
 
       {step === "background" && (<>
-        <div className="bld-intro"><h2>Hintergrund wählen</h2><p className="muted">Bringt Skills, einen Feat und Attributsboni.</p></div>
-        {background && !browse ? pickedCard("var(--gold)", BACKGROUND_META[background.name]?.icon ?? "📜", background.name,
-          [background.skills.join(", "), background.feat && `Feat: ${background.feat}`].filter(Boolean).join(" · ") || "Homebrew") : (
+        <div className="bld-intro"><h2>Hintergrund wählen</h2><p className="muted">{R.id === "5e-2014" ? "Dein Hintergrund gibt dir zwei Skills und ein Merkmal." : "Bringt Skills, einen Feat und Attributsboni."}</p></div>
+        {background && !browse ? pickedCard("var(--gold)", BACKGROUND_META[background.name]?.icon ?? "📜", background.name || CUSTOM_BACKGROUND.name,
+          [background.skills.join(", "), background.feat && `Feat: ${background.feat}`].filter(Boolean).join(" · ") || (usingCustom ? "SRD 5.1" : "Homebrew")) : (
           <div className="bld-grid">
             {visibleBackgrounds.map((b) => (
               <ChoiceCard key={b.name} color="var(--gold)" icon={BACKGROUND_META[b.name]?.icon ?? "📜"} title={b.name}
@@ -1147,6 +1198,13 @@ export default function Builder() {
                 ]} />
               </ChoiceCard>
             ))}
+            {offerCustom && <ChoiceCard color="var(--gold)" icon="📜" title={CUSTOM_BACKGROUND.name}
+              meta="2 Skills · 2 Kenntnisse · 1 Merkmal" blurb="Gestalte deine Herkunft nach SRD 5.1."
+              selected={usingCustom} open={openCard === "custom"}
+              onToggle={() => setOpenCard(openCard === "custom" ? "" : "custom")}
+              onChoose={() => chooseBackground("", true)} chooseLabel="Hintergrund wählen">
+              <p>Wähle später das Acolyte-Paket oder Startgold anstelle beider Ausrüstungspakete.</p>
+            </ChoiceCard>}
             {homebrewBackgrounds.map((e) => (
               <ChoiceCard key={`hb-${e.name}`} color="var(--surface-2)" icon="📜" title={e.name}
                 meta={`Homebrew · ${e.source}`} blurb={shortLine(e.entriesText)}
@@ -1158,6 +1216,9 @@ export default function Builder() {
             ))}
           </div>
         )}
+        {usingCustom && !browse && <CustomBackground name={customName} skills={customSkills} details={details}
+          species={speciesName} granted={granted} allowGM={allowGM} problem={customProblem}
+          setName={setCustomName} setSkills={setCustomSkills} setDetails={setDetails} />}
         {originList && !browse && <MagicInitiateChoice list={originList} value={initiatePicks} onChange={setInitiateDraft} disabled={!!savedInitiate} />}
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
@@ -1205,12 +1266,12 @@ export default function Builder() {
                 🎲 {goldSpec.count}d{goldSpec.sides} × {goldSpec.mult} würfeln (einmalig){goldMode === "class" ? ` – sonst Durchschnitt ${R.startingGold(className).fixed} GP` : ""}
               </button>
             ))} />
-          {bgPkgs.length > 0 && srdBackground && (
+          {bgPkgs.length > 0 && kitName && (
             <StartingEquipmentChoice edition={R.id} catalog={catalog} testId="background-equipment"
-              title={`Hintergrund: ${srdBackground.name}`} icon={<span aria-hidden>{BACKGROUND_META[srdBackground.name]?.icon ?? "📜"}</span>}
+              title={`Hintergrund: ${kitName}`} icon={<span aria-hidden>{BACKGROUND_META[kitName]?.icon ?? "📜"}</span>}
               packages={bgPkgs} value={bgEquip} onChange={setBgEquip} />
           )}
-          {classPkg?.dropsBackground && srdBackground && backgroundPackages(R.id, srdBackground.name).length > 0 && (
+          {classPkg?.dropsBackground && kitName && backgroundPackages(R.id, kitName).length > 0 && (
             <p className="bld-hint">Mit Startgold entfällt laut SRD 5.1 auch die Ausrüstung des Hintergrunds.</p>
           )}
           {!background && <p className="bld-hint">Wähle einen Hintergrund, um auch seine Ausrüstung zu erhalten.</p>}
@@ -1328,7 +1389,7 @@ export default function Builder() {
                 <div className="bld-summary-line">
                   Level {level}{speciesName && ` · ${speciesName}`}{className && ` · ${className}`}{chosenSubclass && ` (${chosenSubclass})`}
                 </div>
-                {backgroundName && <div className="muted">Hintergrund: {backgroundName}</div>}
+                {background && <div className="muted">Hintergrund: {background.name}</div>}
               </div>
             </div>
             <div className="bld-stats">
@@ -1383,7 +1444,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && !initiateDone) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

@@ -267,3 +267,10 @@ button.bld-ab:hover { border-color: var(--gold); }
 }
 .bld-ab-mod.empty { background: transparent; border-style: dashed; color: var(--ink); opacity: .55; font-size: 12px; font-weight: 500; }
 .bld-spell-lvl { width: 48px; height: 44px; } .bld-spell-lvl small { font-size: 8px; letter-spacing: .2px; } .bld-spell-more, .bld-spell-full { margin-left: 72px; } .bld-spell-full { padding-left: 0; }
+
+/* SRD 5.1 custom background */
+.custom-bg label { display: grid; gap: 6px; min-width: 0; font-weight: 600; }
+.custom-bg :is(input:not([type=checkbox]), select, textarea) { width: 100%; min-width: 0; }
+.custom-bg-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; }
+.custom-bg .custom-bg-confirm { display: flex; align-items: center; gap: 10px; }
+.custom-bg .custom-bg-confirm input { flex: none; width: 18px; height: 18px; }

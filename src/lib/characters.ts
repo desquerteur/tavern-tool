@@ -1,6 +1,7 @@
 import {
   addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from "firebase/firestore";
+import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
 import { pendingEditFields, reviewedPendingEdit } from "./pendingEdits";
@@ -76,6 +77,14 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
     const current = (await tx.get(target)).data() as Character | undefined;
     if (!current) throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
     const applied = pendingEditFields(current, pending, uid, await loadRules(current.ruleset));
+    const after = { ...current, ...applied };
+    if (current.campaignId && after.customBackground && ["background", "customBackground", "backgroundSkills"].some(k => Object.hasOwn(applied, k))) {
+      const campaign = (await tx.get(doc(db, "campaigns", current.campaignId))).data();
+      if (!campaign || !customAllowed(after.ruleset ?? "", campaign.settings?.allowedBackgrounds)
+        || !validCustomSheet(after, campaign.settings?.allowHomebrew ?? campaign.allowHomebrew ?? false)) {
+        throw new Error("Der eigene Hintergrund passt nicht zu den aktuellen Kampagnenregeln.");
+      }
+    }
     tx.update(target, {
       ...Object.fromEntries(Object.entries(applied).map(([key, value]) => [key, value === undefined ? deleteField() : value])),
       pendingEdit: deleteField(), updatedAt: Date.now(),
@@ -108,6 +117,7 @@ export const FIELD_LABELS: Record<string, string> = {
   loreSpells: "College of Lore · Zauber",
   savantSpells: "Evocation Savant · Spellbook",
   weaponMasteries: "Weapon Mastery", items: "Inventar", coins: "Geldbeutel",
+  backgroundSkills: "Hintergrund-Skills", customBackground: "Eigener Hintergrund",
   name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", magicInitiate: "Magic Initiate", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",

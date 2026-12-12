@@ -1,3 +1,5 @@
+import { CustomBackgroundSummary } from "../components/CustomBackground";
+import { validCustomSheet } from "../rules/customBackground";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
 import { initiateList, MAGIC_INITIATE, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { claimMagicInitiate, commitInitiateChoice } from "../lib/magicInitiatePlay";
@@ -1566,11 +1568,15 @@ export default function Sheet() {
 
   const backgroundPanel = (
     <div className="sh-panel">
-      <dl className="sh-dl">
+      <dl className="sh-dl sh-background">
         <dt>Background</dt><dd>{c.background || "–"}</dd>
-        {background && <><dt>Origin Feat</dt><dd>{background.feat}</dd></>}
+        {background?.feat && <><dt>Origin Feat</dt><dd>{background.feat}</dd></>}
         {background && <><dt>Skill Proficiencies</dt><dd>{background.skills.join(", ")}</dd></>}
-        {background && <><dt>Ability Scores</dt><dd>{background.abilities.map((a) => ABBR[a]).join(", ")}</dd></>}
+        {R.id === "5e-2014" && !background && Array.isArray(c.backgroundSkills) && <>
+          <dt>Skills</dt><dd>{c.backgroundSkills.join(", ")}</dd>
+          {c.customBackground && validCustomSheet(c, true) && <CustomBackgroundSummary details={c.customBackground} />}
+        </>}
+        {!!background?.abilities.length && <><dt>Ability Scores</dt><dd>{background.abilities.map((a) => ABBR[a]).join(", ")}</dd></>}
         <dt>Species</dt><dd>{c.species}{species ? ` · Speed ${species.speed} ft` : ""}</dd>
         <dt>Class</dt><dd>{c.className} {c.level}{cls ? ` · Hit Die d${cls.hitDie}` : ""}</dd>
         <dt>Saving Throws</dt><dd>{saves.map((a) => ABILITY_NAMES[a]).join(", ") || "–"}</dd>

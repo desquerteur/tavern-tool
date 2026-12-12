@@ -1079,3 +1079,9 @@ describe("SRD starting equipment and 2024 Weapon Mastery", () => {
   ok("solo rebuild to Wizard removes kinds", () => update("p1", SOLO, { className: "Wizard", weaponMasteries: deleteField() }));
   no("solo: switching the edition keeps kinds", () => update("p1", SOLO, { ruleset: "5e-2014" }));
 });
+
+describe("Custom background mechanics are campaign locked", () => {
+  no("player edits custom background text", () => update("p1", CH1, { customBackground: { feature: "new" } }));
+  no("player changes background skills during level-up", () => update("p1", CH1, { level: 4, backgroundSkills: ["Nature", "Arcana"] }));
+  ok("DM approves background fields", () => update("dm", CH1, { backgroundSkills: ["Nature", "Arcana"], customBackground: {} }));
+});

@@ -221,3 +221,14 @@ On the Actions sheet, retain the existing accent checkboxes, muted 12px recharge
 line separators. Wrap desktop counters after four boxes. Through 540px the label spans a full
 row above the controls, with 30px boxes and 36px-high actions. Large pools use a centered
 68px-wide numeric field for remaining uses, followed by the maximum.
+
+## Custom background (2014)
+
+Use the existing gold parchment choice card, dark builder surface, inherited
+font, muted help text and pressed skill chips. No new artwork or palette.
+Stack labeled controls with 6 px label gaps and 10 px between groups.
+Each knowledge pair uses two equal columns (180 px minimum) and wraps to
+one on narrow phones. GM confirmation uses an 18 px checkbox and 10 px gap.
+On the sheet, preserve line breaks and wrap long text inside the standard
+definition list. At 540 px and below stack labels over values with 4 px gaps
+and 8 px after each value.

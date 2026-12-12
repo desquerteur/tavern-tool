@@ -1,3 +1,4 @@
+import { validCustomSheet } from "../rules/customBackground";
 import { initiateList, validInitiateTransition } from "../rules/magicInitiate";
 import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
@@ -27,7 +28,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
+const deletableKeys = ["backgroundSkills", "customBackground", "subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -55,6 +56,9 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
+    && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))
+    && !validCustomSheet(after, true)) throw invalidEdit();
   // Clear choices invalidated by a rebuild, even if they were selected after the request.
   if (current.landTerrain && !landTerrains(after.ruleset, after.className, after.level, after.subclass).length) {
     fields.landTerrain = undefined;

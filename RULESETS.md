@@ -8,7 +8,7 @@ it. Firestore rejects mismatched attachment and edition changes, including DM
 changes. Legacy tagging is documented in ops/RULESET-MIGRATION.md.
 
 Implemented edition-specific data and calculations:
-- SRD classes, species/races, backgrounds (2014: Acolyte only), spells and class lists.
+- SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
 - Species versus background ability bonuses; racial skill picks.
 - Subclass entry levels and SRD subclass progression; ASI and Epic Boon levels.
 - Spell slots, cantrip and prepared/known counts, average HP, subclass AC.
@@ -170,8 +170,7 @@ most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
 bonus spells. Invocations are free-text
 records; imported/homebrew requirements are not automatically validated.
-Multiclass progression is not supported by this wizard. 2014 custom backgrounds
-are not offered. The Rules page filters bundled and imported entries by active edition. Rules,
+Multiclass progression is not supported by this wizard. The Rules page filters bundled and imported entries by active edition. Rules,
 monsters and items link to the official SRD landing page rather than mixing
 editions. The 2014 sheet leaves fighting style bonuses,
   situational weapon properties, special effects (such as Net restraint), and
@@ -268,3 +267,34 @@ the catalog even before choosing an edition.
 - [SRD 5.1, pp. 37–38](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=37): choose one option at each of levels 3, 7, 11 and 15. These selections are permanent; choices for tiers lost in a rebuild are dormant rather than cleared.
 - [SRD 5.2.1, p. 61](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=61): choose Hunter's Prey at level 3 and Defensive Tactics at level 7. Hunter's Lore and the level 11 and 15 features are fixed. Either or both choices can change when completing an individual Short or Long Rest on the character sheet. If self-rests are disabled, the DM can make the choices from the individual character's sheet. The bulk campaign rest does not make or unlock choices; use the individual rest instead when a Hunter wants to swap.
 - The builder and guided level-up collect choices. Existing sheets without them can fill the missing options without rerunning advancement. Combat triggers, targets, timing and damage application are adjudicated at the table; the Colossus Slayer buttons only roll the chosen damage dice.
+
+## 2014 custom backgrounds
+
+[SRD 5.1, pp. 58–61](https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf#page=60)
+(Wizards of the Coast LLC, CC BY 4.0) provides the customization rule and one sample,
+Acolyte. **Eigener Hintergrund** requires a distinct name, two skills not already
+granted by class or race, two languages or tools, two traits, an ideal, a bond and a flaw.
+The SRD path uses standard languages and *Shelter of the Faithful*. The picker
+excludes Common and the race's fixed language. Players must account for other
+languages and tools they already know, including optional racial picks.
+
+No additional sample backgrounds are bundled. For a tool from another sample,
+a campaign language or a negotiated feature, supply your own short text and
+confirm GM agreement. These notes grant no automatic effects. Campaigns with
+Homebrew off only offer the SRD path; a background allowlist hides customization
+entirely, as does 2024. The campaign join check recognizes a complete SRD
+customization rather than treating its name alone as Homebrew.
+
+Creation uses the Acolyte package and 15 gp alongside class equipment, or
+class starting wealth **instead of both**. Edits never reissue gear. Renaming or switching backgrounds preserves earned
+feature choices, final scores (including ASIs), HP and AC when the class,
+level, subclass, race and score allocation stay unchanged. The sheet
+displays the details under Hintergrund. Switching away removes both
+`backgroundSkills` and `customBackground`. Firestore locks these fields
+like the background name; in locked campaigns the player submits changes
+for DM review. The builder and approval transaction validate choices; the
+database rules enforce the edit lock, not the content of free text.
+
+Regression: `node --import ./tests/ts-hooks.mjs --test tests/custom-background.test.ts`
+and `node scripts/custom-background-e2e.mjs <output-directory>` with the isolated
+demo-tavern emulators (Auth 9099, Firestore 8089) and emulator Vite on port 8080.

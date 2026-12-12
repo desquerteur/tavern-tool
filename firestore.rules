@@ -56,7 +56,7 @@ service cloud.firestore {
     }
     // Character fields that only change through the builder (mechanics) ...
     function lockedKeys() {
-      return ['className', 'species', 'background', 'savingThrows', 'skillProficiencies',
+      return ['className', 'species', 'background', 'backgroundSkills', 'customBackground', 'savingThrows', 'skillProficiencies',
               'abilityMethod', 'abilityBase', 'abilityBonus', 'abilitySlots', 'abilityRolls', 'rollScope'];
     }
     // ... and the ones a level-up (level + 1) may change as well.

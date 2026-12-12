@@ -49,6 +49,7 @@ export interface Character {
   species: string;        // SRD 5.2 "species" (race)
   background: string;
   backgroundSkills?: string[];
+  customBackground?: import("../rules/customBackground").BackgroundDetails;
   level: number;
   abilities: Abilities;   // final scores incl. bonuses
   maxHp: number;
@@ -105,7 +106,7 @@ export interface HistoryEntry {
 }
 
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
-export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "savingThrows", "skillProficiencies",
+export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "backgroundSkills", "customBackground", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp", "weaponMasteries"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices", "magicInitiate"];
