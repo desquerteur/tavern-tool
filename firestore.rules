@@ -304,6 +304,13 @@ service cloud.firestore {
             'Sorcery Points', 'Eldritch Master', 'Mystic Arcanum 6', 'Mystic Arcanum 7',
             'Mystic Arcanum 8', 'Mystic Arcanum 9', 'Breath Weapon', 'Relentless Endurance']));
     }
+    // On the narrow revised rest paths permission, cleared slots, casts,
+    // concentration and restedUses are already required for any credit change.
+    // The corresponding fill/short-rest paths cannot touch this field.
+    function restCreditOk(d) {
+      let n = d.get('pendingHitDiceRecovery', 0);
+      return n == 0 || ('progression' in d && n is int && n > 0 && n <= d.level);
+    }
     function recoveryOk(uid, d) {
       let n = d.get('pendingHitDiceRecovery', 0);
       return n == 0 || ('progression' in d && n is int && n > 0 && n <= d.level
@@ -444,6 +451,7 @@ service cloud.firestore {
       function wizardRestWrite(uid, before, after, keys) {
         let cid = before.get('campaignId', null);
         let primary = before.get('className', '') == 'Wizard';
+        let level = starterLevel(before);
         return keys.hasOnly([primary ? 'spells' : 'progression', 'updatedAt', 'currentHp', 'tempHp',
             'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent',
             'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
@@ -454,11 +462,11 @@ service cloud.firestore {
           && ((isOwner(uid) && maySelfRest(uid, cid))
             || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
           && (primary
-            ? starterLevel(before) is int && starterLevel(before) >= 1 && starterLevel(before) <= 20
+            ? level is int && level >= 1 && level <= 20
               && wizardExchange(before.spells, after.spells)
             : secondaryWizardExchange(before.progression, after.progression))
           && restedUses(before, after)
-          && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, after));
+          && (!('pendingHitDiceRecovery' in keys) || restCreditOk(after));
       }
       allow update: if 'spellCasts' in request.resource.data && request.resource.data.level == resource.data.level
         && signedIn() && changed().hasAny(['spells','progression'])
@@ -757,8 +765,7 @@ service cloud.firestore {
             ? ((!('skill' in row) || entrySkill(p.last,row.skill,version))
               && (!('instrument' in row) || (p.last == 'Bard' && row.instrument in
                 ['Bagpipes','Drum','Dulcimer','Flute','Horn','Lute','Lyre','Pan Flute','Shawm','Viol'])))
-            : !row.diff(old).affectedKeys().hasAny(['skill','instrument']))
-          && classPicks(p.last,l,version,old,row);
+            : !row.diff(old).affectedKeys().hasAny(['skill','instrument']));
       }
       function multiStep(b, p, name, l) {
         let prior = b.get('progression', {});
@@ -780,6 +787,7 @@ service cloud.firestore {
         let name = p.last;
         let l = p.levels[name];
         let starter = name == b.className;
+        let previous = starter ? b : b.get('progression',{}).get('secondary',{}).get(name,{});
         let cid = b.get('campaignId',null);
         return b.level is int && b.level >= 1 && d.level is int && d.level == b.level + 1 && d.level <= 20
           && d.get('pendingLevelUp',false) == false && d.get('pendingEdit',null) == null
@@ -791,10 +799,11 @@ service cloud.firestore {
           && (!('abilities' in keys) || l in [4,8,12,16,19] || (name == 'Fighter' && l in [6,14])
             || (name == 'Rogue' && l == 10))
           && (!('magicInitiate' in keys) || initiateChoiceOk(b,d))
-          && (starter ? classPicks(name,l,edition(d),b,d)
-            : (!keys.hasAny(['subclass','features','spells','preparedSpells','expertise','savantSpells',
+          && (starter || (!keys.hasAny(['subclass','features','spells','preparedSpells','expertise','savantSpells',
                 'loreSpells','hunterChoices','landTerrain','landBonusCantrip','weaponMasteries'])
-              && secondaryPicks(p,b.get('progression',{}).get('secondary',{}).get(name,{}),edition(d),l)));
+              && secondaryPicks(p,previous,edition(d),l)))
+          // Expand the full class validation tree once, for the advancing track only.
+          && classPicks(name,l,edition(d),previous,starter ? d : p.secondary[name]);
       }
 
       allow create: if isOwner(uid) && request.resource.data.get('pendingLevelUp',false) == false
@@ -826,16 +835,16 @@ service cloud.firestore {
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
       allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || recoveryOk(uid, request.resource.data))
+        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data))
         && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
         && landLongRest(uid, resource.data, request.resource.data);
       // This separate route can never carry a level-up/rebuild or another subclass's state.
       allow update: if 'hunterRestAt' in request.resource.data && signedIn() && changed().hasAny(['hunterRestAt']) && hunterRestWrite(uid)
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || recoveryOk(uid, request.resource.data));
+        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Weapon Mastery outside a level-up, also in a DM-controlled campaign: fill missing kinds or a Long Rest
       // change. Its own narrow route, so a rest does not pay for the full owner rule below.
       allow update: if 'weaponMasteries' in request.resource.data && isOwner(uid) && masteryWrite(uid)
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || recoveryOk(uid, request.resource.data));
+        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Ordinary owner and DM writes share the same progression, inventory,
       // edition and class invariants. Compile that validation tree only once.
       allow update: if signedIn() && ordinaryUpdate(uid, changed(), request.resource.data);
