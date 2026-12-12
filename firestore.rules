@@ -471,9 +471,6 @@ service cloud.firestore {
       function itemsShape(d) {
         return !('items' in d) || (d.items is list && d.items.size() <= 100);
       }
-      function itemsUpdateOk() {
-        return !changed().hasAny(['items']) || itemsShape(request.resource.data);
-      }
       // Character fields that only change through the builder (mechanics) ...
       function lockedKeys() {
         return ['className', 'species', 'background', 'backgroundSkills', 'customBackground', 'savingThrows', 'skillProficiencies',
@@ -839,13 +836,20 @@ service cloud.firestore {
       // change. Its own narrow route, so a rest does not pay for the full owner rule below.
       allow update: if 'weaponMasteries' in request.resource.data && isOwner(uid) && masteryWrite(uid)
         && (!changed().hasAny(['pendingHitDiceRecovery']) || recoveryOk(uid, request.resource.data));
-      // Owner: free outside a campaign or with "freies Bearbeiten"; otherwise play changes, a level-up
-      // (level + 1) and a pendingEdit request for the DM, but no other mechanical change.
-      allow update: if isOwner(uid) && ownerUpdate(uid,changed(),request.resource.data);
-      function ownerUpdate(uid,keys,d) {
-        return stableProgression(keys,d)
-          && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid,d))
-          && (!('items' in keys) || itemsShape(d)) && (!('campaignId' in keys) || campaignIdOk(uid)) && edition(d) == edition(resource.data)
+      // Ordinary owner and DM writes share the same progression, inventory,
+      // edition and class invariants. Compile that validation tree only once.
+      allow update: if signedIn() && ordinaryUpdate(uid, changed(), request.resource.data);
+      function ordinaryUpdate(uid, keys, d) {
+        return stableProgression(keys, d)
+          && ((request.auth.uid == uid && ownerEdit(uid, keys, d)) || dmEdit(uid, keys, d))
+          && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, d))
+          && (!('items' in keys) || itemsShape(d)) && edition(d) == edition(resource.data)
+          && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
+          && masteryUpdateOk() && initiateChoiceOk(resource.data, d);
+      }
+      // Outside free editing, play, a single level and DM proposals remain available.
+      function ownerEdit(uid, keys, d) {
+        return (!('campaignId' in keys) || campaignIdOk(uid))
           && (!('pendingLevelUp' in keys) || d.get('pendingLevelUp', false) == false)
           // A pristine non-Land sheet cannot have Land state to validate. Include removals
           // and the timestamp so an existing grant or lock cannot be silently discarded.
@@ -858,21 +862,15 @@ service cloud.firestore {
               && (!keys.hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
                   || firstSubclassOnly())))
-        && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && masteryUpdateOk()
-        && initiateChoiceOk(resource.data, request.resource.data)
         && (!('usesUsed' in keys) || initiateUseOk(uid, resource.data, d, false));
       }
-      // The DM also uses the dedicated advancement route for class progression.
-      allow update: if signedIn() && resource.data.campaignId is string
-        && isCampaignDM(resource.data.campaignId)
-        && uid in campaign(resource.data.campaignId).members
-        && stableProgression(changed(),request.resource.data)
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || recoveryOk(uid,request.resource.data))
-        && !changed().hasAny(['ownerId', 'campaignId']) && itemsUpdateOk() && edition(request.resource.data) == edition(resource.data)
-        && hunterUpdateOk() && landStateUpdateOk() && sporesUpdateOk(uid) && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk() && masteryUpdateOk()
-        && initiateChoiceOk(resource.data, request.resource.data)
-        && initiateUseOk(request.auth.uid, resource.data, request.resource.data, true) && (!changed().hasAny(['landRestAt'])
-          || (revisedLand(request.resource.data) && request.resource.data.get('landRestAt', null) == request.time));
+      function dmEdit(uid, keys, d) {
+        let cid = resource.data.get('campaignId', null);
+        return cid is string && isCampaignDM(cid) && uid in campaign(cid).members
+          && !keys.hasAny(['ownerId', 'campaignId']) && landStateUpdateOk() && sporesUpdateOk(uid)
+          && initiateUseOk(request.auth.uid, resource.data, d, true)
+          && (!('landRestAt' in keys) || (revisedLand(d) && d.get('landRestAt', null) == request.time));
+      }
 
       // Change log: owner and DM add entries, nobody edits them. Deleted only with the character (owner,
       // after the character doc is gone) or with the account (owner, or the author of the entry).
