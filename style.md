@@ -305,3 +305,10 @@ Use two wrapping, pressed-state chips above the bonus rows, labeled
 beside a single +1 badge. Wider homebrew pools use three independent
 selections. Keep incomplete and over-cap feedback beside the controls,
 and repeat it on the final review step.
+
+## Fighter and Champion styles
+
+Use a stacked class card shared between creation and advancement. Distinguish
+the current style, optional exchange and Champion grant with separate labels.
+Native selects keep the 390 px view compact. Show a short muted description
+below each new selection and list changes in the level-up summary.

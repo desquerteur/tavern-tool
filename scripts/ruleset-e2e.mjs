@@ -52,6 +52,7 @@ async function build(p, name, edition, solo, cls = "Fighter") {
     await b(p,label).click();
   };
   await choose(cls,"Klasse wählen");
+  if (cls === "Fighter") await p.getByLabel("Fighting Style", { exact: true }).selectOption("Defense");
   for (const skill of cls === "Cleric" ? ["History", "Medicine"] : ["Athletics", "Perception"]) await b(p,skill).click();
   if (cls === "Cleric") await b(p,"Life Domain").click();
   await next();
@@ -96,6 +97,7 @@ try {
   const char = async id => (await read(path(id),a)).fields;
   const old = await build(p,"QA Hill Fighter",2014,true);
   let c = await char(old);
+  assert(c.features.arrayValue.values.some(f => f.stringValue === "Defense (Fighting Style)"));
   assert.equal(c.ruleset.stringValue,"5e-2014");
   assert.equal(c.species.stringValue,"Hill Dwarf");
   assert.equal(+c.abilities.mapValue.fields.con.integerValue,+c.abilityBase.mapValue.fields.con.integerValue+2);
@@ -104,6 +106,7 @@ try {
   console.log("PASS signed-in 2014 creation, racial bonus and no Origin Feat");
   const fresh = await build(p,"QA Revised Fighter",2024,true);
   c = await char(fresh);
+  assert(c.features.arrayValue.values.some(f => f.stringValue === "Defense (Fighting Style)"));
   assert.equal(c.ruleset.stringValue,"5e-2024");
   assert(c.features.arrayValue.values.some(f=>f.stringValue.includes("Magic Initiate")));
   assert.equal(+c.abilities.mapValue.fields.int.integerValue,+c.abilityBase.mapValue.fields.int.integerValue+2);
@@ -146,6 +149,7 @@ try {
   await p.getByRole("link",{name:/Neuen Charakter erstellen/}).click();
   const linked = await build(p,"QA Campaign Fighter",2014,false);
   c = await char(linked);
+  assert(c.features.arrayValue.values.some(f => f.stringValue === "Defense (Fighting Style)"));
   assert.equal(c.ruleset.stringValue,"5e-2014");
   assert.equal(c.campaignId.stringValue,cid);
   const camp = (await read("campaigns/"+cid,a)).fields;

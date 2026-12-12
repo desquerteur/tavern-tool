@@ -95,6 +95,7 @@ async function build(p, a) {
   });
   await next();
   await pick("Fighter", "Klasse wählen");
+  await p.getByLabel("Fighting Style", { exact: true }).selectOption("Defense");
   for (const skill of ["Athletics", "Perception"]) await b(p, skill).click();
   await next();
   await pick("Elf", "Spezies wählen");
@@ -118,6 +119,7 @@ async function build(p, a) {
   await open(p, id, name);
   await feat(p).waitFor();
   const stored = await request(doc(a, id), a);
+  assert(stored.features.arrayValue.values.some(f => f.stringValue === "Defense (Fighting Style)"));
   assert.deepEqual(stored.spells.arrayValue?.values ?? [], []);
   assert.equal(map(stored, "magicInitiate").ability.stringValue, "cha");
   return id;

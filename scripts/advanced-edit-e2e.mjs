@@ -161,6 +161,8 @@ try {
   // A lower-level rebuild must not inherit untiered bonuses and choices from level 19.
   await p.goto(base + "/builder/" + id);
   await p.locator(".bld-level select").selectOption("1");
+  await step("Klasse");
+  await p.getByLabel("Fighting Style", { exact: true }).selectOption("Archery");
   await step("Fertig");
   await click(p, "Speichern");
   await p.waitForURL("**/sheet/" + id);
@@ -169,6 +171,7 @@ try {
   assert.equal(Number(lowered.abilities.mapValue.fields.dex.integerValue), 15);
   const tags = lowered.features.arrayValue.values.map(v => v.stringValue);
   assert(tags.includes("Alert (Feat)"));
+  assert(tags.includes("Archery (Fighting Style)"));
   for (const tag of ["Defense (Fighting Style)", "Grappler (Feat)", "Boon of Combat Prowess (Feat)"]) {
     assert(!tags.includes(tag), tag);
   }
@@ -186,6 +189,8 @@ try {
   await seed(capped);
   await p.goto(base + "/builder/" + id);
   await p.locator(".bld-level select").selectOption("1");
+  await step("Klasse");
+  await p.getByLabel("Fighting Style", { exact: true }).selectOption("Archery");
   await step("Fertig");
   assert(await p.getByRole("button", { name: "Speichern", exact: true }).isDisabled());
   await p.getByText(/Ein Hintergrundbonus darf keinen Wert über 20 erhöhen/).waitFor();

@@ -82,6 +82,7 @@ try {
       await next(p);
     }
     await pick(p, "Fighter", "Klasse wählen");
+    await p.getByLabel("Fighting Style", { exact: true }).selectOption("Defense");
     if (mobile) await b(p, "Champion").click();
     for (const skill of ["Athletics", "Survival"]) await b(p, skill).click();
     await next(p);
@@ -130,6 +131,7 @@ try {
     const id = new URL(p.url()).pathname.split("/").at(-1);
     const target = path(player, id);
     const saved = await request(target, player);
+    assert(saved.features.includes("Defense (Fighting Style)"));
     assert.deepEqual(saved.backgroundSkills, ["Arcana", "History"]);
     assert.deepEqual(saved.skillProficiencies, ["Arcana", "History", "Athletics", "Survival", ...(mobile ? [] : ["Nature"]), "Perception"]);
     const differences = await p.evaluate(async sheet => {
@@ -150,7 +152,7 @@ try {
     await shot(p, width + "-sheet");
     let beforeEdit = saved;
     if (mobile) {
-      // Advance the actual character, then emulate a recorded style, damage and an AC adjustment.
+      // Advance the actual character, then emulate damage and an AC adjustment.
       await b(p, "Level Up").click();
       await keepStartingClass(p);
       const wizard = p.getByRole("dialog", { name: "Stufenaufstieg" });
@@ -165,9 +167,10 @@ try {
         const { updateCharacterFields } = await import("/src/lib/characters.ts");
         await updateCharacterFields(uid, id, fields, advanced);
       }, { uid: player.localId, id, advanced, fields: {
-        features: [...advanced.features, "Defense (Fighting Style)"], ac: advanced.ac + 1, currentHp: advanced.currentHp - 5,
+        ac: advanced.ac + 1, currentHp: advanced.currentHp - 5,
       } });
-      beforeEdit = await persisted(target, player, x => x.features.includes("Defense (Fighting Style)"));
+      beforeEdit = await persisted(target, player, x => x.ac === advanced.ac + 1 && x.currentHp === advanced.currentHp - 5);
+      assert(beforeEdit.features.includes("Defense (Fighting Style)"));
     }
     const assertPreserved = sheet => {
       for (const k of ["abilities", "abilityBase", "abilityBonus", "abilitySlots", "features", "level", "ac", "maxHp",

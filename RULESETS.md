@@ -17,7 +17,7 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | Human Versatile and high-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Divine and Primal Orders | advancement, pending-edits, feat-eligibility, class-order | First-level styles, extra skills and some feat spells |
+| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap | Wizard rest exchanges, style cantrips and conditional effects |
 
@@ -89,8 +89,8 @@ Implemented edition-specific data and calculations:
   initiative) from Fighter 7; revised Champion grants advantage on Initiative
   and Athletics from Fighter 3. Use character-sheet initiative for these effects;
   the manual initiative tracker takes raw combatant values, not character sheets.
-  Running long-jump distance, the revised critical-hit movement, additional fighting
-  styles, Heroic Warrior, Survivor, and turn-based effects are not automated.
+  Running long-jump distance, the revised critical-hit movement, conditional style
+  effects, Heroic Warrior, Survivor, and turn-based effects are not automated.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
 - Guided single-level advancement: locked HP die, subclass, ASI/feat, expertise,
   fighting style, Metamagic/invocation records, spell additions/swap and summary.
@@ -504,3 +504,19 @@ only, so reversing the move can restore it. Rebuilding at a different
 level clears this allowance. Old sheets may keep an incomplete
 allocation. Sheets with only final scores use manual editing instead of
 receiving background bonuses a second time.
+
+## Fighter and Champion styles
+
+SRD 5.1 pp. 24–25 and 5.2.1 pp. 47, 49, 87–88. A new Fighter selects a
+style at Fighter 1, including on multiclass entry. Champion adds a distinct
+choice at Fighter 10 (2014) or Fighter 7 (2024). Guided advancement permits
+replacing the initial 2024 Fighter choice on a further Fighter level, not on
+another class's level. The Champion choice and styles taken as feats are
+separate. A released style is eligible for the new Champion grant.
+
+Style tags stay on the granting class. Older sheets without a recorded
+choice can defer completion. A single unqualified style on an older
+high-level Champion is not automatically considered exchangeable. A
+rebuild below that threshold asks for a fresh first choice if its origin
+was ambiguous. If all supported styles are already owned, a notice
+replaces the impossible mandatory pick. Style descriptions are reminders, not automated bonuses.

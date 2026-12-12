@@ -88,6 +88,7 @@ try {
   await m.getByRole("button", { name: /Regeln 2024/ }).click();
   await next(m);
   await pick(m, "Fighter", "Klasse wählen");
+  await m.getByLabel("Fighting Style", { exact: true }).selectOption("Defense");
   for (const skill of ["Perception", "Survival"]) await b(m, skill).click();
   await next(m);
   await pick(m, "Elf", "Spezies wählen");
@@ -123,6 +124,7 @@ try {
   await m.getByRole("heading", { name: "Mastery Fighter", exact: true }).waitFor();
   const fighterPath = `users/${player.localId}/characters/${fighterId}`;
   const saved = await request(fighterPath, player);
+  assert(saved.features.includes("Defense (Fighting Style)"));
   assert.deepEqual(saved.weaponMasteries, ["greatsword", "flail", "javelin"]);
   assert.equal(saved.coins.gp, 18);
   assert.equal(saved.ac, 16);

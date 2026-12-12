@@ -1,3 +1,4 @@
+import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
@@ -63,6 +64,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  if (rules && ("features" in fields || "className" in fields || "level" in fields || "subclass" in fields)) checkFighterStyles(rules.id, current, after, "review");
   if (rules && ("features" in fields || "className" in fields)) checkOrders(rules, current, after);
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
     && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))

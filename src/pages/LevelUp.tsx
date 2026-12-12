@@ -1,3 +1,5 @@
+import { FighterStyles } from "../components/FighterStyles";
+import { fighterChoices, withFighterPicks, type FighterPicks } from "../rules/fighterStyles";
 import { ClassOrder } from "../components/ClassOrder";
 import { orderExtra, orderFor, orderOptions, orderTitle, withOrder } from "../rules/classOrder";
 import { eligibleFeat, ownsChoice, styleChoices } from "../rules/featEligibility";
@@ -135,6 +137,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [bonus, setBonus] = useState<LandCantrip | undefined>(c.landBonusCantrip);
   const [openSub, setOpenSub] = useState<string>();
   const [asi, setAsi] = useState<AsiState>({ kind: "asi", split: "2" });
+  const [fighterDraft, setFighterDraft] = useState<FighterPicks>({});
   const [style, setStyle] = useState<string>();
   const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
   const [metaEdit, setMetaEdit] = useState<string[]>();
@@ -202,7 +205,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const masteryAdded = masteryPicks.filter((m) => !masteryNow.includes(m));
   const carriedWeapons = (Array.isArray(c.items) ? c.items : []).flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
-  const styleFeature = mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
+  const styleFeature = c.className !== "Fighter" && mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
   const allFeatures = advance?.features ?? features;
   const styleOptions = styleChoices(R.id, c.className, allFeatures);
 
@@ -320,6 +323,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
 
   // Recheck the draft against the final spell list, including any changes made after going back.
   const selectedFeat = asiStep && asi.kind === "feat" && asi.feat ? [asi.feat + " (Feat)"] : [];
+  const fighter = c.className === "Fighter" ? fighterChoices(R.id, c, next, chosenSub,
+    [...allFeatures, ...selectedFeat], fighterDraft, mode === "level") : undefined;
   const invocationInput = invocationStep ? {
     rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
     otherFeatures: [...(advance?.features ?? features), ...selectedFeat],
@@ -351,6 +356,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         return (mode !== "subclass" || (loreDone && savantDone))
           && (!allowOrder || c.level > 0 || !!order)
           && (!advance || advance.trainingDone(entry))
+          && !fighter?.problem
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && !metaError
@@ -404,6 +410,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       const diffs = ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => `${ABBR[a]} +${newAbilities[a] - c.abilities[a]}`);
       out.push(asi.kind === "feat" ? `Feat: ${asi.feat}${diffs.length ? ` (${diffs.join(", ")})` : ""}` : `Attribute: ${diffs.join(", ")}`);
     }
+    if (fighter?.changed && fighter.first && fighter.first !== fighter.previous.first)
+      out.push("Fighting Style: " + (fighter.previous.first ? fighter.previous.first + " → " : "") + fighter.first);
+    if (fighter?.changed && fighter.champion && !fighter.previous.champion) out.push("Champion: " + fighter.champion);
     if (style) out.push(`Fighting Style: ${style}`);
     if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
@@ -452,6 +461,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
     else if (hasMeta && metaEdit) patch.features = withMeta([...features, ...addedFeatures], metamagic);
     else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
+    if (fighter?.changed) patch.features = withFighterPicks(patch.features ?? features, fighter);
     if (hasArcanum && arcanumEdit) patch.features = withArcanum(patch.features ?? features, arcana);
     if (mode === "level" && (newSpells.length || swapped || swappedCantrip || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
@@ -474,7 +484,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!fighter?.changed || !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -666,6 +676,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           ))}
         </ul>
       )}
+      {fighter && <FighterStyles model={fighter} onChange={setFighterDraft} />}
       {styleFeature && styleOptions.length > 0 && (
         <div className="bld-options">
           <h3>Fighting Style <span className="bld-count">{style ? 1 : 0}/1</span></h3>

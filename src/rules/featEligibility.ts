@@ -11,6 +11,7 @@ const hasFeature = (rules: RulesEngine, tracks: readonly ClassLevel[], feature: 
 
 export function ownsChoice(features: readonly string[], name: string) {
   return features.includes(name + " (Feat)") || features.includes(name + " (Fighting Style)")
+    || features.includes(name + " (Champion Fighting Style)")
     || features.includes("Lessons of the First Ones: " + name + " (Eldritch Invocation)");
 }
 
