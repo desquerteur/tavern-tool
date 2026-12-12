@@ -257,13 +257,29 @@ is active; for Arcane Apotheosis, skip the debit for the free option.
 Tests: `tests/metamagic.test.ts` and `scripts/metamagic-e2e.mjs` with the same
 isolated emulators as the Warlock tests.
 
+## Bard Magical Secrets
+
+| Source | New choices | Exchange on Bard level-up |
+| --- | --- | --- |
+| SRD 5.1 pp. 11–13 | Two at Bard 10/14/18, including cantrips, from any SRD class. They use spells known; grade caps 5/7/9. | One leveled spell back to the Bard list. |
+| SRD 5.2.1 pp. 31–33, 35 | From Bard 10, prepared increases can use Bard, Cleric, Druid and Wizard lists. No bonus pair. | One prepared spell from those lists; independently, one Bard cantrip for another. |
+
+The builder and free editor check whether off-list choices fit the historical
+grade and count limits. They reconstruct a possible allocation, not an actual
+acquisition history: ordinary Bard-list picks need no provenance tag. The
+wizard also checks the current Bard step, not total multiclass slots. College
+of Lore choices remain separate; no new persisted fields or migration.
+Custom spells do not have a verified class history. See
+`tests/bard-secrets.test.ts`, `scripts/bard-secrets-e2e.mjs` and
+`scripts/bard-lore-e2e.mjs` (local emulators only).
+
 ## Deliberate limits
 
 This is a guided SRD workflow, not a complete automated VTT rules
 implementation. Only the listed effects are automated. Counters automate recovery, not eligibility or action costs. Feats,
 invocations and many class/subclass choices still require manual adjudication
 (see above for Weapon Mastery and other supported features). Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
-Elective additional spells (e.g. Evoker), class-level Bard Magical Secrets and
+Elective additional spells outside the guided workflows and
 most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
 bonus spells. Imported/homebrew requirements are not automatically validated.

@@ -1,3 +1,4 @@
+import { bardSecrets, secretGain } from "../rules/bardSecrets";
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
 import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
 import type { AdvancementPolicy } from "../rules/multiclass";
@@ -93,7 +94,7 @@ export default function LevelUp(p: LevelUpProps) {
   try { advance = classAdvance(rules, c, target, policy); }
   catch (e) { return chooser((e as Error).message); }
   return <LevelWizard key={JSON.stringify([c.id, c.level, rules.id, target])} {...p} c={advance.current}
-    {...(advance.mixed && { allowImported: false, imported: [], homebrewSpells: [] })}
+    {...(advance.mixed && { allowImported: false, imported: [], homebrewSpells: p.homebrewSpells.filter(h => advance.current.spells.includes(h.name)) })}
     advance={advance} onReselect={() => setTarget(undefined)} />;
 }
 
@@ -133,6 +134,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [initiateDraft, setInitiateDraft] = useState<MagicInitiate>();
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [swapOut, setSwapOut] = useState<string>();
+  const [cantripOut, setCantripOut] = useState<string>();
+  const [cantripIn, setCantripIn] = useState<string>();
   const [swapIn, setSwapIn] = useState<string>();
   const [search, setSearch] = useState("");
   const [lvlFilter, setLvlFilter] = useState<number | "all">("all");
@@ -251,7 +254,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const mayReplaceLore = hasLore && !!c.loreSpells && R.id === "5e-2024" && mode === "level";
   const lorePicks = hasLore ? loreDraft ?? oldLore : [];
   const swapped = swapOut && swapIn ? { out: swapOut, in: swapIn } : undefined;
-  const finalSpells = [...new Set([...spells.filter((s) => s !== swapped?.out), ...newSpells, ...(swapped ? [swapped.in] : [])])];
+  const swappedCantrip = cantripOut && cantripIn ? { out: cantripOut, in: cantripIn } : undefined;
+  const finalSpells = [...new Set([...spells.filter((s) => s !== swapped?.out && s !== swappedCantrip?.out),
+    ...newSpells, ...(swapped ? [swapped.in] : []), ...(swappedCantrip ? [swappedCantrip.in] : [])])];
   const lorePool = hasLore ? loreSpellOptions(R, needsLore ? LORE_LEVEL : next, finalSpells) : [];
   const loreDone = !hasLore || (validLoreSpells(lorePicks, lorePool)
     && (needsLore || (mayReplaceLore ? validDiscoveryReplacement(oldLore, lorePicks) : sameLoreSpells(oldLore, lorePicks))));
@@ -267,25 +272,33 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   if (invocationStep && R.id === "5e-2014") {
     for (const name of previousInvocations.cantrips) known.add(name);
   }
-  const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
-  const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
+  const secrets = mode === "level" ? bardSecrets(R, c.className, next, newAbilities, spells, levelOf) : undefined;
+  const finalSecrets = secrets && bardSecrets(R, c.className, next, newAbilities, finalSpells, levelOf);
+  const grant = secrets ? secretGain(R, next, newAbilities) : 0;
+  const cantripsNow = secrets?.cantrips ?? spells.filter((s) => levelOf(s) === 0).length;
+  const leveledNow = secrets?.known ?? spells.filter((s) => levelOf(s) > 0).length;
   const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
   const leveledNeed = mode !== "level" || !isCaster ? 0 : isWizard ? (advance?.step.spellbookAdditions ?? 2) : Math.max(0, R.spellCount(c.className, next, newAbilities).count - leveledNow);
   const pool = useMemo(() => {
     if (!isCaster) return [];
-    const srd = subclassSpellChoices(R, c.className, gains).filter((s) => s.level <= maxSpell).map((s) => ({
+    const srd = (secrets?.pool ?? subclassSpellChoices(R, c.className, gains)).filter((s) => s.level <= maxSpell).map((s) => ({
       name: s.name, level: s.level, meta: `${s.school} · ${s.castingTime}`, desc: s.description, conc: s.concentration, ritual: s.ritual, hb: false,
     }));
     const hb = p.homebrewSpells.filter((h) => h.level <= maxSpell && !gains.prepared.has(h.name) && !srd.some((s) => s.name === h.name))
       .map((h) => ({ name: h.name, level: h.level, meta: "Homebrew", desc: "", conc: false, ritual: false, hb: true }));
     return [...srd, ...hb];
-  }, [isCaster, c.className, maxSpell, p.homebrewSpells, R, gains]);
+  }, [isCaster, c.className, maxSpell, p.homebrewSpells, R, gains, secrets]);
   const availableCantrips = pool.filter((s) => s.level === 0 && !known.has(s.name));
   const availableLeveled = pool.filter((s) => s.level > 0 && !known.has(s.name));
   const pickedCantrips = newSpells.filter((n) => levelOf(n) === 0);
   const pickedLeveled = newSpells.filter((n) => levelOf(n) > 0);
   const cantripTarget = Math.min(cantripNeed, availableCantrips.length);
   const leveledTarget = Math.min(leveledNeed, availableLeveled.length);
+  const addedCantrips = finalSecrets ? finalSecrets.cantrips - cantripsNow : pickedCantrips.length;
+  const addedKnown = finalSecrets ? finalSecrets.known - leveledNow : pickedLeveled.length;
+  const usedSecrets = secrets ? newSpells.filter(secrets.nonBard).length
+    + Math.max(0, pickedCantrips.filter(n => !secrets.nonBard(n)).length - cantripNeed) : 0;
+  const canSwapCantrip = mode === "level" && R.id === "5e-2024" && c.className === "Bard" && cantripsNow > 0;
   const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
   // A new Wizard knows six spells but cannot prepare the whole book by default.
   const prepareWizard = isWizard && advance?.mixed;
@@ -296,7 +309,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const originList = initiateList(root);
   const oldInitiate = mode === "level" && validInitiate(originList, root.magicInitiate) ? root.magicInitiate : undefined;
   const changedInitiate = initiateDraft && oldInitiate && !sameInitiate(oldInitiate, initiateDraft) ? initiateDraft : undefined;
-  const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
+  const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwapCantrip || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
   // Recheck the draft against the final spell list, including any changes made after going back.
   const selectedFeat = asiStep && asi.kind === "feat" && asi.feat ? [asi.feat + " (Feat)"] : [];
@@ -337,7 +350,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       case "invocations": return !invocationError;
       case "spells":
         return (!prepareWizard || prepared.length === Math.min(preparationLimit, book.length))
-          && loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
+          && loreDone && savantDone && addedCantrips >= cantripTarget && addedKnown >= leveledTarget && (!swapOut || !!swapIn)
+          && (!cantripOut || !!cantripIn) && !finalSecrets?.problem && usedSecrets <= grant;
       default: return true;
     }
   };
@@ -401,6 +415,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
     if (newSavant.length) out.push("Evocation Savant · im Spellbook: " + newSavant.join(", "));
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
+    if (swappedCantrip) out.push("Cantrip getauscht: " + swappedCantrip.out + " → " + swappedCantrip.in);
     if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
     return out;
   };
@@ -426,7 +441,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
     else if (hasMeta && metaEdit) patch.features = withMeta([...features, ...addedFeatures], metamagic);
     else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
-    if (mode === "level" && (newSpells.length || swapped || spells.length !== (c.spells ?? []).length)) {
+    if (mode === "level" && (newSpells.length || swapped || swappedCantrip || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
       if (!isWizard && c.preparedSpells) {
         patch.preparedSpells = [...c.preparedSpells.filter((s) => s !== swapped?.out && !gains.fixed.has(s)), ...pickedLeveled, ...(swapped ? [swapped.in] : [])];
@@ -447,7 +462,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!metaEdit || !!invocationEdit || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -530,7 +545,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
                     ))}
                     {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setInvocationEdit(undefined); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setInvocationEdit(undefined); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}>{o.name} wählen</button>}
                 </div>
               )}
             </div>
@@ -680,7 +695,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   );
 
   const shown = pool
-    .filter((s) => s.name !== swapIn && (!known.has(s.name) || newSpells.includes(s.name)))
+    .filter((s) => s.name !== swapIn && s.name !== cantripIn && (!known.has(s.name) || newSpells.includes(s.name)))
     .filter((s) => (lvlFilter === "all" ? true : s.level === lvlFilter))
     .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
   const renderSpells = () => (
@@ -689,14 +704,20 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         <h2>Zauber</h2>
         <p className="muted">
           {prepareWizard ? `Wähle ${leveledNeed} Zauber für dein Spellbook und bereite daraus deine Zauber vor.`
+            : secrets ? "Wähle die neuen Zauber für diese Bardenstufe."
             : isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
           {" "}Höchster Zaubergrad: {maxSpell}.
         </p>
         {addedPrepared.length > 0 && <p className="muted">{subInfo?.spores ? "Sporen-Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {addedPrepared.join(", ")}.</p>}
       </div>
+      {secrets && <p className="muted" data-testid="bard-secrets">
+        <strong>Magical Secrets:</strong> {secrets.hint}
+        {grant > 0 && <> Noch frei für andere Listen{R.id === "5e-2014" ? " oder zusätzliche Cantrips" : ""}: {Math.min(grant - usedSecrets, Math.max(0, leveledTarget - addedKnown))}.</>}
+        {finalSecrets?.problem && <span role="alert"> {finalSecrets.problem}</span>}
+      </p>}
       <div className="bld-spell-tabs">
-        <div className={`bld-spell-tab${pickedCantrips.length >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{pickedCantrips.length}/{cantripTarget}</strong></div>
-        <div className={`bld-spell-tab${pickedLeveled.length >= leveledTarget ? " full" : ""}`}><span>{isWizard ? "Spellbook" : "Neue Zauber"}</span><strong>{pickedLeveled.length}/{leveledTarget}</strong></div>
+        <div className={`bld-spell-tab${addedCantrips >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{addedCantrips}/{cantripTarget}</strong></div>
+        <div className={`bld-spell-tab${addedKnown >= leveledTarget ? " full" : ""}`}><span>{isWizard ? "Spellbook" : "Neue Zauber"}</span><strong>{addedKnown}/{leveledTarget}</strong></div>
       </div>
       {prepareWizard && <div className="bld-options">
         <h3>Vorbereiten <span className="bld-count">{prepared.length}/{preparationLimit}</span></h3>
@@ -717,7 +738,23 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           {swapOut && (
             <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label="Neuer Zauber">
               <option value="">Neuen Zauber wählen…</option>
-              {availableLeveled.filter((s) => !newSpells.includes(s.name)).map((s) => <option key={s.name} value={s.name}>{s.name} (Grad {s.level})</option>)}
+              {availableLeveled.filter((s) => !newSpells.includes(s.name) && (!secrets || R.id !== "5e-2014" || !secrets.nonBard(s.name))).map((s) => <option key={s.name} value={s.name}>{s.name} (Grad {s.level})</option>)}
+            </select>
+          )}
+        </div>
+      )}
+      {canSwapCantrip && (
+        <div className="card stack">
+          <div className="bld-label">Optional: einen Barden-Cantrip tauschen</div>
+          <select value={cantripOut ?? ""} onChange={e => { setCantripOut(e.target.value || undefined); setCantripIn(undefined); }} aria-label="Cantrip ersetzen">
+            <option value="">– kein Tausch –</option>
+            {spells.filter(n => levelOf(n) === 0).map(n => <option key={n}>{n}</option>)}
+          </select>
+          {cantripOut && (
+            <select value={cantripIn ?? ""} onChange={e => setCantripIn(e.target.value || undefined)} aria-label="Neuer Cantrip">
+              <option value="">Neuen Cantrip wählen…</option>
+              {availableCantrips.filter(s => !newSpells.includes(s.name) && R.getSpell(s.name)?.classes.includes("Bard"))
+                .map(s => <option key={s.name}>{s.name}</option>)}
             </select>
           )}
         </div>
@@ -733,7 +770,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       <div className="bld-spells">
         {shown.map((s) => {
           const on = newSpells.includes(s.name);
-          const full = s.level === 0 ? pickedCantrips.length >= cantripTarget : pickedLeveled.length >= leveledTarget;
+          const needsSecret = !!secrets && (secrets.nonBard(s.name) || (s.level === 0 && addedCantrips >= cantripTarget));
+          const full = finalSecrets ? !finalSecrets.allows(s.name, s.level) || (needsSecret && usedSecrets >= grant)
+            : s.level === 0 ? addedCantrips >= cantripTarget : addedKnown >= leveledTarget;
           return (
             <div key={s.name} className={`bld-spell${on ? " on" : ""}`}>
               <button className="bld-spell-main" disabled={!on && full} onClick={() => setNewSpells(on ? newSpells.filter((x) => x !== s.name) : [...newSpells, s.name])}>
@@ -816,7 +855,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             setEntry(value);
           }} />}
           <HunterChoice groups={hunterMissing} value={hunterChoices} edition={R.id} onChange={setHunterDraft} />
-          {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}
+          {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}
             edition={R.id} level={next} />}
           {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}
           {renderFeatures()}

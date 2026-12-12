@@ -13,6 +13,7 @@ import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
 import { InvocationChoice } from "../components/InvocationChoice";
 import { invocationCountFor, invocationDraft, invocationProblem, withInvocations, type InvocationDraft } from "../rules/invocations";
+import { bardSecrets } from "../rules/bardSecrets";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -624,18 +625,31 @@ export default function Builder() {
     && campaignMembers.includes(user.uid) && settings.freeEdit !== true;
   const terrainEditLocked = !!existing?.landTerrain && (R.id !== "5e-2014" || !dmReview);
   const { count: maxPrepared, kind: spellCountKind } = R.spellCount(className, level, abilities);
-  const spellPool: SpellCard[] = !isCaster ? [] : [
-    ...subclassSpellChoices(R, className, gains, chosenSpells).filter((s) => !lorePicks.includes(s.name) && !savantNames.includes(s.name) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
-    ...(settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
+  const homebrewSpells = isCaster && settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
       duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: true,
-    })) : []),
+    })) : [];
+  const levelOf = (n: string) => R.getSpell(n)?.level ?? homebrewSpells.find(s => s.name === n)?.level ?? 1;
+  const secrets = bardSecrets(R, className, level, abilities, chosenSpells, levelOf);
+  // A legacy list must still allow unrelated edits, but changing it requires a legal selection.
+  const unchangedList = sameProgression && existing.spells.length === chosenSpells.length
+    && existing.spells.every((n, i) => n === chosenSpells[i]);
+  const spellPool: SpellCard[] = !isCaster ? [] : [
+    ...(secrets?.pool ?? subclassSpellChoices(R, className, gains, chosenSpells)).filter((s) => !lorePicks.includes(s.name) && !savantNames.includes(s.name) && s.level <= highest && (s.level > 0 || maxCantrips > 0)),
+    ...homebrewSpells,
   ];
-  const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? R.spells.find((s) => s.name === n)?.level ?? 1;
-  const chosenCantrips = chosenSpells.filter((n) => levelOf(n) === 0).length;
-  const chosenLeveled = chosenSpells.length - chosenCantrips;
-  const spellsDone = !isCaster || (loreDone && savantDone && !invocationError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const unavailable = className === "Bard" ? chosenSpells.filter(n => !spellPool.some(s => s.name === n)) : [];
+  const chosenCantrips = secrets?.cantrips ?? chosenSpells.filter((n) => levelOf(n) === 0).length;
+  const chosenLeveled = secrets?.known ?? chosenSpells.length - chosenCantrips;
+  // The level selector keeps the draft, including any previously selected Secrets.
+  const lostSecrets = className === "Bard" && level < 10 && (unavailable.some(n => R.getSpell(n))
+    || chosenCantrips > maxCantrips || chosenLeveled > maxPrepared);
+  const secretError = unchangedList ? undefined : lostSecrets
+    ? "Prüfe Zauberliste und Anzahl: Magical Secrets gibt es erst ab Bardenstufe 10." : secrets?.problem;
+  const spellFull = (s: SpellCard) => secrets ? !secrets.allows(s.name, s.level)
+    : s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
+  const spellsDone = !isCaster || (!secretError && loreDone && savantDone && !invocationError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
@@ -648,7 +662,7 @@ export default function Builder() {
     setSpells((list) => {
       if (list.includes(s.name)) return list.filter((n) => n !== s.name);
       if (gains.prepared.has(s.name) || lorePicks.includes(s.name) || savantNames.includes(s.name)) return list;
-      const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
+      const full = spellFull(s);
       return full ? list : [...list, s.name];
     });
   }
@@ -754,6 +768,7 @@ export default function Builder() {
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
     if (metaError) { setError(metaError); return; }
     if (invocationError) { setError(invocationError); return; }
+    if (secretError) { setError(secretError); return; }
     if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
     if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
@@ -930,6 +945,7 @@ export default function Builder() {
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     !loreDone && loreFeature(R),
+    secretError && "Magical Secrets (Zauber)",
     metaError && "Metamagic (Zauber)",
     invocationError && "Eldritch Invocations (Zauber)",
     !initiateDone && "Magic Initiate",
@@ -1382,6 +1398,11 @@ export default function Builder() {
         {hasLore && <LoreSpellChoice rules={R} options={lorePool} value={lorePicks}
           onChange={setLoreDraft} disabled={!!oldLore} />}
         {oldLore && !loreDone && <p role="alert">Diese Stufe erlaubt nicht alle gespeicherten Lore-Zauber.</p>}
+        {secrets && <p className="muted" data-testid="bard-secrets"><strong>Magical Secrets:</strong> {secrets.hint}</p>}
+        {(secretError || secrets?.problem) && <p role="alert">{secretError ?? secrets?.problem}</p>}
+        {unavailable.map(n => <button key={n} className="ghost" onClick={() => setSpells(list => list.filter(x => x !== n))}>
+          {n} entfernen (nicht in der aktuellen Auswahl)
+        </button>)}
         <div className="bld-spell-tabs">
           {maxCantrips > 0 && (
             <button className={`bld-spell-tab ${spellTab === "cantrip" ? "active" : ""} ${chosenCantrips >= maxCantrips ? "full" : ""}`}
@@ -1418,7 +1439,7 @@ export default function Builder() {
         <div className="bld-spells">
           {shownSpells.filter((s) => (maxCantrips === 0 ? s.level > 0 : true)).map((s) => {
             const on = spells.includes(s.name);
-            const full = s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
+            const full = spellFull(s);
             return (
               <div key={s.name} className={`bld-spell ${on ? "on" : ""}`}>
                 <button className="bld-spell-main" disabled={!on && full} onClick={() => toggleSpell(s)} aria-pressed={on}>
@@ -1541,7 +1562,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone || !!invocationError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!!secretError || !loreDone || !savantDone || !!invocationError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

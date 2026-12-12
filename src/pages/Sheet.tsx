@@ -6,6 +6,7 @@ import { validCustomSheet } from "../rules/customBackground";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
 import { initiateList, MAGIC_INITIATE, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { claimMagicInitiate } from "../lib/magicInitiatePlay";
+import { bardSecrets } from "../rules/bardSecrets";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasEvocationSavant } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
@@ -582,7 +583,7 @@ export default function Sheet() {
     }
   };
   const finishLevelUp = () => {
-    if (!lvlDraft) return;
+    if (!lvlDraft || pSecrets?.problem) return;
     patch(lvlDraft);
     if (ownerUid && id && !isDemo && user) {
       logChange(ownerUid, id, user.uid, user.displayName ?? undefined, Object.keys(lvlDraft), { summary: `Level Up auf ${lvlDraft.level}` });
@@ -1001,8 +1002,9 @@ export default function Sheet() {
   const { count: prepMax, kind: spellCountKind } = R.spellCount(sourceClass.className, sourceClass.level, abil);
   const spellCountLabel = spellCountKind === "known" ? "Bekannt" : "Vorbereitet";
   const bookMax = 6 + 2 * (sourceClass.level - 1);
-  const cantripCount = spells.filter((s) => levelOf(s) === 0).length;
-  const leveledCount = isWizard ? prepared.length : spells.filter((s) => levelOf(s) > 0).length;
+  const secrets = bardSecrets(R, sourceClass.className, sourceClass.level, abil, spells, levelOf);
+  const cantripCount = secrets?.cantrips ?? spells.filter((s) => levelOf(s) === 0).length;
+  const leveledCount = isWizard ? prepared.length : secrets?.known ?? spells.filter((s) => levelOf(s) > 0).length;
   const bookCount = spells.filter((s) => levelOf(s) > 0).length;
   const isCaster = !!spellClass?.caster || spells.length > 0 || !!originList;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
@@ -1014,12 +1016,14 @@ export default function Sheet() {
   const pCantripMax = R.cantrips(c.className, pLevel);
   const pPrepMax = R.spellCount(c.className, pLevel, abil).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
-  const pCantripCount = pSpells.filter((s) => levelOf(s) === 0).length;
+  const pSecrets = lvlDraft ? bardSecrets(R, c.className, pLevel, abil, pSpells, levelOf) : starterCasting ? secrets : undefined;
+  const pCantripCount = pSecrets?.cantrips ?? pSpells.filter((s) => levelOf(s) === 0).length;
   const pBookCount = pSpells.filter((s) => levelOf(s) > 0).length;
-  const pLeveledCount = isWizard ? pPrepared.length : pBookCount;
+  const pLeveledCount = isWizard ? pPrepared.length : pSecrets?.known ?? pBookCount;
   // Adding/removing spells outside a level-up is locked for players in a DM-controlled campaign.
   const spellsLocked = editLocked && !lvlDraft;
-  const spellPickFull = (level: number) => level === 0 ? pCantripCount >= pCantripMax
+  const spellPickFull = (name: string, level: number) => pSecrets ? !pSecrets.allows(name, level)
+    : level === 0 ? pCantripCount >= pCantripMax
     : isWizard ? pBookCount >= pBookMax : pLeveledCount >= pPrepMax;
 
   const free = (r: SlotRow) => r.total - (c.slotsUsed?.[r.key] ?? 0);
@@ -1103,7 +1107,7 @@ export default function Sheet() {
   const togglePick = (name: string, lvl: number) => {
     const has = pSpells.includes(name);
     if (savantSpells.includes(name) || pGains.fixed.has(name) || (!has && (pGains.prepared.has(name) || loreSpells.includes(name)))) return;
-    if (!has && spellPickFull(lvl)) return;
+    if (!has && spellPickFull(name, lvl)) return;
     const next: Partial<Sheet> = has
       ? { spells: pSpells.filter((x) => x !== name), ...(isWizard ? { preparedSpells: pPrepared.filter((x) => x !== name) } : {}) }
       : { spells: [...pSpells, name] };
@@ -1551,6 +1555,7 @@ export default function Sheet() {
           </div>
         </div>
         : <button className="sh-mini" onClick={() => { initiateExpected.current = c; setInitiateError(""); setInitiateDraft({}); }}>Magic Initiate wählen</button>)}
+      {!starterCasting && secrets && <p className="muted" data-testid="bard-secrets"><strong>Magical Secrets:</strong> {secrets.hint}</p>}
       {!spellClass?.caster && spells.length === 0 && !originList && <p className="muted">{c.className} wirkt keine Zauber.</p>}
       {conc && (
         <div className="sh-concbar">
@@ -1782,9 +1787,12 @@ export default function Sheet() {
   // Picker list: class spells per level up to the highest castable level, plus allowed homebrew.
   const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLowerCase();
-  const pickable = subclassSpellChoices(R, c.className, pGains, pSpells).filter(s => !loreSpells.includes(s.name));
+  const pickable = (pSecrets?.pool ?? subclassSpellChoices(R, c.className, pGains, pSpells)).filter(s => !loreSpells.includes(s.name));
   const hbSpells = homebrew.filter((e) => !loreSpells.includes(e.name) && !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
+
+  const unavailableSpells = pSpells.filter(n => !info(n) || (pSecrets
+    && !pickable.some(s => s.name === n) && !hbSpells.some(e => e.name === n)));
 
   return (
     <div className="sh-page">
@@ -2081,7 +2089,7 @@ export default function Sheet() {
             {lvlDraft && (
               <div className="sh-lvl-draft">
                 <span>Wähle die neuen Zauber für Level {pLevel}. Erst mit „Level Up abschließen“ wird alles gespeichert.</span>
-                <button className="primary" onClick={finishLevelUp}>Level Up abschließen</button>
+                <button className="primary" disabled={!!pSecrets?.problem} onClick={finishLevelUp}>Level Up abschließen</button>
               </div>
             )}
             {spellsLocked && (
@@ -2094,6 +2102,8 @@ export default function Sheet() {
               <span className={pLeveledCount > pPrepMax ? "over" : ""}>{spellCountLabel} {pLeveledCount}/{pPrepMax}</span>
               <span>bis Grad {pMaxSpellLevel}</span>
             </div>
+            {pSecrets && <p className="muted" data-testid="bard-secrets"><strong>Magical Secrets:</strong> {pSecrets.hint}</p>}
+            {pSecrets?.problem && <p className="sh-error" role="alert">{pSecrets.problem}</p>}
             {pGains.prepared.size > 0 && <p className="muted">Immer vorbereitet (zählt nicht zum Limit): {[...pGains.prepared].join(", ")}.</p>}
             {pSpells.some(n => pGains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
             {savantSpells.length > 0 && <p className="muted">Evocation Savant: zusätzliche Spellbook-Einträge; Vorbereitung zählt zum normalen Limit.</p>}
@@ -2108,7 +2118,7 @@ export default function Sheet() {
                     {list.map((s) => {
                       const isSavant = savantSpells.includes(s.name);
                       const has = isSavant || pSpells.includes(s.name);
-                      const full = spellPickFull(l);
+                      const full = spellPickFull(s.name, l);
                       return (
                         <div key={s.name} className="sh-pick">
                           <label className="sh-pick-main">
@@ -2135,17 +2145,17 @@ export default function Sheet() {
                   {hbSpells.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => (
                     <div key={e.name} className="sh-pick">
                       <label className="sh-pick-main">
-                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked || (!pSpells.includes(e.name) && spellPickFull(e.level ?? 1))} onChange={() => togglePick(e.name, e.level ?? 1)} />
+                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked || (!pSpells.includes(e.name) && spellPickFull(e.name, e.level ?? 1))} onChange={() => togglePick(e.name, e.level ?? 1)} />
                         <span>{e.name}<span className="sh-badge hb">HB</span><small>Grad {e.level ?? "?"} · {e.source}</small></span>
                       </label>
                     </div>
                   ))}
                 </div>
               )}
-              {pSpells.filter((s) => !info(s)).length > 0 && (
+              {unavailableSpells.length > 0 && (
                 <div>
                   <h4 className="sh-sub">Nicht mehr erlaubt</h4>
-                  {pSpells.filter((s) => !info(s)).map((s) => (
+                  {unavailableSpells.map((s) => (
                     <div key={s} className="sh-pick">
                       <span className="sh-pick-main">{s}</span>
                       <button className="sh-mini" disabled={spellsLocked} onClick={() => togglePick(s, 1)}>Entfernen</button>

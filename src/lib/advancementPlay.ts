@@ -1,3 +1,4 @@
+import { checkBardAdvance } from "../rules/bardSecrets";
 import { checkMetaAdvance } from "../rules/metamagic";
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
 import { checkClassStep, checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
@@ -28,6 +29,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
     checkInitiateEdit(current, patch);
     checkInvocationAdvance(rules, current, patch);
     checkMetaAdvance(rules.id, current, patch);
+    checkBardAdvance(rules, current, patch);
 
     if (patch.level !== undefined && current.campaignId) {
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();

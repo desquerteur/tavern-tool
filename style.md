@@ -268,3 +268,10 @@ validation below it. No new fonts or artwork.
 On the sheet, reuse the limited-use row, muted 12px description and compact
 debit button. Below 540px the description spans both columns above the grade
 selector and point cost. Keep the remaining balance visible in the heading.
+
+## Bard Magical Secrets
+
+Use the existing muted spell hint above two equal count cards (8px gap,
+64px minimum height). Center the small uppercase label above the number,
+using gold for completed counts. A separate stacked card below the prepared
+spell exchange holds the optional 2024 Bard cantrip exchange.

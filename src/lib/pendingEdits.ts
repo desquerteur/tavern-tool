@@ -1,3 +1,4 @@
+import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { metaKnown, metaProblem } from "../rules/metamagic";
 import { invocationDraft, invocationProblem, otherPreparedForTome } from "../rules/invocations";
 import { validCustomSheet } from "../rules/customBackground";
@@ -63,6 +64,15 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
     && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))
     && !validCustomSheet(after, true)) throw invalidEdit();
+  if (after.className === "Bard" && (after.level >= 10 || (current.className === "Bard" && current.level >= 10))
+    && (after.level !== current.level || current.className !== "Bard" || !sameValue(after.spells, current.spells))) {
+    if (!rules || !Array.isArray(after.spells) || after.spells.some(n => typeof n !== "string")) throw invalidEdit();
+    const grade = bardReviewGrade(rules, after);
+    const secrets = bardSecrets(rules, "Bard", after.level, after.abilities, after.spells, grade);
+    if (secrets?.problem || (!secrets && (after.spells.some(n => rules.getSpell(n) && !rules.getSpell(n)?.classes.includes("Bard"))
+      || after.spells.filter(n => grade(n) === 0).length > rules.cantrips("Bard", after.level)
+      || after.spells.filter(n => grade(n) > 0).length > rules.spellCount("Bard", after.level, after.abilities).count))) throw invalidEdit();
+  }
   if (after.className === "Sorcerer" && ["features", "className", "level"].some(k => Object.hasOwn(fields, k))) {
     if (!rules || !Array.isArray(after.features) || after.features.some(s => typeof s !== "string")) throw invalidEdit();
     const picks = metaKnown(after.features);
