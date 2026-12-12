@@ -170,7 +170,7 @@ function Shell() {
         </Suspense>
         </RouteBoundary>
         <footer className="legal">
-          Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus den System Reference Documents 5.1 und 5.2 von Wizards of the Coast LLC,
+          Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus den System Reference Documents 5.1, 5.2 und 5.2.1 von Wizards of the Coast LLC,
           lizenziert unter <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>. Nicht mit Wizards of the Coast oder D&amp;D Beyond verbunden.
           Weltkarten: <a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar's Fantasy Map Generator</a> (MIT).
           3D-Würfel: <a href="https://github.com/3d-dice/dice-box-threejs">dice-box-threejs</a> von 3D Dice (MIT). <NavLink to="/about">Über / Lizenzen</NavLink>

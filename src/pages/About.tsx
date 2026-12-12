@@ -4,7 +4,7 @@ import { openFeedback } from "../components/Feedback";
 import sources from "../data/officialSrd/sources.json";
 
 const LIBS = [
-  { name: "System Reference Document 5.1", by: sources["5e-2014"].publisher, license: sources["5e-2014"].license, url: sources["5e-2014"].pdf, note: sources["5e-2014"].attribution + " German interface summaries, PDF stat-block extraction and data formatting are adaptations. Some older 5.1 data is sourced via Open5e and 5e-bits." },
+  { name: "System Reference Document 5.1", by: sources["5e-2014"].publisher, license: sources["5e-2014"].license, url: sources["5e-2014"].pdf, note: sources["5e-2014"].attribution + " German summaries, structured items, search excerpts and extracted stat blocks are adaptations. Some older 5.1 data is sourced via Open5e and 5e-bits." },
   {
     name: "System Reference Document 5.2",
     by: "Wizards of the Coast LLC",
@@ -17,7 +17,7 @@ const LIBS = [
     by: sources["5e-2024"].publisher,
     license: sources["5e-2024"].license,
     url: sources["5e-2024"].pdf,
-    note: sources["5e-2024"].attribution + " English stat blocks were extracted from the publisher’s PDF and reformatted for the compendium.",
+    note: sources["5e-2024"].attribution + " Search excerpts, equipment, starting options and monster stat blocks were extracted or adapted from the English PDF.",
   },
   {
     name: "Azgaar's Fantasy Map Generator",

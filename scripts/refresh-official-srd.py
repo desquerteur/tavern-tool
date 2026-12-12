@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check or regenerate edition-isolated monster reference JSON; never deploy."""
+"""Check or regenerate edition-isolated monster and page-search JSON; never deploy."""
 import argparse
 from dataclasses import dataclass
 import hashlib
@@ -289,6 +289,49 @@ def verify_publisher_index():
         raise ValueError("A reviewed PDF is no longer listed on the official SRD index")
 
 
+LEGACY = {
+    3: "Races", 8: "Classes", 56: "Advancement & Backgrounds", 62: "Equipment",
+    75: "Feats", 76: "Using Ability Scores", 84: "Adventuring", 90: "Combat",
+    100: "Spellcasting & Spells", 195: "Traps, Diseases & Other Hazards",
+    206: "Magic Items", 254: "Monsters", 358: "Conditions", 360: "Pantheons",
+    363: "Planes of Existence", 366: "Miscellaneous Creatures", 395: "Nonplayer Characters",
+}
+
+
+def index_pages(data, source):
+    if hashlib.sha256(data).hexdigest() != source["pdfSha256"]:
+        raise ValueError("Unreviewed source PDF")
+    legacy = source["version"] == "5.1"
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        chapters = LEGACY if legacy else {page: name for depth, name, page in doc.get_toc() if depth == 2}
+        # Four 5.2.1 PDF bookmarks precede the actual chapter headings by one page.
+        if not legacy:
+            for page, title in [(82, "Character Origins"), (86, "Feats"), (88, "Equipment"), (103, "Spells")]:
+                if chapters.get(page) != title or page + 1 in chapters:
+                    raise ValueError("Unexpected 5.2.1 bookmark")
+                chapters[page + 1] = chapters.pop(page)
+            chapters = dict(sorted(chapters.items()))
+        if len(doc) != (403 if legacy else 364) or min(chapters) != (3 if legacy else 5):
+            raise ValueError("Check chapter boundaries")
+        pages = []
+        for n in range(min(chapters), len(doc) + 1):
+            raw = unicodedata.normalize("NFKC", doc[n-1].get_text())
+            raw = raw.replace("\u00ad‐‐", "-").replace("\u00ad", "")
+            if not legacy:
+                raw = re.sub(r"(?<=[a-z])-[ \t]*\n(?=[a-z])", "", raw)
+            text = " ".join(raw.split())
+            text = re.sub(r"-‐+ *", "-", text)
+            header = "System Reference Document " + source["version"]
+            for prefix in (f"{header} {n} ", f"{n} {header} "):
+                if text.startswith(prefix):
+                    text = text[len(prefix):]
+                    break
+            else:
+                raise ValueError(f"Unexpected header on {n}: {text[:80]}")
+            pages.append(text)
+        return dict(version=source["version"], sha256=source["pdfSha256"], chapters=chapters, pages=pages)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
@@ -299,14 +342,21 @@ def main():
     verify_publisher_index()
     outputs = {}
     audit = {}
+    chapters = {}
     for edition, src in SOURCES.items():
         pdf = fetch(src["pdf"], 20_000_000)
+        index = index_pages(pdf, src)
+        chapters[edition] = index["chapters"]
+        page_file = f"pages-{edition}.json"
+        outputs[page_file] = encode(index)
         records = extract(pdf, src)
         filename = f"monsters-{edition}.json"
         outputs[filename] = encode(dict(edition=edition, version=src["version"], monsters=records))
         audit[edition] = dict(pdfCount=len(records), datasetSha256=digest(outputs[filename]),
+                              searchSha256=digest(outputs[page_file]),
                               open5e=compare_api(edition, src, records))
         print(f"{edition}: {len(records)} official stat blocks; {audit[edition]['open5e']['count']} API comparison rows")
+    outputs["chapters.json"] = encode(chapters)
     outputs["audit.json"] = encode(audit)
     if args.output:
         stage = args.output.resolve()

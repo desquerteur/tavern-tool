@@ -51,3 +51,28 @@ test("known scope/edition differences are not silently imported", () => {
   assert.ok(audit["5e-2014"].open5e.apiOnly.includes("Giant Rat (Diseased)"));
   assert.ok(audit["5e-2024"].open5e.apiOnly.includes("Giant Fly"));
 });
+for (const [edition, version] of cases) {
+  test(edition + " page search matches the authorised PDF, item edition and section links", () => {
+    const raw = read("pages-" + edition + ".json");
+    const { chapters, pages, sha256, version: actual } = JSON.parse(raw);
+    const legacy = edition === "5e-2014";
+    const first = legacy ? 3 : 5;
+    assert.equal(actual, version);
+    assert.equal(sha256, sources[edition].pdfSha256);
+    assert.equal(sha256, parse("../items/sources.json")[edition].pdfSha256);
+    assert.equal(createHash("sha256").update(raw).digest("hex"), audit[edition].searchSha256);
+    assert.deepEqual(chapters, parse("chapters.json")[edition]);
+    assert.equal(+Object.keys(chapters)[0], first);
+    assert.equal(pages.length, legacy ? 401 : 360);
+    assert.ok(pages.every(page => page.trim() && !page.includes("\uFFFD")));
+    assert.match(pages[(legacy ? 19 : 41) - first], /Wild Shape/);
+    assert.equal(pages.some(page => page.includes("Heroic Inspiration")), !legacy);
+    assert.match(pages[+Object.keys(chapters).at(-1) - first], legacy ? /Nonplayer Characters/ : /Animals/);
+  });
+}
+
+test("revised chapter links target the printed headings, not early bookmarks", () => {
+  const { chapters, pages } = parse("pages-5e-2024.json");
+  for (const [page, name] of Object.entries(chapters)) assert.ok(pages[Number(page) - 5].includes(name), name);
+  assert.deepEqual([83, 87, 89, 104].map(n => chapters[n]), ["Character Origins", "Feats", "Equipment", "Spells"]);
+});

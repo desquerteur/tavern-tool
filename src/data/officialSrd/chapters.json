@@ -1,0 +1,36 @@
+{
+  "5e-2014": {
+    "3": "Races",
+    "8": "Classes",
+    "56": "Advancement & Backgrounds",
+    "62": "Equipment",
+    "75": "Feats",
+    "76": "Using Ability Scores",
+    "84": "Adventuring",
+    "90": "Combat",
+    "100": "Spellcasting & Spells",
+    "195": "Traps, Diseases & Other Hazards",
+    "206": "Magic Items",
+    "254": "Monsters",
+    "358": "Conditions",
+    "360": "Pantheons",
+    "363": "Planes of Existence",
+    "366": "Miscellaneous Creatures",
+    "395": "Nonplayer Characters"
+  },
+  "5e-2024": {
+    "5": "Playing the Game",
+    "19": "Character Creation",
+    "28": "Classes",
+    "83": "Character Origins",
+    "87": "Feats",
+    "89": "Equipment",
+    "104": "Spells",
+    "176": "Rules Glossary",
+    "192": "Gameplay Toolbox",
+    "204": "Magic Items",
+    "254": "Monsters",
+    "258": "Monsters A–Z",
+    "344": "Animals"
+  }
+}

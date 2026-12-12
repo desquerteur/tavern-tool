@@ -77,6 +77,29 @@ Firebase Hosting serves the real files before the SPA rewrite). `/world` (`src/p
 - World maps: [Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator) (MIT License, © Max Haniyeu (Azgaar)), self-hosted under `public/azgaar/` with its license.
 - Tavern Tool is not affiliated with, endorsed or sponsored by Wizards of the Coast or D&D Beyond. "Dungeons & Dragons" and "D&D Beyond" are trademarks of their owners.
 
+### Source and licence catalogue (reviewed 2026-12-12)
+
+| Source | Use in Tavern Tool | Grant and limits |
+| --- | --- | --- |
+| Wizards of the Coast, [SRD 5.1 and 5.2.1](https://www.dndbeyond.com/srd) | Official, selectable by rules edition. 2014: 401 indexed pages, 431 catalog entries, 317 monster stat blocks. 2024: 360 indexed pages, 430 entries, 330 stat blocks. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): redistribute and adapt the released SRD material with credit, source, licence and change notices. Not a grant for the rest of the books or branding. |
+| Earlier SRD 5.2 | Existing 2024 character data and summaries; see [rules coverage](RULESETS.md). | Same grant. Do not equate older data with a verified 5.2.1 transcription. Original legacy extraction digests are not known. |
+| Other official books, including Tasha’s | Not shipped. Private imports require rights to use the content here, not just possession. | [Digital content terms §1.4](https://www.dndbeyond.com/en/terms-conditions) are not redistribution permission. The [publisher’s SRD and DMsGuild comparison](https://www.dndbeyond.com/srd) describes separate publishing routes; marketplace publication would not authorize distribution in this app. No general sourcebook integration grant was identified. Separate publisher clearance required. |
+| Kobold Press, [Black Flag Reference Document 1.0](https://koboldpress.com/wp-content/uploads/2025/07/Black-Flag-Creative-Commons-FAQ-v2-2.pdf) | Third-party candidate, not installed. | CC BY 4.0 for the designated reference material, not the whole product line. Review compatibility and preserve its own notices before opt-in use. |
+| EN Publishing, [A5ESRD](https://a5esrd.com/how-to-use-creative-commons) | Third-party candidate, not installed. | CC BY 4.0 reference material only. Separate progression and rules need their own mapping and attribution before opt-in use. |
+
+**Regeln → Regeln** links chapters and searches the selected English SRD locally, loading page data only after typing.
+The search covers PDF pages 3–403 and 5–364 respectively, excluding front matter. Snippets use normalized text,
+not reconstructed tables. PDF columns, line breaks, hyphenation and page boundaries can affect matches; use the linked
+page for context. Search does not imply character-sheet automation. **Gegenstände** uses the inventory’s
+[edition-specific catalogues and provenance](src/data/items/sources.json), including the exact extraction scope.
+[Source metadata](src/data/officialSrd/sources.json) contains the publisher credits, versions, dates, PDF hashes,
+licence and activation policy. The search snapshots are regenerated and audited together with the monster data below.
+
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC,
+available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0
+International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+Search indexes, items and stat blocks are normalized adaptations, not MIT code.
+
 ### Official monster compendium
 
 **Regeln → Monster** is public, with no sign-in or writes. It loads only the selected edition’s snapshot, separately from
@@ -106,7 +129,7 @@ the staged files and audit with the live branch; confirm source and textual chan
 review scope, license, attribution, page layout and exact new PDF digest before changing the registry and re-running staging.
 Apply approved bytes without a manual copy using
 `python scripts/refresh-official-srd.py --apply-reviewed <sha256-of-reviewed-audit.json>`. It regenerates and verifies
-the same audit digest (which binds both dataset digests) before writing any tracked snapshots. Then run
+the same audit digest (which binds the monster and page-search dataset digests) before writing any tracked snapshots. Then run
 `node --test tests/official-srd.test.mjs`, `npm run build`, and the Playwright smoke with a local preview on port 4189:
 `node scripts/official-srd-e2e.mjs`. Commit and publish through the normal reviewed release path only.
 

@@ -5,6 +5,7 @@ import { CONTENT_TYPES, TYPE_LABELS, listPacks, loadEntries, type ContentEntry }
 import { RULESETS, fitsRuleset, normalizeRuleset, useRules, type RulesEngine, type Ruleset } from "../rules";
 import sources from "../data/officialSrd/sources.json";
 import MonsterReference from "./MonsterReference";
+import { BookSearch, CatalogSearch } from "./SrdSearch";
 import "./Rules.css";
 
 const SRD = "https://dnd.wizards.com/resources/systems-reference-document";
@@ -17,15 +18,14 @@ const TABS = [
 export default function Rules() {
   const [params, setParams] = useSearchParams();
   const edition = normalizeRuleset(params.get("edition"));
-  const { rules, ready } = useRules(edition);
   const mine = params.get("view") === "mine";
   const tab = TABS.find(([id]) => id === params.get("tab"))?.[0] ?? "rules";
   const tabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     tabsRef.current?.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tab, mine]);
-  const monsterSource = !mine && tab === "monsters" ? sources[edition] : undefined;
-  const editionLabel = monsterSource ? "SRD " + monsterSource.version : RULESETS.find((r) => r.id === edition)!.srd;
+  const bookSource = !mine && ["monsters", "rules", "items"].includes(tab) ? sources[edition] : undefined;
+  const editionLabel = bookSource ? "SRD " + bookSource.version : RULESETS.find((r) => r.id === edition)!.srd;
 
   return (
     <div className="page rules-page">
@@ -37,10 +37,10 @@ export default function Rules() {
             next.delete("hash");
             setParams(next);
           }}>
-            {RULESETS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+            {RULESETS.map((r) => <option key={r.id} value={r.id}>{bookSource ? "Regeln " + r.year + " (SRD " + sources[r.id].version + ")" : r.label}</option>)}
           </select>
         </label>
-        <a className="rules-open" href={monsterSource?.pdf ?? SRD} target="_blank" rel="noreferrer">Offizielles {editionLabel} öffnen ↗</a>
+        <a className="rules-open" href={bookSource?.pdf ?? SRD} target="_blank" rel="noreferrer">Offizielles {editionLabel} öffnen ↗</a>
       </div>
       <div className="tabs rules-tabs" ref={tabsRef}>
         {TABS.map(([id, label]) => (
@@ -51,12 +51,17 @@ export default function Rules() {
         ))}
         <button className={mine ? "active" : ""} aria-pressed={mine} onClick={() => setParams({ edition, view: "mine" })}>★ Meine Inhalte</button>
       </div>
-      {mine ? <MyContent key={edition} edition={edition} /> : tab === "monsters"
-        ? <MonsterReference key={edition} edition={edition} /> : ready
-        ? <Reference key={edition + tab} rules={rules} tab={tab} />
-        : <p className="muted" role="status">Lädt …</p>}
+      {mine ? <MyContent key={edition} edition={edition} /> : tab === "rules"
+        ? <BookSearch key={edition} edition={edition} /> : tab === "items"
+        ? <CatalogSearch key={edition} edition={edition} /> : tab === "monsters"
+        ? <MonsterReference key={edition} edition={edition} /> : <EditionReference key={edition + tab} edition={edition} tab={tab} />}
     </div>
   );
+}
+
+function EditionReference({ edition, tab }: { edition: Ruleset; tab: string }) {
+  const { rules, ready } = useRules(edition);
+  return ready ? <Reference rules={rules} tab={tab} /> : <p className="muted" role="status">Lädt …</p>;
 }
 
 function Reference({ rules, tab }: { rules: RulesEngine; tab: string }) {
