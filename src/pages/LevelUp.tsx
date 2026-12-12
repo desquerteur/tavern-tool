@@ -1,6 +1,10 @@
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
 import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
 import type { AdvancementPolicy } from "../rules/multiclass";
+import { InvocationChoice } from "../components/InvocationChoice";
+import {
+  invocationCountFor, invocationDraft, invocationProblem, otherPreparedForTome, withInvocations, type InvocationDraft,
+} from "../rules/invocations";
 import { MagicInitiateReplacement } from "../components/MagicInitiateChoice";
 import { initiateList, MAGIC_INITIATE, sameInitiate, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
@@ -13,11 +17,11 @@ import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 // "Stufenaufstieg" – guided level-up wizard opened from the sheet's Level Up button (and "Unterklasse wählen").
 // Shows only the steps that matter at the new level: Hit Points, subclass, Ability Score Improvement / feat,
-// new features with their choices, spells, summary. Everything is written in ONE update (firestore.rules
+// new features with their choices, spells, invocations, summary. Everything is written in ONE update (firestore.rules
 // allows level-up keys only together with level + 1, or a first subclass on its own).
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { fmtMod, mod, type Abilities, type Ability, type Character } from "../lib/types";
 import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
 
@@ -38,9 +42,9 @@ import type { ContentEntry } from "../lib/contentPacks";
 import "./Character.css";
 import "./LevelUp.css";
 
-type StepKey = "hp" | "subclass" | "asi" | "features" | "spells" | "summary";
+type StepKey = "hp" | "subclass" | "asi" | "features" | "spells" | "invocations" | "summary";
 const STEP_LABELS: Record<StepKey, string> = {
-  hp: "Trefferpunkte", subclass: "Unterklasse", asi: "Attribute / Feat", features: "Merkmale", spells: "Zauber", summary: "Was ist neu",
+  hp: "Trefferpunkte", subclass: "Unterklasse", asi: "Attribute / Feat", features: "Merkmale", spells: "Zauber", invocations: "Invocations", summary: "Was ist neu",
 };
 const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
 
@@ -80,7 +84,7 @@ export default function LevelUp(p: LevelUpProps) {
     if (target || (p.mode === "level" && policy?.allowedClasses?.length && !policy.allowedClasses.includes(c.className))) {
       return chooser("Klassenwahl nicht mehr erlaubt. Bitte schließe den Aufstieg.");
     }
-    return <LevelWizard {...p} />;
+    return <LevelWizard key={JSON.stringify([c.id, c.level, rules.id, c.className, p.mode])} {...p} />;
   }
   if (!target) return chooser();
   let advance: ClassAdvance;
@@ -121,7 +125,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [style, setStyle] = useState<string>();
   const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
   const [metaPicks, setMetaPicks] = useState<string[]>([]);
-  const [invocations, setInvocations] = useState<string[]>([]);
+  const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
   const [initiateDraft, setInitiateDraft] = useState<MagicInitiate>();
@@ -195,8 +199,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const counts = choiceCounts(c.className, next, R.id);
   const metaNeed = mode === "level" ? Math.max(0, counts.metamagic - choicesOf(features, "Metamagic").length) : 0;
-  const invNeed = mode === "level" ? Math.max(0, counts.invocations - choicesOf(features, "Eldritch Invocation").length) : 0;
-  useEffect(() => { setInvocations((v) => Array.from({ length: invNeed }, (_, i) => v[i] ?? "")); }, [invNeed]);
+  const invocationStep = mode === "level" && c.className === "Warlock" && invocationCountFor(R, next) > 0;
+  const previousInvocations = invocationDraft(features);
+  const invocations = invocationEdit ?? previousInvocations;
 
   // ---- ASI / feat ----
   const asiStep = mode === "level" && (R.asiLevels(c.className).includes(next) || R.epicBoonLevel(c.className) === next);
@@ -254,6 +259,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const savantDone = validSavantTransition(R, c, { ...savantWho, savantSpells: savant, spells: finalSpells });
   const newSavant = savantChoices.flatMap(({ key }) => savantBook[key] ? [savantBook[key]] : []);
   const known = new Set([...spells, ...lorePicks, ...Object.values(savantBook)]);
+  // Legacy Tome cantrips are fixed, but never consume ordinary cantrip picks.
+  if (invocationStep && R.id === "5e-2014") {
+    for (const name of previousInvocations.cantrips) known.add(name);
+  }
   const cantripsNow = spells.filter((s) => levelOf(s) === 0).length;
   const leveledNow = spells.filter((s) => levelOf(s) > 0).length;
   const cantripNeed = mode === "level" ? Math.max(0, R.cantrips(c.className, next) - cantripsNow) : 0;
@@ -285,6 +294,15 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const changedInitiate = initiateDraft && oldInitiate && !sameInitiate(oldInitiate, initiateDraft) ? initiateDraft : undefined;
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
+  // Recheck the draft against the final spell list, including any changes made after going back.
+  const selectedFeat = asiStep && asi.kind === "feat" && asi.feat ? [asi.feat + " (Feat)"] : [];
+  const invocationInput = invocationStep ? {
+    rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
+    otherFeatures: [...(advance?.features ?? features), ...selectedFeat],
+    otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, magicInitiate: changedInitiate ?? root.magicInitiate })],
+  } : undefined;
+  const invocationError = invocationInput && invocationProblem(invocationInput, invocations);
+
   // ---- steps ----
   const steps: StepKey[] = [
     ...(mode === "level" ? ["hp" as const] : []),
@@ -292,6 +310,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     ...(asiStep ? ["asi" as const] : []),
     "features",
     ...(spellsStep ? ["spells" as const] : []),
+    ...(invocationStep ? ["invocations" as const] : []),
     "summary",
   ];
   const [stepIdx, setStepIdx] = useState(0);
@@ -310,8 +329,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && metaPicks.length >= metaNeed
-          && invocations.filter((v) => v.trim()).length >= invNeed
           && !repeatedMastery && masteryAdded.length >= masteryNeed;
+      case "invocations": return !invocationError;
       case "spells":
         return (!prepareWizard || prepared.length === Math.min(preparationLimit, book.length))
           && loreDone && savantDone && pickedCantrips.length >= cantripTarget && pickedLeveled.length >= leveledTarget && (!swapOut || !!swapIn);
@@ -335,8 +354,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     ...(subInfo && !subInfo.srd && !subInfo.spores ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
     ...(style ? [choiceTag(style, "Fighting Style")] : []),
     ...metaPicks.map((m) => choiceTag(m, "Metamagic")),
-    ...invocations.filter((v) => v.trim()).map((v) => choiceTag(v.trim(), "Eldritch Invocation")),
-    ...(asiStep && asi.kind === "feat" && asi.feat ? [`${asi.feat} (Feat)`] : []),
+    ...selectedFeat,
   ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
 
   const summaryParts = (): string[] => {
@@ -363,7 +381,18 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
     if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
-    if (invocations.some((v) => v.trim())) out.push(`Invocations: ${invocations.filter((v) => v.trim()).join(", ")}`);
+    if (invocationStep) {
+      if (invocations.boon !== previousInvocations.boon) out.push("Pact Boon: " + invocations.boon);
+      const changes = (label: string, before: string[], after: string[]) => {
+        const removed = before.filter(name => !after.includes(name));
+        const added = after.filter(name => !before.includes(name));
+        if (removed.length) out.push(label + " entfernt: " + removed.join(", "));
+        if (added.length) out.push(label + ": " + added.join(", "));
+      };
+      changes("Invocations", previousInvocations.picks, invocations.picks);
+      changes("Tome-Cantrips", previousInvocations.cantrips, invocations.cantrips);
+      changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
+    }
     if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
     if (changedInitiate) out.push(`Magic Initiate: ${changedInitiate.cantrip1}, ${changedInitiate.cantrip2}, ${changedInitiate.spell}`);
     if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
@@ -391,7 +420,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (changedInitiate) patch.magicInitiate = changedInitiate;
     if (loreChanged && validLoreSpells(lorePicks, lorePool)) patch.loreSpells = lorePicks;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
-    if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
+    if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
+    else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
     if (mode === "level" && (newSpells.length || swapped || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
       if (!isWizard && c.preparedSpells) {
@@ -413,7 +443,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!invocationEdit || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -496,7 +526,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
                     ))}
                     {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setInvocationEdit(undefined); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); }}>{o.name} wählen</button>}
                 </div>
               )}
             </div>
@@ -653,16 +683,6 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         <WeaponMasteryChoice className={c.className} count={masteryNext} value={masteryPicks} fixed={masteryNow}
           onChange={setMasteryDraft} highlight={carriedWeapons} />
       )}
-      {invNeed > 0 && (
-        <div className="bld-options">
-          <h3>Eldritch Invocations <span className="bld-count">{invocations.filter((v) => v.trim()).length}/{invNeed}</span></h3>
-          <p className="bld-hint">Trage die Namen der neuen Invocations ein (z. B. Agonizing Blast). Bekannt: {choicesOf(features, "Eldritch Invocation").join(", ") || "noch keine"}.</p>
-          {invocations.map((v, i) => (
-            <input key={i} value={v} maxLength={60} placeholder={`Invocation ${i + 1}`} aria-label={`Invocation ${i + 1}`}
-              onChange={(e) => setInvocations(invocations.map((x, j) => (j === i ? e.target.value : x)))} />
-          ))}
-        </div>
-      )}
     </div>
   );
 
@@ -816,6 +836,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         {step === "features" && originList && oldInitiate &&
           <MagicInitiateReplacement list={originList} before={oldInitiate} value={initiateDraft ?? oldInitiate} onChange={setInitiateDraft} />}
         {step === "spells" && renderSpells()}
+        {step === "invocations" && invocationInput &&
+          <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />}
         {step === "summary" && renderSummary()}
       </div>
       <div className="lu-bar">

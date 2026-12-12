@@ -9,6 +9,8 @@ import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, hasEvocationSavant, savantPicks, validSavantSpells, type SavantSpells } from "../rules/evocationSavant";
+import { InvocationChoice } from "../components/InvocationChoice";
+import { invocationCountFor, invocationDraft, invocationProblem, withInvocations, type InvocationDraft } from "../rules/invocations";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -166,6 +168,7 @@ export default function Builder() {
   const [customSkills, setCustomSkills] = useState<string[]>([]);
   const [details, setDetails] = useState(emptyDetails);
   const [spells, setSpells] = useState<string[]>([]);
+  const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [subclass, setSubclass] = useState("");
   const [sporesPackId, setSporesPackId] = useState<string>();
   const [hunterDraft, setHunterDraft] = useState<HunterChoices>();
@@ -292,6 +295,7 @@ export default function Builder() {
         setClassSkills(own.filter((s) => !extras.includes(s)));
         setSpeciesSkills(extras);
         setSpells(c.spells);
+        setInvocationEdit(undefined);
         setSubclass(c.subclass ?? "");
         setSporesPackId(c.sporesPackId);
         setLandTerrain(c.landTerrain);
@@ -555,6 +559,32 @@ export default function Builder() {
   const bonus = beforeGains.bonusCantrips ? (landCantrip ?? existing?.landBonusCantrip) : undefined;
   const gains = subclassSpellBenefits(R, className, level, chosenSubclass, terrain, bonus, spores?.spores);
   const chosenSpells = spells.filter((n) => !gains.fixed.has(n));
+  const warlock = className === "Warlock";
+  const oldWarlock = warlock && existing?.className === className ? existing : undefined;
+  // Keep level-up and custom choices when regenerating class, species and origin features.
+  const oldFeatures = oldWarlock && new Set(R.featuresFor(className, oldWarlock.level, oldWarlock.subclass).map(f => f.name));
+  const oldFeat = oldWarlock && R.getBackground(oldWarlock.background)?.feat;
+  const originIndex = oldFeat ? oldWarlock?.features.indexOf(`${oldFeat} (Feat)`) : -1;
+  const extras = oldWarlock?.features.filter((f, i) => !oldFeatures?.has(f) && i !== originIndex
+    && !f.endsWith(` (${oldWarlock.species})`)
+    && (oldWarlock.subclass === chosenSubclass || !f.endsWith(" (Unterklasse)"))) ?? [];
+  const hasInvocations = warlock && invocationCountFor(R, level) > 0;
+  const savedInvocations = invocationDraft(hasInvocations ? extras : []);
+  // Dropping below the 2014 Pact Boon level must also remove the now-hidden book choices.
+  const invocations = invocationEdit ?? (R.id === "5e-2014" && level < 3
+    ? { ...invocationDraft([]), picks: savedInvocations.picks } : savedInvocations);
+  const invocationInput = {
+    rules: R, level, spells: chosenSpells, background: background?.name, otherFeatures: extras,
+    otherPrepared: validInitiate(originList, initiatePicks)
+      ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [],
+  };
+  // An unrelated edit must not force a migration of older, incomplete or free-text choices.
+  const unchangedWarlock = oldWarlock?.level === level && !invocationEdit
+    && (R.id === "5e-2014" || (oldWarlock.background === background?.name && !Object.keys(initiateDraft).length))
+    && oldWarlock.spells.length === chosenSpells.length && chosenSpells.every(n => oldWarlock.spells.includes(n));
+  const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
+  const invocationError = unchangedWarlock ? undefined : invocationIssue;
+  const invocationSummary = [invocations.boon, ...invocations.picks, ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
   const savantWho = { ruleset: R.id, className, subclass: chosenSubclass, level };
   const existingEvoker = existing && hasEvocationSavant(existing);
   const oldSavant = hasEvocationSavant(savantWho) ? existing?.savantSpells : undefined;
@@ -591,7 +621,7 @@ export default function Builder() {
   const levelOf = (n: string) => spellPool.find((s) => s.name === n)?.level ?? R.spells.find((s) => s.name === n)?.level ?? 1;
   const chosenCantrips = chosenSpells.filter((n) => levelOf(n) === 0).length;
   const chosenLeveled = chosenSpells.length - chosenCantrips;
-  const spellsDone = !isCaster || (loreDone && savantDone && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
+  const spellsDone = !isCaster || (loreDone && savantDone && !invocationError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
   const shownSpells = spellPool.filter((s) =>
     (spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
@@ -616,6 +646,7 @@ export default function Builder() {
     setClassName(next);
     setClassSkills([]);
     setSpells([]);
+    setInvocationEdit(undefined);
     setSavantDraft({});
     setSubclass("");
     setSporesPackId(undefined);
@@ -707,6 +738,7 @@ export default function Builder() {
     if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
+    if (invocationError) { setError(invocationError); return; }
     if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
     if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
     if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
@@ -717,6 +749,11 @@ export default function Builder() {
       ...species.traits.map((t) => `${t} (${species.name})`),
       ...(background.feat ? [`${background.feat} (Feat)`] : []),
     ];
+    // 2014 background details live separately. Even a rename or a switch to Acolyte
+    // must retain level-up choices (styles, feats, Metamagic, invocations).
+    const baseFeatures = sameOrigin && (!warlock || sameProgression)
+      && (existing.background === background.name || (R.id === "5e-2014" && sameProgression))
+      ? existing.features : [...features, ...extras];
     const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
@@ -753,10 +790,7 @@ export default function Builder() {
       coins: existing
         ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
         : addCoins(splitEquipment(equipment).coins, { gp: resolved?.gp ?? 0 }),
-      // 2014 background details live separately. Even a rename or a switch to Acolyte
-      // must retain level-up choices (styles, feats, Metamagic, invocations).
-      features: sameOrigin && (existing.background === background.name || (R.id === "5e-2014" && sameProgression))
-        ? existing.features : features,
+      features: warlock && !unchangedWarlock ? withInvocations(baseFeatures, invocations) : baseFeatures,
       notes: existing?.notes ?? "",
       campaignId: id ? undefined : campaignId ?? undefined,
       expertise: chosenExpertise,
@@ -816,7 +850,10 @@ export default function Builder() {
       const touchesLocked = keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
       const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
       const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
-      const plainLevelUp = !touchesLocked && !landRevision && level === existing.level + 1;
+      // A rebuild that exceeds the normal replacement allowance needs DM approval even at +1.
+      const invocationRevision = oldWarlock && level === existing.level + 1
+        && invocationProblem({ ...invocationInput, previous: oldWarlock.features }, invocations);
+      const plainLevelUp = !touchesLocked && !landRevision && !invocationRevision && level === existing.level + 1;
       const mech = locked && (touchesLocked || landRevision || (touchesLevelUp && !plainLevelUp))
         ? keys.filter((k) => PENDING_EDIT_KEYS.includes(k)) : [];
       const direct = Object.fromEntries(Object.entries(changes).filter(([k]) => !mech.includes(k)));
@@ -875,6 +912,7 @@ export default function Builder() {
     terrains.length > 0 && !terrain && "Circle-Gelände",
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     !loreDone && loreFeature(R),
+    invocationError && "Eldritch Invocations (Zauber)",
     !initiateDone && "Magic Initiate",
     !savantDone && "Evocation Savant",
     !name.trim() && "Name",
@@ -959,7 +997,7 @@ export default function Builder() {
           {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · {R.label} · Level {level}</div>}
         </div>
         <label className="bld-level">Level
-          <select value={level} onChange={(e) => setLevel(Number(e.target.value))}>
+          <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setInvocationEdit(undefined); }}>
             {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
@@ -977,7 +1015,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1394,6 +1432,16 @@ export default function Builder() {
           })}
           {shownSpells.length === 0 && <div className="card empty">Keine Zauber passen zu den Filtern.</div>}
         </div>
+        {hasInvocations && (unchangedWarlock && invocationIssue ? (
+          <div className="card bld-options">
+            <h3>Eldritch Invocations</h3>
+            <p className="bld-hint">Bisherige Auswahl: {invocationSummary || "keine"}. Du kannst sie unverändert behalten oder neu wählen.</p>
+            <button onClick={() => setInvocationEdit(invocations)}>Invocations bearbeiten</button>
+          </div>
+        ) : <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />)}
+        {hasInvocations && oldWarlock && invocationEdit && (
+          <button onClick={() => setInvocationEdit(undefined)}>Gespeicherte Invocations wiederherstellen</button>
+        )}
       </>)}
 
       {step === "finish" && (
@@ -1433,6 +1481,7 @@ export default function Builder() {
                 <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
+            {hasInvocations && <p className="muted" data-testid="builder-invocations">Eldritch Invocations: {invocationSummary || "keine"}</p>}
             {hasLore && <p className="muted">{loreFeature(R)}: {lorePicks.filter(Boolean).join(", ") || "noch keine gewählt"}</p>}
             {!!savantNames.length && <p className="muted">Evocation Savant · im Spellbook: {savantNames.join(", ")}</p>}
             {masteryMax > 0 && <p className="muted">Weapon Mastery: {masteryPicks.map((w) => masteryWeapon(w)?.name ?? w).join(", ") || "noch keine gewählt"}</p>}
@@ -1462,7 +1511,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (!landDone || !hunterComplete)) || (step === "spells" && (!loreDone || !savantDone || !!invocationError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

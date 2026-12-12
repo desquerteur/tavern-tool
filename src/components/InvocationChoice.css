@@ -1,0 +1,34 @@
+.inv-choice {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.inv-choice legend { max-width: 100%; padding-inline: 6px; font-weight: 700; color: var(--gold); }
+.inv-choice ul, .inv-choice p { margin: 0; padding: 0; }
+.inv-choice li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.inv-choice li span { flex: 1 1 9rem; }
+.inv-choice li small { display: block; }
+.inv-choice label { display: grid; min-width: 0; gap: 4px; }
+.inv-choice select { min-width: 0; }
+.inv-choice button { padding-inline: 10px; white-space: normal; }
+.inv-choice summary { display: list-item; padding-block: 12px; cursor: pointer; }
+.inv-choice details { font-size: 14px; }
+.inv-choice details p { padding-bottom: 6px; }
+.inv-choice .inv-spells {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}

@@ -245,3 +245,12 @@ The class chooser reuses the level-up overlay, stacked 64px rows, gold class-lev
 Disabled choices retain full text opacity on the page background, with muted labels and a neutral left border.
 The sheet lists each class and its own level in acquisition order. The spell source selector wraps with an 8px gap,
 a 44px minimum control height and 12px bottom margin. Mixed Hit Dice use the recovery fieldset with 12px margins.
+
+## Warlock choices
+
+Use a gold legend with the selected count on a line-bordered fieldset. Inherit
+the sheet fonts, dark surfaces and 44px native controls. Allow 12px padding,
+10px between groups and 4px from labels to selects. Selected invocations wrap
+beside their actions, separated by thin rules. Keep unmet prerequisites in a
+collapsed disclosure. Book of Shadows fields flow into 12rem columns where
+space permits and stack on phones. No additional artwork.

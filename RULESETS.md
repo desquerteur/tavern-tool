@@ -213,18 +213,42 @@ Run the Firestore suites sequentially: `node --test --test-concurrency=1 tests/*
 inside the demo-tavern Firestore emulator. For signed-in checks use
 `node scripts/multiclass-e2e.mjs` with local Auth, Firestore and Vite as below.
 
+## Warlock choices
+
+The class table, not character level, determines the number of Eldritch Invocations.
+The builder asks after ordinary spells; level-up rechecks the final spell list, class,
+previous choices and one optional exchange, including levels without a new slot.
+
+| Edition | Guided choices | Sheet automation |
+| --- | --- | --- |
+| SRD 5.1 pp. 46–50 | 32 invocations; Pact Boon separately at Warlock 3; Book of Ancient Secrets needs Tome | Blast, Spear, Beguiling Influence skills, Tome cantrips, ritual-only book grants, Chain ritual |
+| SRD 5.2.1 pp. 70–75, 87 | 28 invocations; pacts cost slots; four repeatable options require distinct eligible targets | Selected cantrip bonus/range, Alert via Lessons, Tome prepared spells, Chain's slot-free Find Familiar |
+
+The sheet rolls Eldritch Blast per beam. Each beam needs its own attack roll. Effects
+belong to the selected spell source, not a similarly named spell of another class.
+Old free-text tags remain readable without migration. A missing target grants no automatic
+bonus. New choices use the existing class-local features array. Validation runs in the
+builder, the advancement transaction and DM approval; Firestore controls who can change
+features, not every rule in the catalog.
+
+The sheet assumes the book is carried. Changing its contents after a rest, copying
+extra rituals, familiars in combat, push distances, pact weapon effects, non-Alert
+Origin feat benefits from Lessons and other conditional effects remain table-managed.
+The 2014 selector treats duplicate invocations as one option rather than stacking them.
+Run `tests/invocations.test.ts` with the TypeScript hooks, then
+`scripts/invocations-e2e.mjs` and `scripts/invocations-builder-e2e.mjs` with the local
+Auth/Firestore emulators and Vite.
+
 ## Deliberate limits
 
 This is a guided SRD workflow, not a complete automated VTT rules
-implementation. Feature choices are records for adjudication, not executable
-effects. Counters automate recovery, not eligibility or action costs. Feats,
+implementation. Only the listed effects are automated. Counters automate recovery, not eligibility or action costs. Feats,
 invocations and many class/subclass choices still require manual adjudication
 (see above for Weapon Mastery and other supported features). Land's Aid, Nature's Ward and Nature's Sanctuary are not automated.
 Elective additional spells (e.g. Evoker), class-level Bard Magical Secrets and
 most class/species/feat spell grants and free uses are not derived by this
 workflow. The 2014 ordinary spell exchange does not currently exchange Lore
-bonus spells. Invocations are free-text
-records; imported/homebrew requirements are not automatically validated.
+bonus spells. Imported/homebrew requirements are not automatically validated.
 The Rules page filters bundled and imported entries by active edition. Rules,
 monsters and items link to the official SRD landing page rather than mixing
 editions. The 2014 sheet leaves fighting style bonuses,

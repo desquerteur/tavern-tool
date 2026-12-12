@@ -83,4 +83,4 @@ export const metamagicCount = (level: number) => (level >= 17 ? 6 : level >= 10 
 
 /** Eldritch Invocations known at a Warlock level (SRD 5.2 table). */
 export const invocationCount = (level: number) =>
-  level >= 18 ? 10 : level >= 15 ? 9 : level >= 12 ? 8 : level >= 9 ? 7 : level >= 7 ? 6 : level >= 5 ? 5 : level >= 2 ? 3 : 1;
+  level >= 18 ? 10 : level >= 15 ? 9 : level >= 12 ? 8 : level >= 9 ? 7 : level >= 7 ? 6 : level >= 5 ? 5 : level >= 2 ? 3 : level >= 1 ? 1 : 0;

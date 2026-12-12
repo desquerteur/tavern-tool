@@ -1,5 +1,6 @@
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
 import { checkClassStep, checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
+import { checkInvocationAdvance } from "../rules/invocations";
 import { checkLoreEdit } from "./lorePlay";
 import { checkInitiateEdit } from "./magicInitiatePlay";
 import { rollDoc, type RollRecord } from "./rolls";
@@ -24,6 +25,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
+    checkInvocationAdvance(rules, current, patch);
 
     if (patch.level !== undefined && current.campaignId) {
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
