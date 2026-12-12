@@ -320,3 +320,10 @@ and 480 px width. Limit height to 90dvh with internal scrolling. Keep the
 default “Alle behalten” visible and reveal the second native select only
 after choosing an outgoing cantrip. Use 44 px minimum controls, 6 px label
 gaps and a separate secondary button for alternative rest actions.
+
+## Secondary Wizard preparation
+
+Use the sheet dialog at up to 90dvh with a scrollable spell list, 6 px row
+gaps and 44 px minimum controls. The selected state combines the existing
+gold border with a check mark. Keep the grade and Savant source separate
+from the name, and show the live count above the list.

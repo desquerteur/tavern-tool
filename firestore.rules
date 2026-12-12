@@ -791,6 +791,35 @@ service cloud.firestore {
           && (!entry || meetsEntry(p.order,b.abilities))
           && p.secondary.diff(prior.get('secondary', {})).affectedKeys().hasOnly(name == b.className ? [] : [name]);
       }
+      // Manual play, not a rest or a rebuild. Savant picks were validated at
+      // advancement. Neither source of book entries may change in this write.
+      function secondaryPreparation(uid, b, d, keys) {
+        let cid = b.get('campaignId', null);
+        let old = b.progression;
+        let level = old.levels.Wizard;
+        let row = old.secondary.Wizard;
+        let next = d.progression.secondary.Wizard;
+        let picks = next.preparedSpells;
+        let revised = edition(b) == '5e-2024';
+        let bonus = revised && level >= 3 && row.get('subclass', '') == 'Evoker'
+          ? row.get('savantSpells', {}).values() : [];
+        return keys.hasOnly(['progression','updatedAt']) && (!('updatedAt' in keys) || d.updatedAt is number)
+          && (request.auth.uid == uid || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
+          && b.className != 'Wizard' && 'Wizard' in old.order && level is int && level >= 1 && level < b.level && b.level <= 20
+          && d.progression.diff(old).affectedKeys().hasOnly(['secondary'])
+          && d.progression.secondary.diff(old.secondary).affectedKeys().hasOnly(['Wizard'])
+          && next.diff(row).affectedKeys().hasOnly(['preparedSpells'])
+          && picks is list && picks.size() > 0 && picks.toSet().size() == picks.size()
+          // Effective Intelligence can include equipment. Enforce the absolute
+          // 2014 ceiling here; the transaction applies the actual modifier.
+          && (revised ? picks.size() <= [4,5,6,7,9,10,11,12,14,15,16,16,17,18,19,21,22,23,24,25][level - 1]
+            : edition(b) == '5e-2014' && picks.size() <= level + 10)
+          && picks.hasOnly(row.spells.concat(bonus))
+          && !picks.hasAny(['Acid Splash','Chill Touch','Dancing Lights','Druidcraft','Eldritch Blast','Elementalism',
+            'Fire Bolt','Guidance','Light','Mage Hand','Mending','Message','Minor Illusion','Poison Spray',
+            'Prestidigitation','Produce Flame','Ray of Frost','Resistance','Sacred Flame','Shillelagh','Shocking Grasp',
+            'Sorcerous Burst','Spare the Dying','Starry Wisp','Thaumaturgy','True Strike','Vicious Mockery']);
+      }
       function multiAdvance(uid, b, d, p, keys) {
         let name = p.last;
         let l = p.levels[name];
@@ -839,7 +868,9 @@ service cloud.firestore {
           && isCampaignMember(resource.data.campaignId)
           && uid in campaign(resource.data.campaignId).members);
       allow update: if 'progression' in request.resource.data && signedIn() && changed().hasAny(['progression'])
-        && multiAdvance(uid, resource.data, request.resource.data, request.resource.data.progression, changed());
+        && (request.resource.data.level == resource.data.level
+          ? secondaryPreparation(uid, resource.data, request.resource.data, changed())
+          : multiAdvance(uid, resource.data, request.resource.data, request.resource.data.progression, changed()));
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
       allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])

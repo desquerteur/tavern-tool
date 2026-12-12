@@ -1,3 +1,5 @@
+import { WizardPreparation } from "./WizardPreparation";
+import { checkedPreparation } from "../rules/wizardPreparation";
 import { WizardRest } from "./WizardRest";
 import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
 import { orderBonus, orderDescription, orderExtra, orderFor, orderTitle } from "../rules/classOrder";
@@ -158,6 +160,7 @@ export default function Sheet() {
   const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
+  const [prepDraft, setPrepDraft] = useState<Sheet>();
   const [wizardRest, setWizardRest] = useState<Sheet>();
   const [hunterDialog, setHunterDialog] = useState<"long" | "repair">();
   // Weapon Mastery: "rest" = Long Rest with optional change, "fill" = choose missing kinds (no rest).
@@ -231,6 +234,7 @@ export default function Sheet() {
     setLoreDraft(undefined);
     setArcanumDraft(undefined);
     setInitiateDraft(undefined);
+    setPrepDraft(undefined);
     setWizardRest(undefined);
     setLandDialog(undefined);
     if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
@@ -1657,6 +1661,7 @@ export default function Sheet() {
             {isWizard ? <>Vorbereitet {leveledCount}/{prepMax} · Spellbook {bookCount}/{bookMax}</> : <>{spellCountLabel} {leveledCount}/{prepMax}</>}
           </span>
           {starterCasting ? <button className="sh-mini" onClick={() => { setSearch(""); setSheet("manage"); }}>Zauber verwalten</button>
+            : isWizard && ownerUid && !isDemo ? <button className="sh-mini" onClick={() => setPrepDraft(c)}>Zauber vorbereiten</button>
             : <small className="muted">Auswahl beim Aufstieg dieser Klasse.</small>}
         </div>
       )}
@@ -2280,6 +2285,20 @@ export default function Sheet() {
           </div>
         </div>
       )}
+
+      {prepDraft && ownerUid && <WizardPreparation expected={prepDraft} rules={R} onClose={() => setPrepDraft(undefined)}
+        onSave={async picks => {
+          const target = characterRef(ownerUid, id);
+          await runTransaction(target.firestore, async tx => {
+            const current = (await tx.get(target)).data() as Sheet | undefined;
+            if (!current) throw new Error("Charakter nicht gefunden.");
+            tx.update(target, {
+              "progression.secondary.Wizard.preparedSpells": checkedPreparation(R, current, prepDraft, picks),
+              updatedAt: Date.now(),
+            });
+          });
+          showToast({ label: "Wizard", detail: "Vorbereitung gespeichert" });
+        }} />}
 
       {wizardRest && <WizardRest expected={wizardRest} description={restText} mayRest={mayRest}
         alternative={restAlternative} onClose={() => setWizardRest(undefined)}

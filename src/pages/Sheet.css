@@ -372,3 +372,10 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-wizard-rest label { display: grid; gap: 6px; }
 .sh-wizard-rest select { width: 100%; min-height: 44px; }
 .sh-wizard-rest p { margin: 0; }
+
+.sh-prep { max-height: 90dvh; overflow-y: auto; }
+.sh-prep p { margin: 0; }
+.sh-prep-list { display: grid; gap: 6px; min-height: 88px; overflow-y: auto; }
+.sh-prep-list .sh-toggle { display: flex; align-items: center; justify-content: space-between;
+  text-align: left; min-height: 44px; height: auto; padding: 8px 12px; gap: 8px; }
+.sh-prep-list small { white-space: nowrap; }

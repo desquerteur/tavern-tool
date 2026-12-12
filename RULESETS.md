@@ -18,7 +18,7 @@ are named by feature; individual sections list the associated scripts.
 | Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | Human Versatile and high-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
-| Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
+| Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, persisted browser checks | No mixed builder rebuild; non-Wizard secondary preparation |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, wizard-rest | Combined rest choices, style cantrips and conditional effects |
 
 Implemented edition-specific data and calculations:
@@ -218,7 +218,16 @@ No migration is required. The starting class retains its fields. A first seconda
 `pendingHitDiceRecovery` is resolved on the sheet before spending more dice.
 
 Scope: SRD classes and subclasses only. Mixed sheets cannot be rebuilt in the single-class
-builder. Secondary spell selections and preparation are edited during advancement only;
+builder. Secondary spell selection still happens at advancement. On the Wizard tab,
+**Zauber vorbereiten** records preparation separately without editing the spellbook,
+consuming slots or triggering a rest. Both editions allow changing the list after
+a Long Rest; revised Wizard 5+ can also replace a single spell after a Short Rest
+(SRD 5.1 pp. 52–54, 58; SRD 5.2.1 pp. 25, 77–79, 82). The table tracks timing.
+Only leveled SRD Wizard spells within that class's own grade limit are offered;
+revised Evocation Savant additions use normal preparation capacity. Existing
+unverified preparations are not silently dropped. The client applies effective
+Intelligence in 2014; the server bounds the list by the maximum possible modifier
+and enforces book membership. Other secondary preparation changes outside advancement,
 secondary subclass rest swaps, Natural Recovery and mastery swaps are not automated.
 The starting class retains its own special rests. AC formulas do not stack. Features that
 modify one another and conditional benefits still require adjudication at the table.

@@ -183,6 +183,68 @@ test("a secondary Wizard's Long Rest changes only its cantrip, never other progr
   await deny(patch(rest, "dm"));
 });
 
+test("secondary preparation is isolated play for the owner and current DM, even at a locked table", async () => {
+  const key = "progression.secondary.Wizard.preparedSpells";
+  const spells = ["Light", "Shield", "Alarm", "Sleep", "Grease", "Mage Armor"];
+  const progression = {
+    order: ["Fighter", "Wizard", "Cleric"], levels: { Fighter: 2, Wizard: 1, Cleric: 1 }, last: "Cleric",
+    secondary: { Wizard: { ...wizard, spells }, Cleric: { features: [], spells: ["Guidance"] } },
+  };
+  const sheet = { ...multi, progression, level: 4, spells: ["Charm Person"], spellCasts: { Shield: 1 },
+    slotsUsed: { 1: 1 }, pendingLevelUp: true, updatedAt: 1 };
+  await seed(sheet);
+  await settings({ settings: { multiclass: false, freeEdit: false, rest: { playersMayRest: false } } });
+  await deny(patch({ [key]: ["Shield"] }, "other"));
+  await allow(patch({ [key]: spells.slice(1, 5), updatedAt: 2 }));
+  for (const invalid of [[], "Shield", ["Shield", "Shield"], ["Light"], ["Charm Person"], ["Guidance"],
+    ["Fireball"], spells.slice(1), deleteField()]) await deny(patch({ [key]: invalid }));
+  for (const extra of [
+    { updatedAt: "now" }, { updatedAt: deleteField() }, { currentHp: 1 }, { slotsUsed: {} }, { spellCasts: {} },
+    { pendingLevelUp: false }, { className: "Rogue" }, { campaignId: null }, { preparedSpells: [] },
+    { "progression.last": "Wizard" }, { "progression.order": ["Fighter", "Cleric", "Wizard"] },
+    { "progression.levels.Wizard": 2 }, { "progression.secondary.Cleric.preparedSpells": ["Guidance"] },
+    { "progression.secondary.Wizard.spells": ["Shield"] }, { "progression.secondary.Wizard.features": ["extra"] },
+    { "progression.secondary.Wizard.savantSpells": { first: "Magic Missile", second: "Thunderwave" } },
+  ]) await deny(patch({ [key]: ["Shield"], ...extra }, "dm"));
+  await allow(patch({ [key]: ["Shield"] }, "dm"));
+  await settings({ members: ["dm", "other"] });
+  await deny(patch({ [key]: ["Alarm"] }, "dm"));
+  await seed(sheet, null);
+  await deny(patch({ [key]: ["Alarm"] }, "dm"));
+  await allow(patch({ [key]: ["Alarm"] }));
+});
+
+test("secondary preparation uses the Wizard track, edition and existing Evoker choices", async () => {
+  const key = "progression.secondary.Wizard.preparedSpells";
+  const pair = { first: "Magic Missile", second: "Thunderwave" };
+  const row = { ...wizard, subclass: "Evoker", savantSpells: pair };
+  const sheet = { ...multi, level: 5, progression: tracks(2, 3, "Fighter", row) };
+  await seed(sheet);
+  await allow(patch({ [key]: ["Shield", pair.first, pair.second] }));
+  await deny(patch({ [key]: ["Fireball"] }));
+  for (const invalid of [
+    { className: "Wizard" }, { ruleset: "5e-2014" },
+    { progression: tracks(2, 3, "Wizard", { ...row, subclass: "School of Evocation" }) },
+    { progression: tracks(3, 2, "Wizard", row) }, { progression: tracks(5, 0, "Wizard", row) },
+  ]) {
+    await seed({ ...sheet, ...invalid });
+    await deny(patch({ [key]: [pair.first] }));
+  }
+  await seed({ ...multi, progression: { order: ["Fighter", "Cleric"], levels: { Fighter: 2, Cleric: 1 },
+    last: "Cleric", secondary: { Cleric: { features: [], spells: ["Bless"] } } } });
+  await deny(patch({ "progression.secondary.Cleric.preparedSpells": ["Bless"] }));
+  await deny(patch({ [key]: ["Shield"] }));
+});
+
+test("2014 secondary preparation caps even an expanded spellbook at Wizard level plus ten", async () => {
+  const key = "progression.secondary.Wizard.preparedSpells";
+  const spells = ["Shield", "Charm Person", "Alarm", "Burning Hands", "Detect Magic", "Disguise Self",
+    "Grease", "Mage Armor", "Sleep", "Magic Missile", "Thunderwave", "Find Familiar"];
+  await seed({ ...multi, ruleset: "5e-2014", progression: tracks(2, 1, "Wizard", { ...wizard, spells }) }, null);
+  await allow(patch({ [key]: spells.slice(0, 11) }));
+  await deny(patch({ [key]: spells }));
+});
+
 test("secondary Evoker uses class tier and cannot rewrite the original picks", async () => {
   const pair = { first: "Magic Missile", second: "Thunderwave" };
   const evoker = { ...wizard, subclass: "Evoker", savantSpells: pair };
