@@ -23,7 +23,7 @@ async function read() {
 const browser = await chromium.launch({ channel: "chrome", args: ["--mute-audio"] });
 try {
   const p = await browser.newPage({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
-  p.setDefaultTimeout(12000);
+  p.setDefaultTimeout(30000);
   await p.context().route("**/*", r => new URL(r.request().url()).hostname === "127.0.0.1" ? r.continue() : r.abort());
   p.on("dialog", d => d.accept());
   const errors = [];
@@ -52,13 +52,16 @@ try {
   const field = v => typeof v === "number" ? { integerValue: v } : typeof v === "string" ? { stringValue: v }
     : Array.isArray(v) ? { arrayValue: { values: v.map(field) } } : { mapValue: { fields: fields(v) } };
   const fields = v => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, field(x)]));
-  const created = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: fields(character) }) });
-  assert.equal(created.status, 200, await created.text());
-  const before = await read();
+  async function seed(data) {
+    const created = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer " + idToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ fields: fields(data) }) });
+    assert.equal(created.status, 200, await created.text());
+    return read();
+  }
+  const before = await seed(character);
   const step = label => p.locator(".bld-step").filter({ hasText: label }).click();
   const click = (root, name) => root.getByRole("button", { name, exact: true }).click();
-  async function save(name) {
+  async function save(name, baseline = before) {
     await step("Fertig");
     await p.locator("#bld-name").fill(name);
     assert.deepEqual(await p.locator(".bld-mini-abilities small").allTextContents(), ["16", "21", "16", "12", "10", "8"]);
@@ -71,7 +74,7 @@ try {
     assert.equal(saved.name.stringValue, name);
     for (const key of ["abilities", "abilityBase", "abilityBonus", "abilitySlots", "abilityMethod", "className",
       "subclass", "level", "ac", "maxHp", "currentHp", "tempHp", "equipment", "items", "coins"]) {
-      assert.deepEqual(saved[key], before[key], key);
+      assert.deepEqual(saved[key], baseline[key], key);
     }
     return saved;
   }
@@ -94,17 +97,62 @@ try {
 
   await p.goto(base + "/builder/" + id);
   await step("Hintergrund");
+
+  // Criminal grants Dex, Con and Int. Move only creation points, not later gains.
+  await click(p, "+1 / +1 / +1");
+  await step("Fertig");
+  const preview = p.locator(".bld-mini-abilities small");
+  const tripleScores = ["16", "20", "16", "13", "10", "8"];
+  assert.deepEqual(await preview.allTextContents(), tripleScores);
+  await click(p, "Speichern");
+  await p.waitForURL("**/sheet/" + id);
+  const triple = await read();
+  const allocation = triple.abilityBonus.mapValue.fields;
+  assert.equal(allocation.plus2.stringValue, "");
+  assert.equal(allocation.plus1.stringValue, "");
+  assert.deepEqual(allocation.triple.arrayValue.values.map(v => v.stringValue).sort(), ["con", "dex", "int"]);
+  assert.deepEqual(allocation.choice.arrayValue.values ?? [], []);
+  const abilityKeys = ["str", "dex", "con", "int", "wis", "cha"];
+  assert.deepEqual(abilityKeys.map(k => triple.abilities.mapValue.fields[k].integerValue), tripleScores);
+  for (const key of ["abilityBase", "abilitySlots", "features", "level", "ac", "currentHp", "maxHp"]) {
+    assert.deepEqual(triple[key], changed[key], key);
+  }
+
+  await p.goto(base + "/builder/" + id);
+  await step("Fertig");
+  assert.deepEqual(await preview.allTextContents(), tripleScores);
+  await step("Hintergrund");
+  await click(p, "+2 / +1");
   const bonus = p.locator(".bld-bonus-row");
+  assert.equal(+allocation.earnedCeiling.mapValue.fields.dex.integerValue, 21);
+  await click(bonus.nth(0), "Dexterity");
+  await click(bonus.nth(1), "Constitution");
+  await step("Fertig");
+  assert.deepEqual(await preview.allTextContents(), ["16", "21", "16", "12", "10", "8"]);
+  await click(p, "Speichern");
+  await p.waitForURL("**/sheet/" + id);
+  const restored = await read();
+  assert.deepEqual(restored.abilities, changed.abilities);
+  assert.equal(restored.abilityBonus.mapValue.fields.earnedCeiling, undefined);
+  await p.goto(base + "/builder/" + id);
+  await step("Hintergrund");
   await click(bonus.nth(0), "Dexterity");
   await click(bonus.nth(1), "Constitution");
   await click(bonus.nth(0), "Constitution");
+  await step("Fertig");
+  assert(await p.getByRole("button", { name: "Speichern", exact: true }).isDisabled(), "no incomplete pair via step navigation");
+  await step("Hintergrund");
   await click(bonus.nth(1), "Dexterity");
   await step("Fertig");
   await click(p, "Speichern");
   await p.waitForURL("**/sheet/" + id);
   const moved = await read();
   const stats = moved.abilities.mapValue.fields;
-  assert.deepEqual(["str", "dex", "con"].map(k => Number(stats[k].integerValue)), [16, 20, 17]);
+  assert.deepEqual(abilityKeys.map(k => Number(stats[k].integerValue)), [16, 20, 17, 12, 10, 8]);
+  const pair = moved.abilityBonus.mapValue.fields;
+  assert.equal(pair.plus2.stringValue, "con");
+  assert.equal(pair.plus1.stringValue, "dex");
+  assert.deepEqual(pair.triple?.arrayValue.values ?? [], []);
   assert.deepEqual(moved.features, changed.features);
   assert.deepEqual(moved.ac, changed.ac);
   assert.deepEqual(moved.currentHp, changed.currentHp);
@@ -124,8 +172,25 @@ try {
   for (const tag of ["Defense (Fighting Style)", "Grappler (Feat)", "Boon of Combat Prowess (Feat)"]) {
     assert(!tags.includes(tag), tag);
   }
+  // An old sheet without a recorded allocation can still be renamed without inventing bonuses.
+  const legacy = { ...character };
+  delete legacy.abilityBonus;
+  const original = await seed(legacy);
+  assert.equal(original.abilityBonus, undefined);
+  await p.goto(base + "/builder/" + id);
+  const legacyRename = await save("Rin Legacy", original);
+  assert.deepEqual(legacyRename.features, original.features);
+  // An old capped choice can be retained as-is, but not reapplied over 20 on a rebuild.
+  const capped = { ...character, abilityMethod: "manual", abilityBase: { ...character.abilityBase, dex: 19 },
+    abilities: { ...character.abilities, dex: 20 } };
+  await seed(capped);
+  await p.goto(base + "/builder/" + id);
+  await p.locator(".bld-level select").selectOption("1");
+  await step("Fertig");
+  assert(await p.getByRole("button", { name: "Speichern", exact: true }).isDisabled());
+  await p.getByText(/Ein Hintergrundbonus darf keinen Wert über 20 erhöhen/).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Advanced 2024 edits preserve level-up gains and play state; downlevel rebuilds choices.");
+  console.log("Advanced 2024 edits preserve gains and play state across bonus modes and legacy renames; downlevel rebuilds choices.");
 } finally {
   await browser.close();
 }

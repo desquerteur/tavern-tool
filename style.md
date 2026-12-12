@@ -297,3 +297,11 @@ has a native radio control with a full wrapping label, bold English role
 name and muted German explanation. A saved role becomes read-only text.
 Keep the extra cantrip in the ordinary class quota. Display the role and
 its benefits under the corresponding class rather than a global badge.
+
+## Background ability distribution
+
+Use two wrapping, pressed-state chips above the bonus rows, labeled
++2 / +1 and +1 / +1 / +1. The equal split lists all three SRD abilities
+beside a single +1 badge. Wider homebrew pools use three independent
+selections. Keep incomplete and over-cap feedback beside the controls,
+and repeat it on the final review step.

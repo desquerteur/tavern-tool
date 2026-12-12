@@ -15,7 +15,7 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses | custom-background, starting-equipment, builder flows | Human Versatile, some background bonus distributions and high-level grant choices |
+| Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | Human Versatile and high-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Divine and Primal Orders | advancement, pending-edits, feat-eligibility, class-order | First-level styles, extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, persisted browser checks | No mixed builder rebuild; limited secondary preparation |
@@ -487,3 +487,20 @@ class level or in the single-class builder. An existing role stays fixed.
 - Regression checks: class-order.test.ts and signed-in druid-land,
   druid-spores and cantrip-swap E2Es. The SRD class tables stay unchanged;
   the relevant track's role augments its ordinary cantrip allowance.
+
+## Background ability increases (2024)
+
+SRD 5.2.1, Character Creation, Adjust Ability Scores. Each background lists
+three eligible abilities. Choose +2 and +1 on distinct abilities, or +1 on
+all three. The builder requires a complete allocation and rejects creation
+scores above 20. A homebrew background with a wider pool still grants only
+three points. The 2014 species allocation is separate.
+
+The builder stores the three +1 choices in the existing abilityBonus map.
+Editing an unchanged build keeps its scores; moving only the origin bonuses
+keeps subsequent gains when they fit. If a move lowers an earned epic
+score, abilityBonus.earnedCeiling remembers that score for that ability
+only, so reversing the move can restore it. Rebuilding at a different
+level clears this allowance. Old sheets may keep an incomplete
+allocation. Sheets with only final scores use manual editing instead of
+receiving background bonuses a second time.

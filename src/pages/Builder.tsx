@@ -1,3 +1,4 @@
+import { allocationIssue, revisedScores, sameAllocation } from "../rules/backgroundAllocation";
 import { CustomBackground } from "../components/CustomBackground";
 import { backgroundError, customAllowed, emptyDetails } from "../rules/customBackground";
 import { CUSTOM_BACKGROUND } from "../rules/2014/data";
@@ -166,6 +167,7 @@ export default function Builder() {
   const [speciesName, setSpeciesName] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
   const [backgroundName, setBackgroundName] = useState("");
+  const [triple, setTriple] = useState<Ability[]>();
   const [plus2, setPlus2] = useState<Ability | "">("");
   const [plus1, setPlus1] = useState<Ability | "">("");
   const [classSkills, setClassSkills] = useState<string[]>([]);
@@ -291,6 +293,7 @@ export default function Builder() {
         // Abilities: the stored method stays locked; legacy characters keep their final scores as manual values.
         const m = c.abilityMethod;
         if (m && c.abilityBase) {
+          setTriple(c.abilityBonus?.triple);
           setPlus2(c.abilityBonus?.plus2 ?? "");
           setPlus1(c.abilityBonus?.plus1 ?? "");
           if (m === "pointbuy") { setMethod("pointbuy"); setPointBuy(c.abilityBase); }
@@ -448,25 +451,26 @@ export default function Builder() {
   // relevant choices are unchanged, without reapplying origin bonuses or the creation cap.
   const storedBase = existing?.abilityBase ?? existing?.abilities;
   const storedChoices = existing?.abilityBonus?.choice ?? [];
+  const allocation = { plus2, plus1, ...(triple && { triple }) };
+  const finalOnly = !!existing && (!existing.abilityMethod || !existing.abilityBase);
+  const sameBonus = sameAllocation(allocation, existing?.abilityBonus);
+  const sameBase = !!storedBase && ABILITIES.every(a => storedBase[a] === base[a]);
   const keepScores = existing && existing.species === speciesName
-    && storedBase && ABILITIES.every(a => storedBase[a] === base[a])
+    && sameBase
     && (R.abilityBonusSource === "species"
       ? asiPicks.length === storedChoices.length && asiPicks.every(a => storedChoices.includes(a))
-      : sameProgression && plus2 === (existing.abilityBonus?.plus2 ?? "") && plus1 === (existing.abilityBonus?.plus1 ?? ""));
-  const abilities = keepScores ? { ...existing.abilities } : { ...base };
-  if (!keepScores && R.abilityBonusSource === "background") {
-    if (plus2 && abilities[plus2]) abilities[plus2] = Math.min(20, abilities[plus2] + 2);
-    if (plus1 && abilities[plus1]) abilities[plus1] = Math.min(20, abilities[plus1] + 1);
-    // A background-only change moves the creation bonuses, not subsequent
-    // ASIs. Preserve the observed post-creation gains, including epic scores.
-    if (sameProgression && existing.abilityBase && ABILITIES.every(a => existing.abilityBase![a] === base[a])) {
-      for (const a of ABILITIES) {
-        const original = Math.min(20, base[a] + (existing.abilityBonus?.plus2 === a ? 2 : existing.abilityBonus?.plus1 === a ? 1 : 0));
-        const gain = existing.abilities[a] - original;
-        abilities[a] = Math.max(1, Math.min(Math.max(20, existing.abilities[a]), abilities[a] + gain));
-      }
-    }
-  } else if (!keepScores && R.abilityBonusSource === "species") {
+      : sameProgression && (finalOnly || sameBonus));
+  const revised = R.abilityBonusSource === "background";
+  const prior = revised && sameProgression && sameBase && !finalOnly ? existing : undefined;
+  const adjusted = revisedScores(base, allocation, prior);
+  // A legacy allocation can remain unspecified. Never add points on top of
+  // a final-only manual score, or require backfilling merely to rename a sheet.
+  const retainAllocation = keepScores && existing.background === backgroundName;
+  const bonusIssue = !revised || !background || finalOnly || retainAllocation ? undefined
+    : allocationIssue(background.abilities, base, allocation)
+      ?? (adjusted.overflow ? "Diese Verteilung würde einen Stufenbonus verdrängen. Wähle andere Attribute." : undefined);
+  const abilities = keepScores ? { ...existing.abilities } : revised && !finalOnly ? adjusted.scores : { ...base };
+  if (!keepScores && !revised) {
     for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0;
     for (const a of asiPicks) abilities[a] += srdSpecies?.asiChoice?.amount ?? 0;
   }
@@ -746,6 +750,7 @@ export default function Builder() {
     setBgEquip({ pkg: "", options: {}, picks: {} });
     const skills = R.backgrounds.find((b) => b.name === next)?.skills ?? [];
     setBackgroundName(next);
+    setTriple(undefined);
     setPlus2("");
     setPlus1("");
     setClassSkills((list) => list.filter((s) => !skills.includes(s)));
@@ -807,6 +812,7 @@ export default function Builder() {
     if (orderCantripError) { setError(orderCantripError); return; }
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
     if (customProblem) { setError(customProblem); return; }
+    if (bonusIssue) { setError(bonusIssue); return; }
     if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
@@ -878,7 +884,8 @@ export default function Builder() {
       expertise: chosenExpertise,
       abilityMethod: method === "roll" && manualEntry ? "manual" : method,
       abilityBase: base,
-      abilityBonus: { plus2, plus1, choice: asiPicks },
+      abilityBonus: { ...allocation, choice: asiPicks,
+        ...(revised && adjusted.earnedCeiling && { earnedCeiling: adjusted.earnedCeiling }) },
       abilitySlots: usesPool ? slots : undefined,
       abilityRolls: rolledMethod ? rolls.map((r) => ({ dice: r.dice, drop: r.drop })) : undefined,
       rollScope: scope ? scopeId(scope) : undefined,
@@ -915,7 +922,7 @@ export default function Builder() {
         if (skip.has(k)) continue;
         const old = (existing as unknown as Record<string, unknown>)[k];
         // Legacy characters: don't add ability metadata unless the scores themselves change.
-        if (meta.has(k) && (keepScores || (old === undefined && !abilitiesChanged))) continue;
+        if (meta.has(k) && ((revised && finalOnly) || keepScores || (old === undefined && !abilitiesChanged))) continue;
         if (k === "hunterChoices" && sameHunterChoices(hunterChoices, existing.hunterChoices)) continue;
         // Skill order identifies class vs Half-Elf choices on reload, even when the set stays the same.
         if (k === "skillProficiencies" && usingCustom ? JSON.stringify(v) !== JSON.stringify(old) : !same(v, old)) changes[k] = v;
@@ -1009,12 +1016,13 @@ export default function Builder() {
     metaError && "Metamagic (Zauber)",
     arcanumError && "Mystic Arcanum (Zauber)",
     invocationError && "Eldritch Invocations (Zauber)",
+    bonusIssue,
     !initiateDone && "Magic Initiate",
     !savantDone && "Evocation Savant",
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && initiateDone && !customProblem,
+    rules: rulesReady, class: Boolean(cls) && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -1111,7 +1119,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setSpeciesName(""); setBackgroundName(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setSpeciesName(""); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1382,18 +1390,41 @@ export default function Builder() {
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
             <h3>Attributsboni</h3>
-            {id && <p className="muted">Die Auswahl ersetzt die bisherigen Hintergrundboni. Bei unveränderten Basiswerten bleiben Stufenboni erhalten.</p>}
-            {([["+2", plus2, setPlus2, plus1], ["+1", plus1, setPlus1, plus2]] as const).map(([label, value, set, other]) => (
+            {finalOnly ? <p className="muted">Dieser Bogen enthält nur Endwerte. Hintergrundboni sind bereits enthalten. Ändere die Werte bei Bedarf unter Attribute.</p> : <>
+            {id && <p className="muted">Bei unveränderten Basiswerten bleiben Stufenboni erhalten.</p>}
+            <div className="bld-chips" role="group" aria-label="Verteilung der Attributsboni">
+              <button className={`bld-chip ${!triple ? "on" : ""}`} aria-pressed={!triple}
+                onClick={() => setTriple(undefined)}>+2 / +1</button>
+              <button className={`bld-chip ${triple ? "on" : ""}`} aria-pressed={!!triple}
+                onClick={() => {
+                  if (triple) return;
+                  setPlus2(""); setPlus1("");
+                  setTriple(background.abilities.length === 3 ? [...background.abilities] : []);
+                }}>+1 / +1 / +1</button>
+            </div>
+            {triple ? <div className="bld-bonus-row">
+              <span className="bld-bonus-label">+1</span>
+              {background.abilities.length === 3
+                ? <strong>{background.abilities.map(a => ABILITY_NAMES[a]).join(" · ")}</strong>
+                : <div className="bld-chips">{background.abilities.map(a => {
+                  const picked = triple.includes(a);
+                  return <button key={a} className={`bld-chip ${picked ? "on" : ""}`} aria-pressed={picked}
+                    disabled={!picked && triple.length >= 3}
+                    onClick={() => setTriple(picked ? triple.filter(t => t !== a) : [...triple, a])}>{ABILITY_NAMES[a]}</button>;
+                })}</div>}
+            </div> : ([["+2", plus2, setPlus2, plus1], ["+1", plus1, setPlus1, plus2]] as const).map(([label, value, set, other]) => (
               <div key={label} className="bld-bonus-row">
                 <span className="bld-bonus-label">{label}</span>
                 <div className="bld-chips">
                   {background.abilities.map((a) => (
-                    <button key={a} className={`bld-chip ${value === a ? "on" : ""}`} disabled={a === other}
+                    <button key={a} className={`bld-chip ${value === a ? "on" : ""}`} aria-pressed={value === a} disabled={a === other}
                       onClick={() => set(value === a ? "" : a)}>{ABILITY_NAMES[a]}</button>
                   ))}
                 </div>
               </div>
             ))}
+            {bonusIssue && <p role="status" className="muted">{bonusIssue}</p>}
+            </>}
           </div>
         )}
       </>)}
@@ -1642,7 +1673,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!initiateDone || !!customProblem)) || (step === "class" && (orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!!bonusIssue || !initiateDone || !!customProblem)) || (step === "class" && (orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

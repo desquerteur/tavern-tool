@@ -86,7 +86,7 @@ export interface Character {
   // How the ability scores came about (kept so an edit cannot re-roll or switch method).
   abilityMethod?: "array" | "pointbuy" | "roll" | "manual";
   abilityBase?: Abilities;                              // before background bonuses
-  abilityBonus?: { plus2: Ability | ""; plus1: Ability | ""; choice?: Ability[] };
+  abilityBonus?: { plus2: Ability | ""; plus1: Ability | ""; triple?: Ability[]; choice?: Ability[]; earnedCeiling?: Partial<Abilities> };
   abilitySlots?: Record<Ability, number | null>;        // ability -> index into array / rolled totals
   abilityRolls?: { dice: number[]; drop: number }[];    // copy of the locked 4d6 sets
   rollScope?: string;                                   // rolls.ts scopeId()

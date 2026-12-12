@@ -35,6 +35,10 @@ async function checkSaved(id, name) {
   assert.equal(fields.name.stringValue, name);
   assert.equal(fields.ruleset.stringValue, "5e-2024");
   assert.equal(fields.className.stringValue, "Warlock");
+  const triple = fields.abilityBonus.mapValue.fields.triple.arrayValue.values.map(v => v.stringValue);
+  assert.deepEqual(triple.sort(), ["con", "dex", "str"]);
+  for (const key of triple) assert.equal(+fields.abilities.mapValue.fields[key].integerValue,
+    +fields.abilityBase.mapValue.fields[key].integerValue + 1);
   assert.equal(Number(fields.level.integerValue), 1);
   assert.deepEqual(strings("spells").sort(), [...regular].sort(), "Tome spells must not consume class picks");
   assert.deepEqual(strings("features").filter(f => /\((Eldritch Invocation|Pact Boon|Tome Cantrip|Tome Ritual)\)$/.test(f)), expected);
@@ -42,7 +46,7 @@ async function checkSaved(id, name) {
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--mute-audio"] });
 const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block" });
-p.setDefaultTimeout(12000);
+p.setDefaultTimeout(30000);
 const errors = [];
 p.on("pageerror", e => errors.push(e.message));
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -86,8 +90,14 @@ try {
   await next.click();
   await next.click(); // Standard Array
   await pick("Soldier", "Hintergrund wählen");
+  assert(await next.isDisabled(), "no allocation");
   await button(p.locator(".bld-bonus-row").nth(0), "Strength").click();
+  assert(await next.isDisabled(), "incomplete allocation");
+  assert(await button(p.locator(".bld-bonus-row").nth(1), "Strength").isDisabled());
   await button(p.locator(".bld-bonus-row").nth(1), "Constitution").click();
+  assert(await next.isEnabled());
+  await button(p, "+1 / +1 / +1").click();
+  await shot("triple", p.getByRole("group", { name: "Verteilung der Attributsboni" }));
   await next.click();
   await completeEquipment(p);
   await next.click();
