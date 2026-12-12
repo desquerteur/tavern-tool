@@ -5,7 +5,8 @@ import { SUBCLASS_LEVEL, asiLevels, type Feature } from "../data/progression";
 import { getRules, fitsRuleset } from "../rules";
 import { isTceSporesEntry, sporesFeatures, sporesImports, SPORES_LABEL, type SporesImport } from "../rules/druidSpores";
 import { getClass } from "../data/srd";
-import { metamagicCount, invocationCount } from "../data/feats";
+import { metaCount } from "../rules/metamagic";
+import { invocationCount } from "../data/feats";
 import type { ContentEntry } from "./contentPacks";
 import { mod, type Abilities, type Character } from "./types";
 
@@ -76,7 +77,7 @@ export const importedFeatureNames = (features: Feature[], from: number, to: numb
 
 /** Counts of class choices that grow with level. */
 export const choiceCounts = (className: string, level: number, ruleset?: string) => ({
-  metamagic: className === "Sorcerer" ? (is2014(ruleset) ? level < 3 ? 0 : level < 10 ? 2 : level < 17 ? 3 : 4 : metamagicCount(level)) : 0,
+  metamagic: className === "Sorcerer" ? metaCount(is2014(ruleset) ? "5e-2014" : "5e-2024", level) : 0,
   invocations: className === "Warlock" ? (is2014(ruleset) ? level < 2 ? 0 : level < 5 ? 2 : level < 7 ? 3 : level < 9 ? 4 : level < 12 ? 5 : level < 15 ? 6 : level < 18 ? 7 : 8 : invocationCount(level)) : 0,
 });
 

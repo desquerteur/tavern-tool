@@ -254,3 +254,17 @@ the sheet fonts, dark surfaces and 44px native controls. Allow 12px padding,
 beside their actions, separated by thin rules. Keep unmet prerequisites in a
 collapsed disclosure. Book of Shadows fields flow into 12rem columns where
 space permits and stack on phones. No additional artwork.
+
+## Sorcerer Metamagic
+
+The builder and level-up wizard share the same choice card. Use the existing
+level-up grid (8px gaps, one column below 600px, two otherwise) and surface
+buttons with 12px padding and a 64px minimum height. Show names in the 16px
+heading face, costs in 11px gold labels, and descriptions in muted 13px text.
+Pair the gold outline and accent edge with a visible check and pressed state.
+Keep the count in the heading, with swap guidance above the grid and live
+validation below it. No new fonts or artwork.
+
+On the sheet, reuse the limited-use row, muted 12px description and compact
+debit button. Below 540px the description spans both columns above the grade
+selector and point cost. Keep the remaining balance visible in the heading.

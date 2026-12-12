@@ -1,3 +1,4 @@
+import { metaKnown, metaProblem } from "../rules/metamagic";
 import { invocationDraft, invocationProblem, otherPreparedForTome } from "../rules/invocations";
 import { validCustomSheet } from "../rules/customBackground";
 import { initiateList, validInitiateTransition } from "../rules/magicInitiate";
@@ -62,6 +63,12 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
     && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))
     && !validCustomSheet(after, true)) throw invalidEdit();
+  if (after.className === "Sorcerer" && ["features", "className", "level"].some(k => Object.hasOwn(fields, k))) {
+    if (!rules || !Array.isArray(after.features) || after.features.some(s => typeof s !== "string")) throw invalidEdit();
+    const picks = metaKnown(after.features);
+    const unchanged = current.className === "Sorcerer" && current.level === after.level && sameValue(picks, metaKnown(current.features));
+    if (!unchanged && metaProblem(rules.id, after.level, picks)) throw invalidEdit();
+  }
   if (after.className === "Warlock" && ["features", "className", "level", "spells", "background", "magicInitiate"]
     .some(k => Object.hasOwn(fields, k))) {
     if (!rules || !Array.isArray(after.features) || !Array.isArray(after.spells)

@@ -1,3 +1,5 @@
+import { MetamagicPlay } from "../components/MetamagicPlay";
+import { metaSpend, pointKey } from "../rules/metamagic";
 import { invocationEffects, invocationDraft, invocationProblem } from "../rules/invocations";
 import { CustomBackgroundSummary } from "../components/CustomBackground";
 import { validCustomSheet } from "../rules/customBackground";
@@ -692,6 +694,24 @@ export default function Sheet() {
     const spent = dice?.spend(hitDie);
     const n = rollExpr(rollLabel.hitDie(hitDie), `1d${hitDie}${fmtMod(mod(abil.con)).replace("+0", "")}`, "heal");
     healBy(Math.max(0, n), { hitDiceUsed: hitDiceUsed + 1, ...(spent && { hitDiceSpent: spent }) });
+  };
+  const spendMetamagic = async (name: string, grade: number) => {
+    if (!canEdit) return;
+    if (isDemo) {
+      patchUses({ [pointKey]: metaSpend(R.id, c, name, grade) });
+      return;
+    }
+    if (!ownerUid) throw new Error(staleAdvancement);
+    const target = characterRef(ownerUid, id);
+    await runTransaction(target.firestore, async tx => {
+      const current = (await tx.get(target)).data() as Sheet | undefined;
+      if (!current || current.campaignId !== c.campaignId || current.ruleset !== c.ruleset
+        || current.level !== c.level || current.className !== c.className
+        || (current.usesUsed?.[pointKey] ?? 0) !== (usesUsed[pointKey] ?? 0)) {
+        throw new Error("Charakter oder Punkte geändert. Bitte prüfe den aktuellen Stand.");
+      }
+      tx.update(target, { ["usesUsed." + pointKey]: metaSpend(R.id, current, name, grade), updatedAt: Date.now() });
+    });
   };
   const resolveDice = async (hitDiceSpent: Readonly<Record<number, number>>) => {
     const changes = { hitDiceSpent, pendingHitDiceRecovery: 0,
@@ -1423,6 +1443,7 @@ export default function Sheet() {
           })}
         </>
       )}
+      <MetamagicPlay key={id} sheet={c} edition={R.id} spend={canEdit ? spendMetamagic : undefined} />
       {masteryMax > 0 && (
         <div className="sh-mastery-panel" data-testid="mastery-panel">
           <h4 className="sh-sub">Weapon Mastery <span className="muted">{masteries.length}/{masteryMax}</span></h4>

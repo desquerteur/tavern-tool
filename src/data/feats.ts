@@ -64,20 +64,6 @@ export const STYLE_ALTERNATIVES: Record<string, { name: string; summary: string 
   Ranger: { name: "Druidic Warrior", summary: "Zwei Druid-Cantrips, die als Ranger-Zauber zählen." },
 };
 
-/** Metamagic options (SRD 5.2). */
-export const METAMAGIC: { name: string; summary: string }[] = [
-  { name: "Careful Spell", summary: "Verbündete bestehen den Rettungswurf gegen deinen Zauber automatisch." },
-  { name: "Distant Spell", summary: "Doppelte Reichweite, Berührung wird zu 30 ft." },
-  { name: "Empowered Spell", summary: "Einige Schadenswürfel neu würfeln." },
-  { name: "Extended Spell", summary: "Doppelte Wirkungsdauer, Advantage auf Concentration." },
-  { name: "Heightened Spell", summary: "Ein Ziel hat Disadvantage auf den Rettungswurf." },
-  { name: "Quickened Spell", summary: "Wirkzeit Action wird zur Bonus Action." },
-  { name: "Seeking Spell", summary: "Einen verfehlten Zauberangriff neu würfeln." },
-  { name: "Subtle Spell", summary: "Ohne verbale, somatische und materielle Komponenten wirken." },
-  { name: "Transmuted Spell", summary: "Schadensart eines Zaubers gegen eine andere tauschen." },
-  { name: "Twinned Spell", summary: "Ein Zauber mit einem Ziel trifft ein zweites Ziel." },
-];
-
 /** Metamagic options known at a Sorcerer level. */
 export const metamagicCount = (level: number) => (level >= 17 ? 6 : level >= 10 ? 4 : level >= 2 ? 2 : 0);
 

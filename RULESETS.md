@@ -239,6 +239,24 @@ Run `tests/invocations.test.ts` with the TypeScript hooks, then
 `scripts/invocations-e2e.mjs` and `scripts/invocations-builder-e2e.mjs` with the local
 Auth/Firestore emulators and Vite.
 
+## Sorcerer Metamagic
+
+| Source | Known at Sorcerer levels | Exchange on a Sorcerer level |
+| --- | --- | --- |
+| SRD 5.1 pp. 42–44 | 2 at 3, 3 at 10, 4 at 17 (8 options) | None |
+| SRD 5.2.1 pp. 65–67 | 2 at 2, 4 at 10, 6 at 17 (10 options) | Up to one, including at a milestone |
+
+The builder and guided advancement store class-local `Name (Metamagic)` tags.
+Rebuilds can retain incomplete legacy choices without silently assigning new ones.
+The sheet spends Sorcery Points in a transaction against the current Sorcerer
+track, even for a spell from another class. Enter the actual grade for 2014
+Twinned Spell (minimum cost 1); the 2024 option costs 1. Spending does not cast
+a spell. Eligibility, targets, rerolls, combinations and turn timing remain
+table decisions. In particular, a spent Innate Sorcery use does not prove it
+is active; for Arcane Apotheosis, skip the debit for the free option.
+Tests: `tests/metamagic.test.ts` and `scripts/metamagic-e2e.mjs` with the same
+isolated emulators as the Warlock tests.
+
 ## Deliberate limits
 
 This is a guided SRD workflow, not a complete automated VTT rules

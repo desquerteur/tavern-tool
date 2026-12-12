@@ -1,3 +1,4 @@
+import { checkMetaAdvance } from "../rules/metamagic";
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
 import { checkClassStep, checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
 import { checkInvocationAdvance } from "../rules/invocations";
@@ -26,6 +27,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
     checkInvocationAdvance(rules, current, patch);
+    checkMetaAdvance(rules.id, current, patch);
 
     if (patch.level !== undefined && current.campaignId) {
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();

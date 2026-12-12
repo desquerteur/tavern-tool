@@ -1,6 +1,8 @@
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
 import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
 import type { AdvancementPolicy } from "../rules/multiclass";
+import { MetamagicChoice } from "../components/MetamagicChoice";
+import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
 import { InvocationChoice } from "../components/InvocationChoice";
 import {
   invocationCountFor, invocationDraft, invocationProblem, otherPreparedForTome, withInvocations, type InvocationDraft,
@@ -26,11 +28,11 @@ import { fmtMod, mod, type Abilities, type Ability, type Character } from "../li
 import { ABILITIES, ABILITY_NAMES, SKILLS, profBonus } from "../data/srd";
 
 import { SCHOLAR_SKILLS, type Feature } from "../data/progression";
-import { CATEGORY_LABELS, FEATS, METAMAGIC, STYLE_ALTERNATIVES, type Feat } from "../data/feats";
+import { CATEGORY_LABELS, FEATS, STYLE_ALTERNATIVES, type Feat } from "../data/feats";
 
 import { useRules, fitsRuleset } from "../rules";
 import {
-  choiceCounts, choiceTag, choicesOf, hasEpicBoons, hitDieOf, hpDieValue, hpGain, importedFeatureNames,
+  choiceTag, choicesOf, hasEpicBoons, hitDieOf, hpDieValue, hpGain, importedFeatureNames,
   subclassLevelFor, subclassOptions, type HpMethod,
 } from "../lib/levelup";
 import { classMeta } from "../data/classMeta";
@@ -124,7 +126,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [asi, setAsi] = useState<AsiState>({ kind: "asi", split: "2" });
   const [style, setStyle] = useState<string>();
   const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
-  const [metaPicks, setMetaPicks] = useState<string[]>([]);
+  const [metaEdit, setMetaEdit] = useState<string[]>();
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
@@ -197,8 +199,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const skilled = advance?.skills ?? c.skillProficiencies ?? [];
   const expertiseOptions = [...skilled, ...(entry.skill ? [entry.skill] : [])].filter((s) =>
     !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
-  const counts = choiceCounts(c.className, next, R.id);
-  const metaNeed = mode === "level" ? Math.max(0, counts.metamagic - choicesOf(features, "Metamagic").length) : 0;
+  const hasMeta = mode === "level" && c.className === "Sorcerer" && metaCount(R.id, next) > 0;
+  const previousMeta = metaKnown(features);
+  const metamagic = metaEdit ?? previousMeta;
+  const metaError = hasMeta && metaProblem(R.id, next, metamagic, previousMeta);
   const invocationStep = mode === "level" && c.className === "Warlock" && invocationCountFor(R, next) > 0;
   const previousInvocations = invocationDraft(features);
   const invocations = invocationEdit ?? previousInvocations;
@@ -328,7 +332,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           && (!advance || advance.trainingDone(entry))
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
-          && metaPicks.length >= metaNeed
+          && !metaError
           && !repeatedMastery && masteryAdded.length >= masteryNeed;
       case "invocations": return !invocationError;
       case "spells":
@@ -353,7 +357,6 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const addedFeatures: string[] = [
     ...(subInfo && !subInfo.srd && !subInfo.spores ? importedFeatureNames(subInfo.features, subclass ? 1 : next, next) : []),
     ...(style ? [choiceTag(style, "Fighting Style")] : []),
-    ...metaPicks.map((m) => choiceTag(m, "Metamagic")),
     ...selectedFeat,
   ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
 
@@ -380,15 +383,15 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (style) out.push(`Fighting Style: ${style}`);
     if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
     if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
-    if (metaPicks.length) out.push(`Metamagic: ${metaPicks.join(", ")}`);
+    const changes = (label: string, before: string[], after: string[]) => {
+      const removed = before.filter(name => !after.includes(name));
+      const added = after.filter(name => !before.includes(name));
+      if (removed.length) out.push(label + " entfernt: " + removed.join(", "));
+      if (added.length) out.push(label + ": " + added.join(", "));
+    };
+    if (hasMeta) changes("Metamagic", previousMeta, metamagic);
     if (invocationStep) {
       if (invocations.boon !== previousInvocations.boon) out.push("Pact Boon: " + invocations.boon);
-      const changes = (label: string, before: string[], after: string[]) => {
-        const removed = before.filter(name => !after.includes(name));
-        const added = after.filter(name => !before.includes(name));
-        if (removed.length) out.push(label + " entfernt: " + removed.join(", "));
-        if (added.length) out.push(label + ": " + added.join(", "));
-      };
       changes("Invocations", previousInvocations.picks, invocations.picks);
       changes("Tome-Cantrips", previousInvocations.cantrips, invocations.cantrips);
       changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
@@ -421,6 +424,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (loreChanged && validLoreSpells(lorePicks, lorePool)) patch.loreSpells = lorePicks;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
+    else if (hasMeta && metaEdit) patch.features = withMeta([...features, ...addedFeatures], metamagic);
     else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
     if (mode === "level" && (newSpells.length || swapped || spells.length !== (c.spells ?? []).length)) {
       patch.spells = finalSpells;
@@ -443,7 +447,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!invocationEdit || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!metaEdit || !!invocationEdit || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -662,19 +666,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           </div>
         </div>
       )}
-      {metaNeed > 0 && (
-        <div className="bld-options">
-          <h3>Metamagic <span className="bld-count">{metaPicks.length}/{metaNeed}</span></h3>
-          <div className="lu-list">
-            {METAMAGIC.filter((m) => (R.id !== "5e-2014" || !["Seeking Spell", "Transmuted Spell"].includes(m.name))).map((m) => R.id !== "5e-2014" && m.name === "Twinned Spell" ? { ...m, summary: "Bei geeigneten Zaubern den effektiven Grad erhöhen, um ein weiteres Ziel zu wählen." } : R.id === "5e-2014" && m.name === "Extended Spell" ? { ...m, summary: "Doppelte Wirkungsdauer (maximal 24 Stunden)." } : R.id === "5e-2014" && m.name === "Subtle Spell" ? { ...m, summary: "Ohne verbale und somatische Komponenten wirken." } : m).filter((m) => !choicesOf(features, "Metamagic").includes(m.name)).map((m) => (
-              <button key={m.name} className={`lu-row${metaPicks.includes(m.name) ? " on" : ""}`} onClick={() => toggle(metaPicks, setMetaPicks, m.name, metaNeed)}>
-                <span className="lu-row-main"><strong>{m.name}</strong><span>{m.summary}</span></span>
-                <span className="bld-spell-box" aria-hidden>✓</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {hasMeta && <MetamagicChoice edition={R.id} level={next} value={metamagic}
+        previous={previousMeta} onChange={setMetaEdit} />}
       {masteryNeed > 0 && otherMasteries.length > 0 && <p className="bld-hint">
         Bereits gemeistert: {otherMasteries.map(id => masteryWeapon(id)?.name ?? id).join(", ")}.
         {repeatedMastery && <strong role="alert"> Wähle stattdessen eine neue Waffenart.</strong>}
