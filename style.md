@@ -403,3 +403,6 @@ Reuse the Short Rest slot fieldset and existing cast dialog. Keep the free-cast 
 
 ### Arcane Recovery
 Stack Wizard and Land slot fieldsets in the scrollable Short Rest sheet. Reuse the existing 8 px gap, muted budget and reset text, and labeled slot counts. Show invalid combined choices inline with a reset button before confirmation.
+
+### Sorcerous Restoration
+Place the optional point selector below slot recovery in the same stacked Short Rest fieldset style. Show spent points and reset timing in muted text. Default to zero to preserve the use.

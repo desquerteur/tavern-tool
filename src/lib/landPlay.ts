@@ -1,6 +1,8 @@
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverRestSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
 import { getRules } from "../rules";
+import { pointKey } from "../rules/metamagic";
+import { SORCEROUS_RESTORATION, sorcerousRestoration } from "../rules/classResources";
 import type { Campaign, Character } from "./types";
 import type { CampaignSettings } from "./campaigns";
 
@@ -128,10 +130,35 @@ export function mayRecoverAtRest(current: Character, actorUid: string, campaign?
     && (campaign.ownerId === actorUid || (current.ownerId === actorUid && campaign.settings?.rest?.playersMayRest !== false));
 }
 
-/** Complete an individual short rest and claim its slot recovery in the same write. */
+/** Validate the entire recovery before applying any part of an individual Short Rest. */
+export function recoveryRestPatch(
+  current: LandSheet, choice: Record<string, number>, resetShortUses: (current: LandSheet) => Record<string, number>,
+  arcaneChoice: Record<string, number> = {}, points = 0,
+) {
+  const land = Object.keys(choice).length > 0;
+  const arcane = Object.keys(arcaneChoice).length > 0;
+  if (!land && !arcane && points === 0) throw new Error("Wähle Spell Slots oder Sorcery Points aus.");
+  const restoration = points === 0 ? undefined : sorcerousRestoration(current);
+  if (!Number.isInteger(points) || points < 0 || points > (restoration?.max ?? 0)) {
+    throw new Error("Die gewählten Sorcery Points sind nicht mehr verfügbar.");
+  }
+  const slotsUsed = land || arcane ? recoverRestSlots(current, choice, arcaneChoice)
+    : { ...current.slotsUsed, ...(current.progression?.levels.Warlock && { pact: 0 }) };
+  return {
+    slotsUsed,
+    usesUsed: {
+      ...current.usesUsed, ...resetShortUses(current),
+      ...(land && { [LAND_SLOT_RECOVERY]: 1 }),
+      ...(arcane && { [ARCANE_RECOVERY]: 1 }),
+      ...(restoration && { [pointKey]: restoration.spent - points, [SORCEROUS_RESTORATION]: 1 }),
+    },
+  };
+}
+
+/** Complete an individual short rest and claim its recovery in the same write. */
 export function finishLandRecoveryRest(
   target: DocumentReference, actorUid: string, expectedCampaign: string | null, choice: Record<string, number>,
-  resetShortUses: (current: LandSheet) => Record<string, number>, arcaneChoice: Record<string, number> = {},
+  resetShortUses: (current: LandSheet) => Record<string, number>, arcaneChoice: Record<string, number> = {}, points = 0,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -145,12 +172,7 @@ export function finishLandRecoveryRest(
       throw new Error("Du darfst diese Rast nicht auslösen.");
     }
     tx.update(target, {
-      slotsUsed: recoverRestSlots(current, choice, arcaneChoice),
-      usesUsed: {
-        ...current.usesUsed, ...resetShortUses(current),
-        ...(Object.keys(choice).length > 0 && { [LAND_SLOT_RECOVERY]: 1 }),
-        ...(Object.keys(arcaneChoice).length > 0 && { [ARCANE_RECOVERY]: 1 }),
-      },
+      ...recoveryRestPatch(current, choice, resetShortUses, arcaneChoice, points),
       updatedAt: Date.now(),
     });
   });

@@ -3,12 +3,35 @@
 import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
+import { classLevels } from "./multiclass";
+import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
 type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
   usesUsed?: Record<string, number>;
 };
+
+export const SORCEROUS_RESTORATION = "Sorcerous Restoration";
+
+/** SRD 5.2.1: only expended points on the actual Sorcerer track can be restored. */
+export function sorcerousRestoration(c: Pick<Character, "className" | "level" | "ruleset" | "progression"> & {
+  usesUsed?: Record<string, number>;
+}) {
+  if (getRuleset(c) !== "5e-2024") return;
+  let level: number;
+  try {
+    level = classLevels(c).find(row => row.className === "Sorcerer")?.level ?? 0;
+  } catch {
+    return; // Never fall back to total level on an incomplete progression.
+  }
+  if (level < 5) return;
+  const spent = c.usesUsed?.[pointKey] ?? 0;
+  if (!Number.isInteger(spent) || spent < 0 || spent > level) return;
+  const used = (c.usesUsed?.[SORCEROUS_RESTORATION] ?? 0) !== 0;
+  return { max: used ? 0 : Math.min(spent, Math.floor(level / 2)), spent, used };
+}
+
 type Reset = "short" | "long" | "day" | number; // number = partial Short Rest recharge
 export interface LimitedUse { key: string; name: string; max: number; reset: Reset; note: string }
 
@@ -74,8 +97,8 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
       break;
     case "Sorcerer":
       if (!old) add("Innate Sorcery", 2, "long", "Bonus Action, 1 Minute");
-      if (L >= 2) add("Sorcery Points", L, old && L >= 20 ? 4 : "long", "Metamagic, Slots erschaffen");
-      if (!old && L >= 5) add("Sorcerous Restoration", 1, "long", `Nach kurzer Rast bis zu ${Math.floor(L / 2)} Punkte manuell zurückgeben`);
+      if (L >= 2) add(pointKey, L, old && L >= 20 ? 4 : "long", "Metamagic, Slots erschaffen");
+      if (!old && L >= 5) add(SORCEROUS_RESTORATION, 1, "long", `Bei einer kurzen Rast bis zu ${Math.floor(L / 2)} Sorcery Points zurückerhalten`);
       break;
     case "Warlock":
       if (old && L >= 20) add("Eldritch Master", 1, "long", "Pact Slots zurück");

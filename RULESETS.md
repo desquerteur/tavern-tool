@@ -193,8 +193,12 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   regain up to four spent points per Short Rest. Assume the required Ki meditation took place.
 - 2024: Persistent Rage, Focus Points, Uncanny Metabolism, Paladin’s Smite, Faithful Steed,
   Favored Enemy, Tireless, Nature’s Veil, Innate Sorcery, Sorcerous Restoration,
-  Magical Cunning and Contact Patron. Optional recovery and conversions remain manual:
-  for Sorcerous Restoration, mark the use and adjust points after the chosen Short Rest.
+  Magical Cunning and Contact Patron. From Sorcerer 5, individual Short Rests offer
+  Sorcerous Restoration once per Long Rest. Recover up to half the Sorcerer level
+  rounded down, capped at spent Sorcery Points. Zero keeps the use available.
+  This can accompany Arcane and Natural Recovery, including on secondary tracks.
+  Hunter changes are a separate alternative. Party rests do not choose points;
+  conversions remain manual. See `scripts/sorcerous-restoration-e2e.mjs`.
 - SRD sources: 5.1 pp. 8–9, 12–13, 16, 20–21, 24–27, 30–33, 40, 43–44, 48, 53;
   5.2.1 pp. 28–32, 36–37, 41–43, 47–48, 50–51, 53–55, 58–59, 63, 65–66, 71–72, 78.
 

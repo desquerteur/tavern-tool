@@ -42,7 +42,7 @@ import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
-import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
+import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, recoveryRestPatch, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import {
@@ -75,7 +75,7 @@ import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort } fro
 import { multiclassResources } from "../rules/multiclassRecovery";
 import { DiceRecovery } from "../components/DiceRecovery";
 import { entryTraining } from "../rules/multiclass";
-import { limitedUses, resetLabel, spentCount, type LimitedUse } from "../rules/classResources";
+import { sorcerousRestoration, limitedUses, resetLabel, spentCount, type LimitedUse } from "../rules/classResources";
 import { CoinChip, CoinPurse } from "../components/CoinPurse";
 import { PortraitImage } from "../components/PortraitImage";
 import { removePortrait, savePortrait } from "../lib/images";
@@ -159,6 +159,7 @@ export default function Sheet() {
   const [recallResult, setRecallResult] = useState<{ id: string; text: string }>();
   const [castLog, setCastLog] = useState<CastLog[]>([]);
   const [sheet, setSheet] = useState<"" | "hp" | "short" | "manage">("");
+  const [restorePoints, setRestorePoints] = useState(0);
   const [arcaneSlots, setArcaneSlots] = useState<Record<string, number>>({});
   const [restSlots, setRestSlots] = useState<Record<string, number>>({});
   const [shortRestBusy, setShortRestBusy] = useState(false);
@@ -704,18 +705,23 @@ export default function Sheet() {
       options: arcaneRecoveryOptions(c), selected: arcaneSlots, update: setArcaneSlots, daily: R.id === "5e-2014" },
   ].map(choice => ({ ...choice, cost: Object.entries(choice.selected)
     .reduce((sum, [key, count]) => sum + Number(key) * count, 0) }));
-  const hasRecoveryOptions = recoveryChoices.some(choice => choice.options.length > 0);
-  const recovering = recoveryChoices.some(choice => choice.cost > 0);
+  const restoration = sheet === "short" ? sorcerousRestoration(c) : undefined;
+  const hasRecoveryOptions = !!restoration?.max || recoveryChoices.some(choice => choice.options.length > 0);
+  const recoveringSlots = recoveryChoices.some(choice => choice.cost > 0);
+  const recovering = recoveringSlots || restorePoints > 0;
   let recoveryProblem = "";
-  if (Object.entries(restSlots).some(([key, count]) => arcaneSlots[key] && count + arcaneSlots[key] > (c.slotsUsed?.[key] ?? 0))) {
+  if (restorePoints > (restoration?.max ?? 0)) {
+    recoveryProblem = "Die gewählten Sorcery Points sind nicht mehr verfügbar.";
+  } else if (Object.entries(restSlots).some(([key, count]) => arcaneSlots[key] && count + arcaneSlots[key] > (c.slotsUsed?.[key] ?? 0))) {
     recoveryProblem = "Beide Fähigkeiten nutzen dieselben Spell Slots. Wähle zusammen höchstens so viele Slots pro Grad, wie du verbraucht hast.";
-  } else if (recovering) {
+  } else if (recoveringSlots) {
     try { recoverRestSlots(c, restSlots, arcaneSlots); }
     catch (error) { recoveryProblem = (error as Error).message; }
   }
   const resetRecovery = () => {
     setRestSlots({});
     setArcaneSlots({});
+    setRestorePoints(0);
   };
   const prepareHunterChoice = () => {
     hunterExpected.current = hunterSnapshot(c, id);
@@ -746,11 +752,9 @@ export default function Sheet() {
       setShortRestError("");
       try {
         if (isDemo || !ownerUid) {
-          const claims = Object.fromEntries(recoveryChoices.filter(r => r.cost).map(r => [r.counter, 1]));
-          patch({ slotsUsed: recoverRestSlots(c, restSlots, arcaneSlots),
-            usesUsed: { ...usesUsed, ...rechargeShort(c), ...claims } });
+          patch(recoveryRestPatch(c, restSlots, rechargeShort, arcaneSlots, restorePoints));
         } else if (user) {
-          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots);
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots, restorePoints);
         } else {
           return;
         }
@@ -762,7 +766,9 @@ export default function Sheet() {
         setShortRestBusy(false);
       }
       setSheet("");
-      showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Spell Slots durch ${recoveryChoices.filter(r => r.cost).map(r => r.title).join(" und ")} erneuert` });
+      const restored = recoveryChoices.filter(r => r.cost).map(r => r.title);
+      if (restorePoints) restored.push(`+${restorePoints} Sorcery Points`);
+      showToast({ label: "Kurze Rast beendet", detail: [shortLabel, ...restored].join(" · ") });
       return;
     }
     setShortRestBusy(true);
@@ -2268,12 +2274,26 @@ export default function Sheet() {
                   </>}
               </fieldset>
             ))}
+            {restoration && <fieldset className="sh-recovery" disabled={shortRestBusy || hunterBusy || hunterChanged || !mayRest}>
+              <legend>Sorcerous Restoration</legend>
+              {restoration.used ? <small className="muted">Verbraucht bis zur nächsten langen Rast.</small>
+                : !restoration.max ? <small className="muted">Keine Sorcery Points verbraucht.</small>
+                : <>
+                  <small className="muted">{restoration.spent} verbraucht · 1× pro langer Rast</small>
+                  <label>Sorcery Points zurückgewinnen
+                    <select value={restorePoints} onChange={e => setRestorePoints(Number(e.target.value))}>
+                      {Array.from({ length: restoration.max + 1 }, (_, n) =>
+                        <option key={n} value={n}>{n === 0 ? "0 – Aufheben" : n}</option>)}
+                    </select>
+                  </label>
+                </>}
+            </fieldset>}
             {recoveryProblem && <div>
               <p role="alert">{recoveryProblem}</p>
-              <button disabled={shortRestBusy} onClick={resetRecovery}>Slot-Auswahl zurücksetzen</button>
+              <button disabled={shortRestBusy} onClick={resetRecovery}>{restorePoints ? "Erholung zurücksetzen" : "Slot-Auswahl zurücksetzen"}</button>
             </div>}
             {hunterCanSwap && hasRecoveryOptions && <p className="muted">
-              Wähle für diese Rast entweder die Slot-Erholung oder einen Wechsel der Hunter-Optionen.
+              Für einen Wechsel der Hunter-Optionen müssen alle Erholungswerte auf 0 stehen.
             </p>}
             {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || shortRestBusy || recovering || !mayRest}>
               <legend>Hunter · Optionen behalten oder wechseln</legend>
