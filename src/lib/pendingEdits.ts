@@ -1,5 +1,5 @@
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
-import { checkSkilled } from "../rules/skilled";
+import { checkSkilled, lessonInput, LESSON_SKILLED } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
@@ -108,7 +108,10 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     const untouched = sameValue(current.humanOriginFeat, after.humanOriginFeat) && sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
       && sameValue(draft, invocationDraft(current.features ?? [])) && sameValue(current.spells, after.spells)
       && (rules.id === "5e-2014" || (after.background === current.background && sameValue(after.magicInitiate, current.magicInitiate)));
+    const old = invocationDraft(current.className === "Warlock" ? current.features : []);
     if (!untouched && invocationProblem({ rules, level: after.level, spells: after.spells,
+      trainingOptions: lessonInput(rules, after).trainingOptions,
+      allowBareTraining: old.picks.includes(LESSON_SKILLED) && !old.training?.length,
       background: after.background, otherFeatures: after.humanOriginFeat ? [...after.features, after.humanOriginFeat.feat + " (Feat)"] : after.features, otherPrepared: otherPreparedForTome(rules, after) }, draft)) throw invalidEdit();
   }
   // Clear choices invalidated by a rebuild, even if they were selected after the request.

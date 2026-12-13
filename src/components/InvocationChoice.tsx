@@ -2,6 +2,8 @@ import {
   BOONS, canonicalInvocation, canReplaceInvocation, invocationCountFor, invocationDraft, invocationName, invocationOptions,
   invocationProblem, tomeChoices, type InvocationDraft, type InvocationInput,
 } from "../rules/invocations";
+import { LESSON_SKILLED } from "../rules/skilled";
+import { SkilledChoice } from "./SkilledChoice";
 import "./InvocationChoice.css";
 
 export function InvocationChoice({ input, value, onChange }: {
@@ -11,6 +13,8 @@ export function InvocationChoice({ input, value, onChange }: {
 }) {
   const legacy = input.rules.id === "5e-2014";
   const prior = invocationDraft(input.previous ?? []);
+  const hadSkilled = !legacy && prior.picks.includes(LESSON_SKILLED);
+  const fixedTraining = hadSkilled && prior.training?.length === 3 ? prior.training : undefined;
   const { picks } = value;
   const count = invocationCountFor(input.rules, input.level);
   const removed = prior.picks.find(p => !picks.includes(p));
@@ -18,11 +22,12 @@ export function InvocationChoice({ input, value, onChange }: {
   const tome = tomeChoices(input, value);
   const problem = invocationProblem(input, value);
 
-  // Boon changes and swaps may hide part or all of the book. Never save hidden spells.
+  // Remove hidden choices on a swap and restore saved choices on undo.
   function update(next: InvocationDraft) {
     const { cantripCount, ritualCount } = tomeChoices(input, next);
     onChange({
       ...next,
+      training: !legacy && next.picks.includes(LESSON_SKILLED) ? fixedTraining ?? next.training : undefined,
       cantrips: (next.cantrips.length ? next.cantrips : prior.cantrips).slice(0, cantripCount),
       rituals: (next.rituals.length ? next.rituals : prior.rituals).slice(0, ritualCount),
     });
@@ -84,7 +89,8 @@ export function InvocationChoice({ input, value, onChange }: {
                   && <small className="muted">Alter Freitext · kein automatischer Bonus</small>}
                 {known && option?.targets && pick === option.name &&
                   <small className="muted">Alte Auswahl ohne Ziel · kein automatischer Bonus</small>}
-                {fixed && <small className="muted">Voraussetzung für eine andere Invocation</small>}
+                {fixed && <small className="muted">{pick === LESSON_SKILLED && input.trainingLock
+                  ? input.trainingLock : "Voraussetzung für eine andere Invocation"}</small>}
               </span>
               {!fixed && !(known && removed) && (
                 <button type="button" aria-label={(known ? "Tauschen: " : "Entfernen: ") + pick}
@@ -114,6 +120,16 @@ export function InvocationChoice({ input, value, onChange }: {
           {blocked.map(o => <p key={o.name}>{o.name} · {o.reason}</p>)}
         </details>}
       </>}
+      {!legacy && picks.includes(LESSON_SKILLED) && (fixedTraining
+        ? <p>Skilled · fest beim Aufstieg: {fixedTraining.join(", ")}</p>
+        : input.trainingOptions && <>
+          {hadSkilled && <small className="muted">Deine bisherige Auswahl enthält keine Übungen.
+            Lass alle drei Felder leer, um ohne Bonus fortzufahren, oder ergänze alle drei Übungen.</small>}
+          <SkilledChoice options={input.trainingOptions} picks={value.training ?? []}
+            onChange={training => update({ ...value, training })} />
+          {hadSkilled && !!value.training?.length &&
+            <button type="button" onClick={() => update({ ...value, training: [] })}>Übungen zurücksetzen</button>}
+        </>)}
       {tome.cantripCount > 0 && <>
         <strong>Book of Shadows</strong>
         <small className="muted">Die Cantrips zählen nicht zum Klassenlimit.

@@ -17,7 +17,7 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Lessons choices and some feat spells |
+| Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
@@ -274,7 +274,7 @@ previous choices and one optional exchange, including levels without a new slot.
 | Edition | Guided choices | Sheet automation |
 | --- | --- | --- |
 | SRD 5.1 pp. 46–50 | 32 invocations; Pact Boon separately at Warlock 3; Book of Ancient Secrets needs Tome | Blast, Spear, Beguiling Influence skills, Tome cantrips, ritual-only book grants, Chain ritual |
-| SRD 5.2.1 pp. 70–75, 87 | 28 invocations; pacts cost slots; four repeatable options require distinct eligible targets | Selected cantrip bonus/range, Alert via Lessons, Tome prepared spells, Chain's slot-free Find Familiar |
+| SRD 5.2.1 pp. 70–75, 87 | 28 invocations; pacts cost slots; four repeatable options require distinct eligible targets | Selected cantrip bonus/range, Alert and Skilled via Lessons, Tome prepared spells, Chain's slot-free Find Familiar |
 
 The sheet rolls Eldritch Blast per beam. Each beam needs its own attack roll. Effects
 belong to the selected spell source, not a similarly named spell of another class.
@@ -283,12 +283,22 @@ bonus. New choices use the existing class-local features array. Validation runs 
 builder, the advancement transaction and DM approval; Firestore controls who can change
 features, not every rule in the catalog.
 
+From Warlock 2 in 2024, Lessons of the First Ones can grant Skilled once.
+Choose three new skill or tool proficiencies in the invocation panel. They
+are distinct from any Human or level-up grants, including a Skilled feat
+selected on the same step. Swapping the invocation removes only this training.
+Undo restores the original choices. A swap cannot strand Expertise on any
+class without the underlying proficiency. A legacy marker with no choices
+can remain inactive or be completed on a Warlock advancement. The single-class
+Builder also supports editing and reselecting the choices.
+
 The sheet assumes the book is carried. Changing its contents after a rest, copying
-extra rituals, familiars in combat, push distances, pact weapon effects, non-Alert
-Origin feat benefits from Lessons and other conditional effects remain table-managed.
+extra rituals, familiars in combat, push distances, pact weapon effects, Magic
+Initiate and Savage Attacker via Lessons and other conditional effects remain table-managed.
 The 2014 selector treats duplicate invocations as one option rather than stacking them.
-Run `tests/invocations.test.ts` with the TypeScript hooks, then
-`scripts/invocations-e2e.mjs` and `scripts/invocations-builder-e2e.mjs` with the local
+Run `tests/invocations.test.ts` and `tests/lessons.test.ts` with the TypeScript hooks,
+then `scripts/invocations-e2e.mjs`, `scripts/invocations-builder-e2e.mjs`,
+`scripts/lessons-e2e.mjs` and `scripts/lessons-builder-e2e.mjs` with the local
 Auth/Firestore emulators and Vite.
 
 ## Sorcerer Metamagic
@@ -461,8 +471,7 @@ set, still require table review. The Builder retains earned grants on a
 same-class edit and drops grants above a rebuilt level. DM approval rechecks
 training conflicts and lost Expertise prerequisites.
 
-Legacy unqualified markers and Lessons of the First Ones are not interpreted
-as three automatic picks. As for styles, Firestore controls the feature list
+Unqualified legacy markers do not grant any automatic picks. As for styles, Firestore controls the feature list
 as a whole; the client validates the internal records. Covered by
 `tests/skilled.test.ts`, `scripts/skilled-e2e.mjs` and
 `scripts/advanced-edit-e2e.mjs` with demo accounts only.

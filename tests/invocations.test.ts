@@ -96,7 +96,7 @@ test("revised: spell target, damage, range, attack and repeatability", () => {
 
 test("Lessons cannot double an origin feat except where the feat permits it", () => {
   const prefix = "Lessons of the First Ones: ";
-  valid(input, draft(prefix + "Alert", prefix + "Skilled", armor));
+  valid(input, { ...draft(prefix + "Alert", prefix + "Skilled", armor), training: ["Nature", "History", "Dice"] });
   invalid({ ...input, background: "Criminal" }, draft(prefix + "Alert", mind, armor));
   invalid({ ...input, otherFeatures: ["Alert (Feat)"] }, draft(prefix + "Alert", mind, armor));
   valid({ ...input, background: "Sage" }, draft(prefix + "Magic Initiate", mind, armor));

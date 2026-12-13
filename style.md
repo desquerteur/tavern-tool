@@ -373,3 +373,10 @@ selects in a single column; group skills and tools within each. The legend
 shows the count, and the review lists the choices in selection order.
 In the sheet's Features tab, show the granting class level alongside Skilled.
 Use the existing proficiency dot and modifier treatment in Skills.
+
+### Lessons of the First Ones: Skilled
+
+Nest the three existing training selects under the invocation list, separate
+from the Book of Shadows. Keep the saved training visible as text during
+advancement. If Expertise depends on it, show the locked skill beside the
+invocation. Stale Builder selections remain visible with a reselect hint.

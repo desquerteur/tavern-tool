@@ -1764,6 +1764,9 @@ export default function Sheet() {
   );
 
   const featureLabel = (label: string) => {
+    if (R.id === "5e-2024" && label.endsWith(" (Lessons Skilled)")) {
+      return <><strong>Lessons · Skilled</strong> · {label.slice(0, -" (Lessons Skilled)".length)}</>;
+    }
     const grant = R.id === "5e-2024" && /^Skilled (\d+): (.+)$/.exec(label);
     if (grant) return <><strong>Skilled · Stufe {grant[1]}</strong> · {grant[2]}</>;
     const role = orders.find(o => o && label === orderTitle(o) + ": " + o);

@@ -2,13 +2,14 @@
 // Only class-local feature tags are persisted, including on secondary Warlock tracks.
 import type { RulesEngine } from "./types";
 import type { Character } from "../lib/types";
+import { availableTraining, LESSON_KIND, LESSON_SKILLED, lessonInput, validSkilled } from "./skilled";
 import { warriorCantrips } from "./warriorStyle";
 import { projectClass } from "./multiclass";
 import { subclassSpellBenefits } from "./subclassSpells";
 import { initiateList, validInitiate } from "./magicInitiate";
 import { invocationCount } from "../data/feats";
 
-export interface InvocationDraft { picks: string[]; boon?: string; cantrips: string[]; rituals: string[] }
+export interface InvocationDraft { training?: string[]; picks: string[]; boon?: string; cantrips: string[]; rituals: string[] }
 export interface InvocationInput {
   rules: RulesEngine;
   level: number;
@@ -17,6 +18,9 @@ export interface InvocationInput {
   background?: string;
   otherFeatures?: readonly string[];
   otherPrepared?: readonly string[];
+  trainingOptions?: ReturnType<typeof availableTraining>;
+  trainingLock?: string;
+  allowBareTraining?: boolean;
 }
 export const BOONS = ["Pact of the Blade", "Pact of the Chain", "Pact of the Tome"];
 const [blade, chain, tome] = BOONS;
@@ -24,17 +28,19 @@ const book = "Book of Ancient Secrets";
 const lessons = "Lessons of the First Ones";
 const blast = ["Agonizing Blast", "Eldritch Spear", "Repelling Blast"];
 const tag = "Eldritch Invocation";
-const kinds = [tag, "Pact Boon", "Tome Cantrip", "Tome Ritual"];
+const kinds = [tag, "Pact Boon", "Tome Cantrip", "Tome Ritual", LESSON_KIND];
 const read = (features: readonly string[], kind: string) => features.filter(f => f.endsWith(" (" + kind + ")"))
   .map(f => f.slice(0, -kind.length - 3));
 export function invocationDraft(features: readonly string[]): InvocationDraft {
-  return { picks: read(features, tag), boon: read(features, kinds[1])[0],
+  const training = read(features, LESSON_KIND);
+  return { ...(training.length && { training }), picks: read(features, tag), boon: read(features, kinds[1])[0],
     cantrips: read(features, kinds[2]), rituals: read(features, kinds[3]) };
 }
 
 export function withInvocations(features: readonly string[], draft: InvocationDraft): string[] {
   const keep = features.filter(f => !kinds.some(k => f.endsWith(" (" + k + ")")));
-  const values = [draft.picks, draft.boon ? [draft.boon] : [], draft.cantrips, draft.rituals];
+  const values = [draft.picks, draft.boon ? [draft.boon] : [], draft.cantrips, draft.rituals,
+    draft.picks.includes(LESSON_SKILLED) ? draft.training ?? [] : []];
   return [...keep, ...values.flatMap((list, i) => list.map(v => v + " (" + kinds[i] + ")"))];
 }
 export function invocationGrants(features: readonly string[]): string[] {
@@ -76,6 +82,7 @@ const requires = new Map([
 
 export function canReplaceInvocation(input: InvocationInput, pick: string) {
   const { picks } = invocationDraft(input.previous ?? []);
+  if (pick === LESSON_SKILLED && input.trainingLock) return false;
   return picks.includes(pick) && (input.rules.id === "5e-2014" || !picks.some(p => requires.get(p) === pick));
 }
 
@@ -195,13 +202,37 @@ export function checkInvocationAdvance(rules: RulesEngine, current: Character, p
   const previous = current.className === "Warlock" ? current.features : current.progression?.secondary.Warlock?.features;
   const otherFeatures = [...(after.features ?? []), ...Object.values(after.progression?.secondary ?? {}).flatMap(t => t.features)];
   if (after.humanOriginFeat) otherFeatures.push(after.humanOriginFeat.feat + " (Feat)");
-  const issue = invocationProblem({ rules, level: path.level, spells: path.spells ?? [], previous,
+  const { trainingOptions } = lessonInput(rules, after);
+  const { trainingLock } = lessonInput(rules, current);
+  const issue = invocationProblem({ rules, level: path.level, spells: path.spells ?? [], previous, trainingOptions, trainingLock,
     background: after.background, otherFeatures, otherPrepared: otherPreparedForTome(rules, after) },
     invocationDraft(path.features ?? []));
   if (issue) throw new Error(issue);
 }
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every(s => b.includes(s));
+export function lessonProblem(input: InvocationInput, draft: InvocationDraft): string | undefined {
+  const prior = invocationDraft(input.previous ?? []);
+  const picks = draft.training ?? [];
+  if (input.rules.id !== "5e-2024" || !draft.picks.includes(LESSON_SKILLED)) {
+    if (picks.length) return "Übungen ohne Lessons of the First Ones.";
+    if (prior.picks.includes(LESSON_SKILLED)) return input.trainingLock;
+    return;
+  }
+  if (input.level < 2) return "Lessons of the First Ones erfordert Warlock-Stufe 2.";
+  if (prior.picks.includes(LESSON_SKILLED) && prior.training?.length) {
+    if (prior.training.length !== picks.length || prior.training.some((p, i) => p !== picks[i])) {
+      return "Die bisherigen Übungen aus Lessons bleiben erhalten.";
+    }
+    // A later track may independently grant a previously chosen tool (Rogue).
+    // An unchanged set is not a new selection and must not strand that character.
+    return;
+  } else if (!picks.length && (input.allowBareTraining || prior.picks.includes(LESSON_SKILLED))) return;
+  if (!validSkilled(picks, input.trainingOptions ?? availableTraining(input.background ?? "", []))) {
+    return "Wähle für Lessons drei verschiedene, noch nicht beherrschte Fertigkeiten oder Werkzeuge.";
+  }
+}
+
 export function invocationProblem(input: InvocationInput, draft: InvocationDraft): string | undefined {
   const prior = invocationDraft(input.previous ?? []);
   const legacy = input.rules.id === "5e-2014";
@@ -211,6 +242,8 @@ export function invocationProblem(input: InvocationInput, draft: InvocationDraft
   const count = invocationCountFor(input.rules, input.level);
   if (draft.picks.length !== count) return "Wähle genau " + count + " Eldritch Invocations.";
   if (new Set(draft.picks).size !== count) return "Wähle jede Option mit demselben Ziel nur einmal.";
+  const trainingIssue = lessonProblem(input, draft);
+  if (trainingIssue) return trainingIssue;
   const removed = prior.picks.filter(p => !draft.picks.includes(p));
   if (removed.length > 1 || removed.some(p => !canReplaceInvocation(input, p))) {
     return "Ersetze höchstens eine Invocation, die keine Voraussetzung für eine andere ist.";

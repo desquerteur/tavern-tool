@@ -8,7 +8,7 @@ import { backgroundError, customAllowed, emptyDetails } from "../rules/customBac
 import { CUSTOM_BACKGROUND } from "../rules/2014/data";
 import { HunterChoice } from "../components/HunterChoice";
 import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
-import { isSkill, retainedSkilled, skilledGrants } from "../rules/skilled";
+import { availableTraining, isSkill, LESSON_SKILLED, retainedSkilled, skilledGrants } from "../rules/skilled";
 import { HumanOriginChoice } from "../components/HumanOriginChoice";
 import { backgroundTool as fixedBackgroundTool, classTools, completeOrigin, humanOriginProblem, type OriginDraft } from "../rules/humanOrigin";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
@@ -25,7 +25,7 @@ import { checkCantripAdvance } from "../rules/cantripExchange";
 import { MysticArcanum } from "../components/MysticArcanum";
 import { arcanumGrades, arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
 import { InvocationChoice } from "../components/InvocationChoice";
-import { invocationCountFor, invocationDraft, invocationProblem, withInvocations, type InvocationDraft } from "../rules/invocations";
+import { invocationCountFor, invocationDraft, invocationProblem, lessonProblem, withInvocations, type InvocationDraft } from "../rules/invocations";
 import { bardSecrets } from "../rules/bardSecrets";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
@@ -662,6 +662,9 @@ export default function Builder() {
   const invocations = invocationEdit ?? (R.id === "5e-2014" && level < 3
     ? { ...invocationDraft([]), picks: savedInvocations.picks } : savedInvocations);
   const invocationInput = {
+    trainingOptions: availableTraining(backgroundName, [...trained, ...otherTools,
+      ...(humanOriginFeat?.feat === "Skilled" ? humanOriginFeat.tools : [])]),
+    allowBareTraining: savedInvocations.picks.includes(LESSON_SKILLED) && !savedInvocations.training?.length,
     rules: R, level, spells: chosenSpells, background: background?.name, otherFeatures: humanOriginFeat ? [...extras, humanOriginFeat.feat + " (Feat)"] : extras,
     otherPrepared: [...(humanSpells ? [humanSpells.cantrip1, humanSpells.cantrip2, humanSpells.spell] : []),
       ...(validInitiate(originList, initiatePicks) ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [])],
@@ -671,8 +674,8 @@ export default function Builder() {
     && (R.id === "5e-2014" || (oldWarlock.background === background?.name && !Object.keys(initiateDraft).length))
     && oldWarlock.spells.length === chosenSpells.length && chosenSpells.every(n => oldWarlock.spells.includes(n));
   const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
-  const invocationError = unchangedWarlock ? undefined : invocationIssue;
-  const invocationSummary = [invocations.boon, ...invocations.picks, ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
+  const invocationError = unchangedWarlock ? lessonProblem(invocationInput, invocations) : invocationIssue;
+  const invocationSummary = [invocations.boon, ...invocations.picks, ...(invocations.training ?? []), ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
   const savantWho = { ruleset: R.id, className, subclass: chosenSubclass, level };
   const existingEvoker = existing && hasEvocationSavant(existing);
   const oldSavant = hasEvocationSavant(savantWho) ? existing?.savantSpells : undefined;
@@ -1652,7 +1655,7 @@ export default function Builder() {
         ) : <MysticArcanum rules={R} level={level} value={arcana} onChange={setArcanumEdit} />)}
         {hasArcanum && oldWarlock && arcanumEdit &&
           <button onClick={() => setArcanumEdit(undefined)}>Gespeicherte Arcana wiederherstellen</button>}
-        {hasInvocations && (unchangedWarlock && invocationIssue ? (
+        {hasInvocations && (unchangedWarlock && invocationIssue && !invocationError ? (
           <div className="card bld-options">
             <h3>Eldritch Invocations</h3>
             <p className="bld-hint">Bisherige Auswahl: {invocationSummary || "keine"}. Du kannst sie unverändert behalten oder neu wählen.</p>

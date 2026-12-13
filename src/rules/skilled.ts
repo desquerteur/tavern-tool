@@ -5,6 +5,10 @@ import type { Character } from "../lib/types";
 import { backgroundTool, classTools, HUMAN_TOOLS } from "./humanOrigin";
 import type { RulesEngine } from "./types";
 
+export const LESSON_SKILLED = "Lessons of the First Ones: Skilled";
+export const LESSON_KIND = "Lessons Skilled";
+const invocation = LESSON_SKILLED + " (Eldritch Invocation)";
+const suffix = " (" + LESSON_KIND + ")";
 const marker = "Skilled (Feat)";
 const count = (tags: string[]) => tags.filter(t => t === marker).length;
 const detail = (t: string) => /^Skilled \d+:/.test(t);
@@ -69,9 +73,21 @@ function baseTraining(r: RulesEngine, c: Character) {
   return { skills, tools };
 }
 
-export function skilledTraining(r: RulesEngine, c: Character) {
+// Do not infer picks from old bare invocation markers or from inventory.
+function lessonPicks(r: RulesEngine, row: ReturnType<typeof tracks>[number]) {
+  if (r.id !== "5e-2024" || row.name !== "Warlock" || row.level < 2
+    || row.tags.filter(t => t === invocation).length !== 1) return [];
+  const picks = row.tags.filter(t => t.endsWith(suffix)).map(t => t.slice(0, -suffix.length));
+  return valid(picks) ? picks : [];
+}
+
+export function skilledTraining(r: RulesEngine, c: Character, includeLessons = true) {
   const { skills, tools } = baseTraining(r, c);
-  for (const { name, level, tags } of tracks(c)) {
+  for (const row of tracks(c)) {
+    const { name, level, tags } = row;
+    if (includeLessons) {
+      for (const pick of lessonPicks(r, row)) (isSkill(pick) ? skills : tools).push(pick);
+    }
     for (const g of skilledGrants(r, name, level, tags)) {
       for (const pick of g.picks) (isSkill(pick) ? skills : tools).push(pick);
     }
@@ -81,9 +97,24 @@ export function skilledTraining(r: RulesEngine, c: Character) {
 
 export function skilledOptions(r: RulesEngine, c: Character) {
   const { skills, tools } = skilledTraining(r, c);
-  const background = BACKGROUNDS.find(b => b.name === c.background);
-  return { skills: Object.keys(SKILLS).filter(s => !skills.includes(s) && !background?.skills.includes(s)),
-    tools: HUMAN_TOOLS.filter(t => !tools.includes(t)) };
+  return availableTraining(c.background, [...skills, ...tools]);
+}
+
+export function availableTraining(background: string, taken: readonly string[]) {
+  const bg = BACKGROUNDS.find(b => b.name === background);
+  return { skills: Object.keys(SKILLS).filter(s => !taken.includes(s) && !bg?.skills.includes(s)),
+    tools: HUMAN_TOOLS.filter(t => !taken.includes(t) && t !== backgroundTool(background)) };
+}
+
+// Exclude only the grant being edited, not another class's or Versatile's copy.
+export function lessonInput(r: RulesEngine, c: Character, extra: string[] = []) {
+  const { skills, tools } = skilledTraining(r, c, false);
+  const trainingOptions = availableTraining(c.background, [...skills, ...tools, ...extra]);
+  const expertise = [c, ...Object.values(c.progression?.secondary ?? {})].flatMap(t => t.expertise ?? []);
+  const lost = tracks(c).flatMap(t => lessonPicks(r, t))
+    .filter(p => expertise.includes(p) && !skills.includes(p) && !extra.includes(p));
+  const trainingLock = lost.length ? "Expertise benötigt diese Übung: " + lost.join(", ") : undefined;
+  return { trainingOptions, trainingLock };
 }
 
 export function validSkilled(picks: string[], options: ReturnType<typeof skilledOptions>) {
@@ -99,6 +130,27 @@ export function checkSkilled(r: RulesEngine, current: Character, after: Characte
     if (!Array.isArray(tags) || tags.some(t => typeof t !== "string")) throw fail();
     const before = old.find(t => t.name === name);
     const prior = before?.tags ?? [];
+    const owned = (t: string) => t === invocation || t.endsWith(suffix);
+    const lesson = tags.filter(owned);
+    const saved = prior.filter(owned);
+    const same = saved.length === lesson.length && saved.every((t, i) => t === lesson[i]);
+    if (lesson.length || saved.length) {
+      if (name !== "Warlock" || action === "subclass" || (action === "advance" && target !== name)) {
+        if (!same) throw fail();
+      } else {
+        const picks = lessonPicks(r, { name, level, tags });
+        const bare = same && saved.length === 1 && saved[0] === invocation;
+        if (lesson.length && !bare && (!same || action === "review")
+          && !validSkilled(picks, lessonInput(r, after).trainingOptions)) throw fail();
+        if (action === "advance" && lesson.length && saved.length > 1 && !same) throw fail();
+        const trained = skilledTraining(r, after).skills;
+        const priorTraining = before ? lessonPicks(r, before) : [];
+        const expertise = [after, ...Object.values(after.progression?.secondary ?? {})].flatMap(t => t.expertise ?? []);
+        if (priorTraining.some(s => expertise.includes(s) && !trained.includes(s))) {
+          throw new Error("Der Tausch würde eine für Expertise benötigte Übung entfernen.");
+        }
+      }
+    }
     const details = tags.filter(detail);
     const previous = prior.filter(detail);
     const delta = count(tags) - count(prior);

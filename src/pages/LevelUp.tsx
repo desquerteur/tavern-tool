@@ -1,5 +1,5 @@
 import { SkilledChoice } from "../components/SkilledChoice";
-import { isSkill, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../rules/skilled";
+import { isSkill, lessonInput, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../rules/skilled";
 import { WarriorStyle } from "../components/WarriorStyle";
 import { warriorStyle, withWarriorStyle, type WarriorDraft } from "../rules/warriorStyle";
 import { FighterStyles } from "../components/FighterStyles";
@@ -352,6 +352,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     [...allFeatures, ...selectedFeat], warriorDraft, true) : undefined;
   const invocationInput = invocationStep ? {
     rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
+    ...lessonInput(R, root, takingSkilled ? skilledDraft : []),
     otherFeatures: [...allFeatures, ...selectedFeat],
     otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, ...initiatePatch })],
   } : undefined;
@@ -455,6 +456,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       if (invocations.boon !== previousInvocations.boon) out.push("Pact Boon: " + invocations.boon);
       if (hasArcanum) changes("Mystic Arcanum", oldArcanum, arcana);
       changes("Invocations", previousInvocations.picks, invocations.picks);
+      changes("Lessons · Skilled", previousInvocations.training ?? [], invocations.training ?? []);
       changes("Tome-Cantrips", previousInvocations.cantrips, invocations.cantrips);
       changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
     }
