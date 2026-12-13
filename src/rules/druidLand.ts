@@ -55,30 +55,34 @@ export function revisedLandTrack(c: Character): Character | undefined {
   return revisedLand(druid) ? druid : undefined;
 }
 
+export const ARCANE_RECOVERY = "Arcane Recovery";
 export const LAND_SLOT_RECOVERY = "lr:circle-slots";
 type RecoverySheet = Pick<Character, "ruleset" | "className" | "subclass" | "level" | "slotsUsed" | "progression"> & {
   usesUsed?: Record<string, number>;
 };
 
+function recoveryLevel(c: RecoverySheet, name: "Druid" | "Wizard") {
+  try {
+    return classLevels(c).find(row => row.className === name)?.level ?? 0;
+  } catch {
+    // An incomplete progression must never grant recovery from the character level.
+    return 0;
+  }
+}
+
 export function landRecoveryBudget(c: RecoverySheet) {
   const druid = c.className === "Druid" ? c : c.progression?.secondary?.Druid;
   if (druid?.subclass !== LAND_CIRCLE) return 0;
-  let level = c.level;
-  if (c.progression !== undefined) {
-    try {
-      level = classLevels(c).find(row => row.className === "Druid")?.level ?? 0;
-    } catch {
-      // An incomplete progression must never grant recovery from the character level.
-      return 0;
-    }
-  }
-  return Number.isInteger(level)
-    && level >= (normalizeRuleset(c.ruleset) === "5e-2014" ? 2 : 6) && level <= 20 ? Math.ceil(level / 2) : 0;
+  const level = recoveryLevel(c, "Druid");
+  return level >= (normalizeRuleset(c.ruleset) === "5e-2014" ? 2 : 6) ? Math.ceil(level / 2) : 0;
 }
 
-export function landRecoveryOptions(c: RecoverySheet) {
-  const budget = landRecoveryBudget(c);
-  if (!budget || c.usesUsed?.[LAND_SLOT_RECOVERY]) return [];
+export function arcaneRecoveryBudget(c: RecoverySheet) {
+  return Math.ceil(recoveryLevel(c, "Wizard") / 2);
+}
+
+function recoveryOptions(c: RecoverySheet, budget: number, counter: string) {
+  if (!budget || (c.usesUsed?.[counter] ?? 0) !== 0) return [];
   const slots = c.progression ? spellPools(getRules(c.ruleset), classLevels(c)).filter(r => r.key !== "pact")
     : slotRows(FULL_SLOTS[c.level - 1]);
   return slots.flatMap(({ key, spellLevel, total }) => {
@@ -88,9 +92,19 @@ export function landRecoveryOptions(c: RecoverySheet) {
   });
 }
 
+export function landRecoveryOptions(c: RecoverySheet) {
+  return recoveryOptions(c, landRecoveryBudget(c), LAND_SLOT_RECOVERY);
+}
+
+export function arcaneRecoveryOptions(c: RecoverySheet) {
+  return recoveryOptions(c, arcaneRecoveryBudget(c), ARCANE_RECOVERY);
+}
+
+type SlotChoice = Readonly<Record<string, number>>;
+
 /** Returns the remaining expended slots, rejecting the entire choice if it is no longer legal. */
-export function recoverLandSlots(c: RecoverySheet, choice: Readonly<Record<string, number>>) {
-  const options = landRecoveryOptions(c);
+function recoverSlots(c: RecoverySheet, choice: SlotChoice, budget: number, counter: string) {
+  const options = recoveryOptions(c, budget, counter);
   const remaining = { ...c.slotsUsed };
   let cost = 0;
   for (const [key, count] of Object.entries(choice)) {
@@ -101,6 +115,23 @@ export function recoverLandSlots(c: RecoverySheet, choice: Readonly<Record<strin
     cost += count * row.spellLevel;
     remaining[key] = row.used - count;
   }
-  if (!cost || cost > landRecoveryBudget(c)) throw new Error("Die Auswahl überschreitet das Slot-Budget oder ist leer.");
+  if (!cost || cost > budget) throw new Error("Die Auswahl überschreitet das Slot-Budget oder ist leer.");
   return remaining;
+}
+
+export function recoverLandSlots(c: RecoverySheet, choice: SlotChoice) {
+  return recoverSlots(c, choice, landRecoveryBudget(c), LAND_SLOT_RECOVERY);
+}
+
+/** Independent budgets draw from one shared pool. Pact Magic refreshes outside both budgets. */
+export function recoverRestSlots(c: RecoverySheet, landChoice: SlotChoice, arcaneChoice: SlotChoice) {
+  const land = Object.keys(landChoice).length > 0;
+  const arcane = Object.keys(arcaneChoice).length > 0;
+  if (!land && !arcane) throw new Error("Wähle mindestens einen verbrauchten Spell Slot.");
+  let slotsUsed = land ? recoverLandSlots(c, landChoice) : { ...c.slotsUsed };
+  if (arcane) {
+    slotsUsed = recoverSlots({ ...c, slotsUsed }, arcaneChoice, arcaneRecoveryBudget(c), ARCANE_RECOVERY);
+  }
+  if (c.progression?.levels.Warlock) slotsUsed.pact = 0;
+  return slotsUsed;
 }

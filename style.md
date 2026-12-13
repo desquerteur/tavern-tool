@@ -400,3 +400,6 @@ Show the Druid class level above the existing terrain selector in muted body tex
 
 ### Secondary Natural Recovery
 Reuse the Short Rest slot fieldset and existing cast dialog. Keep the free-cast status inline with the terrain on the Druid tab only; other spell sources retain their own controls.
+
+### Arcane Recovery
+Stack Wizard and Land slot fieldsets in the scrollable Short Rest sheet. Reuse the existing 8 px gap, muted budget and reset text, and labeled slot counts. Show invalid combined choices inline with a reset button before confirmation.

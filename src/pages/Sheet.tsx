@@ -29,7 +29,7 @@ import { HunterChoice } from "../components/HunterChoice";
 import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hunterPlay";
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { selectedSpores, sporesFeatures, SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
@@ -159,6 +159,7 @@ export default function Sheet() {
   const [recallResult, setRecallResult] = useState<{ id: string; text: string }>();
   const [castLog, setCastLog] = useState<CastLog[]>([]);
   const [sheet, setSheet] = useState<"" | "hp" | "short" | "manage">("");
+  const [arcaneSlots, setArcaneSlots] = useState<Record<string, number>>({});
   const [restSlots, setRestSlots] = useState<Record<string, number>>({});
   const [shortRestBusy, setShortRestBusy] = useState(false);
   const [shortRestError, setShortRestError] = useState("");
@@ -696,9 +697,26 @@ export default function Sheet() {
   };
 
   // ---- Rests ----
-  const shortRestBudget = landRecoveryBudget(c);
-  const shortRestOptions = landRecoveryOptions(c);
-  const shortRestCost = Object.entries(restSlots).reduce((sum, [key, count]) => sum + Number(key) * count, 0);
+  const recoveryChoices = sheet !== "short" ? [] : [
+    { title: "Natural Recovery", counter: LAND_SLOT_RECOVERY, budget: landRecoveryBudget(c),
+      options: landRecoveryOptions(c), selected: restSlots, update: setRestSlots, daily: false },
+    { title: ARCANE_RECOVERY, counter: ARCANE_RECOVERY, budget: arcaneRecoveryBudget(c),
+      options: arcaneRecoveryOptions(c), selected: arcaneSlots, update: setArcaneSlots, daily: R.id === "5e-2014" },
+  ].map(choice => ({ ...choice, cost: Object.entries(choice.selected)
+    .reduce((sum, [key, count]) => sum + Number(key) * count, 0) }));
+  const hasRecoveryOptions = recoveryChoices.some(choice => choice.options.length > 0);
+  const recovering = recoveryChoices.some(choice => choice.cost > 0);
+  let recoveryProblem = "";
+  if (Object.entries(restSlots).some(([key, count]) => arcaneSlots[key] && count + arcaneSlots[key] > (c.slotsUsed?.[key] ?? 0))) {
+    recoveryProblem = "Beide Fähigkeiten nutzen dieselben Spell Slots. Wähle zusammen höchstens so viele Slots pro Grad, wie du verbraucht hast.";
+  } else if (recovering) {
+    try { recoverRestSlots(c, restSlots, arcaneSlots); }
+    catch (error) { recoveryProblem = (error as Error).message; }
+  }
+  const resetRecovery = () => {
+    setRestSlots({});
+    setArcaneSlots({});
+  };
   const prepareHunterChoice = () => {
     hunterExpected.current = hunterSnapshot(c, id);
     setHunterDraft(ranger?.hunterChoices ?? {});
@@ -706,7 +724,7 @@ export default function Sheet() {
   };
   const openShortRest = () => {
     if (hunterCanSwap) prepareHunterChoice();
-    setRestSlots({});
+    resetRecovery();
     setShortRestError("");
     setSheet("short");
   };
@@ -721,29 +739,30 @@ export default function Sheet() {
   };
   const finishShortRest = async () => {
     if (!mayRest || shortRestBusy || hunterBusy) return;
-    if (hunterCanSwap && !shortRestCost) { await finishHunterChoice("short"); return; }
-    if (hunterChanged) return;
-    if (shortRestCost) {
+    if (hunterCanSwap && !recovering) { await finishHunterChoice("short"); return; }
+    if (hunterChanged || recoveryProblem) return;
+    if (recovering) {
       setShortRestBusy(true);
       setShortRestError("");
       try {
         if (isDemo || !ownerUid) {
-          patch({ slotsUsed: { ...recoverLandSlots(c, restSlots), ...(hasPact(c) && { pact: 0 }) },
-            usesUsed: { ...usesUsed, ...rechargeShort(c), [LAND_SLOT_RECOVERY]: 1 } });
+          const claims = Object.fromEntries(recoveryChoices.filter(r => r.cost).map(r => [r.counter, 1]));
+          patch({ slotsUsed: recoverRestSlots(c, restSlots, arcaneSlots),
+            usesUsed: { ...usesUsed, ...rechargeShort(c), ...claims } });
         } else if (user) {
-          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort);
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots);
         } else {
           return;
         }
       } catch (e) {
         setShortRestError((e as Error).message);
-        setRestSlots({});
+        resetRecovery();
         return;
       } finally {
         setShortRestBusy(false);
       }
       setSheet("");
-      showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Spell Slots durch Natural Recovery erneuert` });
+      showToast({ label: "Kurze Rast beendet", detail: `${shortLabel} · Spell Slots durch ${recoveryChoices.filter(r => r.cost).map(r => r.title).join(" und ")} erneuert` });
       return;
     }
     setShortRestBusy(true);
@@ -2223,46 +2242,50 @@ export default function Sheet() {
                 <button key={size} onClick={() => spendHitDie(Number(size))}
                   disabled={shortRestBusy || hunterBusy || !mayRest || (dice?.spent[Number(size)] ?? hitDiceUsed) >= total || c.currentHp >= effectiveMaxHp}>
                   Hit Die würfeln (1d{size}{fmtMod(mod(abil.con))})</button>)}
-            {shortRestBudget > 0 && (
-              <fieldset className="sh-recovery" disabled={shortRestBusy || hunterBusy || hunterChanged || !mayRest}>
-                <legend>Natural Recovery · Spell Slots</legend>
-                {usesUsed[LAND_SLOT_RECOVERY]
-                  ? <small className="muted">Verbraucht bis zur nächsten langen Rast.</small>
-                  : !shortRestOptions.length ? <small className="muted">Keine geeigneten verbrauchten Spell Slots.</small>
+            {recoveryChoices.map(({ title, counter, budget, options, selected, update, cost, daily }) => budget > 0 && (
+              <fieldset key={counter} className="sh-recovery" disabled={shortRestBusy || hunterBusy || hunterChanged || !mayRest}>
+                <legend>{title} · Spell Slots</legend>
+                {usesUsed[counter]
+                  ? <small className="muted">{daily ? "Heute verbraucht. Am nächsten Spieltag unter Aktionen zurücksetzen." : "Verbraucht bis zur nächsten langen Rast."}</small>
+                  : !options.length ? <small className="muted">Keine geeigneten verbrauchten Spell Slots.</small>
                   : <>
-                    <small className="muted" aria-live="polite">Gewählte Slot-Grade: {shortRestCost}/{shortRestBudget} · 1× pro langer Rast</small>
-                    {shortRestOptions.map(({ key, spellLevel, used }) => (
+                    <small className="muted" aria-live="polite">Gewählte Slot-Grade: {cost}/{budget} · {daily ? "1× pro Tag" : "1× pro langer Rast"}</small>
+                    {options.map(({ key, spellLevel, used }) => (
                       <label key={key}>Grad {spellLevel} ({used} verbraucht)
-                        <select value={restSlots[key] ?? 0} onChange={(e) => {
+                        <select value={selected[key] ?? 0} onChange={(e) => {
                           const count = Number(e.target.value);
-                          setRestSlots((prev) => {
+                          update((prev) => {
                             const next = { ...prev };
                             if (count) next[key] = count; else delete next[key];
                             return next;
                           });
                         }}>
-                          {Array.from({ length: Math.min(used, Math.floor(shortRestBudget / spellLevel)) + 1 },
+                          {Array.from({ length: Math.min(used, Math.floor(budget / spellLevel)) + 1 },
                             (_, n) => <option key={n} value={n}>{n}</option>)}
                         </select>
                       </label>
                     ))}
                   </>}
               </fieldset>
-            )}
-            {hunterCanSwap && shortRestOptions.length > 0 && <p className="muted">
-              Wähle für diese Rast entweder Natural Recovery oder einen Wechsel der Hunter-Optionen.
+            ))}
+            {recoveryProblem && <div>
+              <p role="alert">{recoveryProblem}</p>
+              <button disabled={shortRestBusy} onClick={resetRecovery}>Slot-Auswahl zurücksetzen</button>
+            </div>}
+            {hunterCanSwap && hasRecoveryOptions && <p className="muted">
+              Wähle für diese Rast entweder die Slot-Erholung oder einen Wechsel der Hunter-Optionen.
             </p>}
-            {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || shortRestBusy || shortRestCost > 0 || !mayRest}>
+            {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || shortRestBusy || recovering || !mayRest}>
               <legend>Hunter · Optionen behalten oder wechseln</legend>
               <HunterChoice groups={hunterOptions} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
             </fieldset>}
-            {hunterChanged && shortRestOptions.length > 0 && <button disabled={hunterBusy}
+            {hunterChanged && hasRecoveryOptions && <button disabled={hunterBusy}
               onClick={() => setHunterDraft(ranger?.hunterChoices ?? {})}>Hunter-Auswahl zurücksetzen</button>}
             {hunterIncomplete && <p role="alert">Bitte wähle alle verfügbaren Hunter-Optionen.</p>}
             {(hunterCanSwap && hunterError) && <p role="alert">{hunterError}</p>}
             {shortRestError && <p role="alert">{shortRestError}</p>}
             {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
-            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete || (hunterChanged && shortRestCost > 0) || shortRestCost > shortRestBudget}
+            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete || (hunterChanged && recovering) || !!recoveryProblem}
               onClick={finishShortRest}>Rast beenden</button>
             <small className="muted">{hasPact(c) ? "Pact Slots und " : ""}Fähigkeiten werden gemäß ihrer Rastregel erneuert.</small>
           </div>

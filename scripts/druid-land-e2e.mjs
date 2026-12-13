@@ -274,9 +274,12 @@ try {
   await shot(desk, "2024-slot-recovery-desktop");
   // A concurrent edit can make a previously legal choice invalid; do not partially recover.
   await request(solo + "?updateMask.fieldPaths=slotsUsed", dm, { slotsUsed: { 1: 2 } });
-  await b(short(desk), "Rast beenden").click();
+  // The live sheet now rejects the stale selection before submission.
   await short(desk).getByRole("alert").waitFor();
+  assert(await b(short(desk), "Rast beenden").isDisabled());
   await persisted(solo, dm, c => used(c, "lr:circle-slots") === 0 && spent(c, "1") === 2);
+  await b(short(desk), "Slot-Auswahl zurücksetzen").click();
+  assert.equal(await short(desk).getByLabel(/Grad 1 /).inputValue(), "0");
   await short(desk).getByLabel(/Grad 1 /).selectOption("2");
   await b(short(desk), "Rast beenden").click();
   await short(desk).waitFor({ state: "hidden" });

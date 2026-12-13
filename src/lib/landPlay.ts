@@ -1,5 +1,5 @@
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
+import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverRestSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
 import { getRules } from "../rules";
 import type { Campaign, Character } from "./types";
 import type { CampaignSettings } from "./campaigns";
@@ -131,7 +131,7 @@ export function mayRecoverAtRest(current: Character, actorUid: string, campaign?
 /** Complete an individual short rest and claim its slot recovery in the same write. */
 export function finishLandRecoveryRest(
   target: DocumentReference, actorUid: string, expectedCampaign: string | null, choice: Record<string, number>,
-  resetShortUses: (current: LandSheet) => Record<string, number>,
+  resetShortUses: (current: LandSheet) => Record<string, number>, arcaneChoice: Record<string, number> = {},
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -145,8 +145,12 @@ export function finishLandRecoveryRest(
       throw new Error("Du darfst diese Rast nicht auslösen.");
     }
     tx.update(target, {
-      slotsUsed: { ...recoverLandSlots(current, choice), ...(current.progression?.levels.Warlock && { pact: 0 }) },
-      usesUsed: { ...current.usesUsed, ...resetShortUses(current), [LAND_SLOT_RECOVERY]: 1 },
+      slotsUsed: recoverRestSlots(current, choice, arcaneChoice),
+      usesUsed: {
+        ...current.usesUsed, ...resetShortUses(current),
+        ...(Object.keys(choice).length > 0 && { [LAND_SLOT_RECOVERY]: 1 }),
+        ...(Object.keys(arcaneChoice).length > 0 && { [ARCANE_RECOVERY]: 1 }),
+      },
       updatedAt: Date.now(),
     });
   });

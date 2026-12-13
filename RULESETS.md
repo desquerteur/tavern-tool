@@ -189,7 +189,7 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   Sorcery Points, Mystic Arcanum by spell level and Arcane Recovery. Unlimited 2014
   Rage and Wild Shape at level 20 have no finite counter.
 - 2014: Ki Points, Divine Sense, Cleansing Touch and Eldritch Master. Arcane Recovery
-  is once per day, not per Long Rest: clear it manually. Level-20 Sorcerers automatically
+  is once per day, not per Long Rest: reset its counter manually on a new game day. Level-20 Sorcerers automatically
   regain up to four spent points per Short Rest. Assume the required Ki meditation took place.
 - 2024: Persistent Rage, Focus Points, Uncanny Metabolism, Paladin’s Smite, Faithful Steed,
   Favored Enemy, Tireless, Nature’s Veil, Innate Sorcery, Sorcerous Restoration,
@@ -273,6 +273,14 @@ shared slots of grades 1–5, up to half the Druid level rounded up, once per
 Long Rest. Pact slots refresh independently. The 2024 free Circle Spell cast
 uses a separate claim and is offered only on the Druid tab for leveled spells
 granted by the current terrain. See `scripts/secondary-recovery-e2e.mjs`.
+
+Arcane Recovery is available from Wizard 1 on an individual Short Rest in both
+editions. Choose expended slots of grades 1–5 up to half the Wizard level rounded
+up. The 2024 use refreshes on a Long Rest; the 2014 use is daily. Wizard and
+Land Druid choices can be combined in one rest with separate budgets, without
+recovering the same expended slot twice. An empty choice spends no use. Hunter
+changes remain a separate alternative. Party Short Rests do not choose slots.
+See `scripts/arcane-recovery-e2e.mjs`.
 
 Other secondary preparation changes outside advancement are not automated.
 The starting class retains its own special rests. AC formulas do not stack. Features that

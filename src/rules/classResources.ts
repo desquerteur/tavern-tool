@@ -3,7 +3,7 @@
 import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
+import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
 type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
@@ -84,7 +84,7 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
       for (let grade = 6; grade <= 9 && L >= grade * 2 - 1; grade++) add(`Mystic Arcanum ${grade}`, 1, "long", `Grad ${grade} ohne Slot`);
       break;
     case "Wizard":
-      add("Arcane Recovery", 1, old ? "day" : "long", "Slots nach kurzer Rast manuell zurückgeben");
+      add(ARCANE_RECOVERY, 1, old ? "day" : "long", "Verbrauchte Spell Slots bei einer kurzen Rast auswählen");
       break;
   }
   if (c.species === "Dragonborn") add("Breath Weapon", old ? 1 : pb, old ? "short" : "long", old ? "Aktion" : "Ersetzt einen Angriff");
