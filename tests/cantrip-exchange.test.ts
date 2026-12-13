@@ -1,12 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { loadRules } from "../src/rules/index.ts";
-import { canExchangeCantrip, checkCantripAdvance } from "../src/rules/cantripExchange.ts";
+import { canExchangeLeveledOnAdvance, canExchangeCantrip, checkCantripAdvance } from "../src/rules/cantripExchange.ts";
 import { checkInvocationAdvance } from "../src/rules/invocations.ts";
 import type { Character } from "../src/lib/types.ts";
 
 const old = await loadRules("5e-2014");
 const revised = await loadRules("5e-2024");
+
+test("rest preparation does not give a second leveled exchange on level-up", () => {
+  for (const r of [old, revised]) {
+    for (const cls of ["Cleric", "Druid", "Paladin", "Wizard"]) assert(!canExchangeLeveledOnAdvance(r, cls));
+    for (const cls of ["Bard", "Sorcerer", "Warlock"]) assert(canExchangeLeveledOnAdvance(r, cls));
+    assert.equal(canExchangeLeveledOnAdvance(r, "Ranger"), r === old);
+  }
+});
 
 test("ordinary cantrips change on a further level of the relevant revised class only", () => {
   for (const name of ["Bard", "Cleric", "Druid", "Sorcerer", "Warlock"]) {

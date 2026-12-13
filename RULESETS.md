@@ -18,7 +18,7 @@ are named by feature; individual sections list the associated scripts.
 | Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | Human Versatile and high-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
-| Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; secondary Paladin and Ranger rest exchanges |
+| Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, wizard-rest | Combined rest choices, style cantrips and conditional effects |
 
 Implemented edition-specific data and calculations:
@@ -241,6 +241,20 @@ and the revised quota; as for Wizard it uses the absolute ceiling in 2014.
 Regenerate the Firestore catalog with
 `node --import ./tests/ts-hooks.mjs scripts/gen-divine-rules.mjs` after changing
 class lists or grants. A unit check rejects stale generated data.
+
+Secondary Paladins (SRD 5.1, Spellcasting) can replace their full list from
+level 2, using half their Paladin level rounded down plus their effective
+Charisma modifier (minimum one). Legacy Rangers exchange spells on advancement,
+not after rests. Revised Paladins and Rangers (SRD 5.2.1, pp. 54–59) can
+exchange **one** ordinary preparation per Long Rest. The dialog validates
+one exchange per save; the group tracks rest timing. No spell slots are spent.
+The level-up picker does not grant another exchange to rest-prepared classes.
+
+Hunter's Mark (Ranger 1), Divine Smite (Paladin 2) and Find Steed (Paladin 5)
+are automatic in the revised edition, separate from ordinary choices and oath
+grants. Older secondary lists that used those places can fill just the newly
+freed places before exchanging spells. No documents are migrated on load.
+Slot-free uses are tracked separately under actions.
 
 Other secondary preparation changes outside advancement,
 secondary subclass rest swaps, Natural Recovery and mastery swaps are not automated.

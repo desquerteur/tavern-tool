@@ -38,6 +38,30 @@ for (const id of ["5e-2024", "5e-2014"]) {
   lines.push("        " + (id === "5e-2024" ? "return revised ? " : "  : ") + "(cleric ? "
     + JSON.stringify(join(life)) + " : " + JSON.stringify(land) + "[terrain])" + (id === "5e-2014" ? ";" : ""));
 }
+lines.push("      }", "      // Half caster: pool, class grants, oath grants, then per-level [end, class count, oath count, quota].",
+  "      function halfCatalog(revised, paladin) {");
+for (const [id, name, prefix] of [
+  ["5e-2024", "Ranger", "return !paladin ? "],
+  ["5e-2024", "Paladin", "  : revised ? "],
+  ["5e-2014", "Paladin", "  : "],
+]) {
+  const r = await loadRules(id);
+  const pool = r.classSpells(name).filter(s => s.level > 0).sort((a, b) => a.level - b.level);
+  const base = new Set(), oath = new Set();
+  const levels = Array.from({ length: 19 }, (_, i) => {
+    const level = i + 1;
+    const max = Math.max(0, ...r.spellSlots(name, level).map(s => s.spellLevel));
+    const fixed = subclassSpellBenefits(r, name, level).fixed;
+    for (const spell of fixed) base.add(spell);
+    for (const spell of subclassSpellBenefits(r, name, level, r.subclassOf(name)).fixed) {
+      if (!fixed.has(spell)) oath.add(spell);
+    }
+    const limit = id === "5e-2024" ? r.spellCount(name, level).count : Math.floor(level / 2) + 10;
+    return [pool.filter(s => s.level <= max).length, base.size, oath.size, limit];
+  });
+  const catalog = [join(pool.map(s => s.name)), [...base], [...oath], levels.map(row => row.join(':')).join(',')];
+  lines.push("        " + prefix + JSON.stringify(catalog) + (id === "5e-2014" ? ";" : ""));
+}
 lines.push("      }", "      // END GENERATED DIVINE CATALOG");
 const updated = source.replace(block, () => lines.join("\n"));
 if (process.argv.includes("--check")) {

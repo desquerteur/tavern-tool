@@ -3,6 +3,11 @@ import { projectClass } from "./multiclass";
 import { subclassSpellBenefits } from "./subclassSpells";
 import type { RulesEngine } from "./types";
 
+// Full preparations and Long Rest exchanges do not grant an extra level-up swap.
+export function canExchangeLeveledOnAdvance(rules: RulesEngine, name: string) {
+  return ["Bard", "Sorcerer", "Warlock"].includes(name) || (rules.id === "5e-2014" && name === "Ranger");
+}
+
 // SRD 5.2.1: Spellcasting (or Pact Magic). Wizard changes on a rest instead.
 // Fighting Styles, Tome, Lore and other extra grants live outside the normal list.
 export function canExchangeCantrip(rules: RulesEngine, name: string, previousLevel: number) {

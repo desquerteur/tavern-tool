@@ -53,6 +53,12 @@ export function subclassSpellBenefits(rules: RulesEngine, className: string, lev
     ? landSpells(rules.id, level, terrain) : [];
   const bonusCantrip = circle && bonus && LEGACY_LAND_CANTRIPS.includes(bonus) ? [bonus] : [];
   const fixed = valid ? unlocked((legacy ? LEGACY : REVISED)[className], level) : [];
+  // SRD 5.2.1: Favored Enemy, Paladin’s Smite and Faithful Steed are class grants.
+  if (!legacy && className === "Ranger" && level >= 1) fixed.push("Hunter's Mark");
+  if (!legacy && className === "Paladin") {
+    if (level >= 2) fixed.push("Divine Smite");
+    if (level >= 5) fixed.push("Find Steed");
+  }
   const imported = spores && className === "Druid" && subclass === SPORES_CIRCLE ? sporesSpellNames(spores, rules, level) : [];
   // The private pack and campaign permission can disappear. Keep overlapping normal picks intact.
   const temporary = new Set([...(legacy ? [] : terrainSpells), ...imported]);

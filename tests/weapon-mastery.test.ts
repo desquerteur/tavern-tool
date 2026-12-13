@@ -43,9 +43,9 @@ test("the mastery table matches the SRD 5.2.1 weapon catalog", () => {
 test("Firestore allowlist and counts are generated from the same data", () => {
   execFileSync(process.execPath, ["scripts/gen-mastery-rules.mjs", "--check"]);
   const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
-  const list = (cls: string) => [...new RegExp(`className == '${cls}' \\? \\[([^\\]]*)\\]`).exec(rules)![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(list("Barbarian"), masteryOptions("Barbarian").map((w) => w.id));
-  assert.deepEqual(list("Rogue"), masteryOptions("Rogue").map((w) => w.id));
+  const block = rules.split("function masteryKinds(className) {")[1].split("}")[0];
+  const lists = [...block.matchAll(/'([a-z0-9,-]+)'\.split\(','\)/g)].map(m => m[1].split(","));
+  assert.deepEqual(lists, ["Barbarian", "Rogue", "Fighter"].map(cls => masteryOptions(cls).map(w => w.id)));
   assert.match(rules, /c == 'Fighter' \? \(l >= 16 \? 6 : l >= 10 \? 5 : l >= 4 \? 4 : 3\)/);
   assert.match(rules, /c == 'Barbarian' \? \(l >= 10 \? 4 : l >= 4 \? 3 : 2\)/);
 });

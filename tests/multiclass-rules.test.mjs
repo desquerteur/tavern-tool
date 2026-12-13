@@ -370,3 +370,121 @@ test("secondary Land Druid preserves fixed entries, excludes new temporary grant
   await seedDruid({ spells: [...can, "Goodberry"], features: [] }, 19, "5e-2014");
   await allow(patch({ [key]: [...can, "Shapechange"] }));
 });
+
+const paladinKey = "progression.secondary.Paladin.spells";
+const rangerKey = "progression.secondary.Ranger.spells";
+const seedHalfCaster = (ruleset, name, level, spells, extra = {}) => seed({
+  ...base, ruleset, abilities: { ...scores, str: 13 }, level: 3 + level,
+  progression: { order: ["Fighter", name], last: name, levels: { Fighter: 3, [name]: level },
+    secondary: { [name]: { features: [], spells, ...extra } } },
+}, null);
+
+test("2014 secondary Paladin can replace the whole list from level two, unlike a known-spell Ranger", async () => {
+  const next = ["Bless", "Command"];
+  await seedHalfCaster("5e-2014", "Paladin", 1, []);
+  await deny(patch({ [paladinKey]: ["Bless"] }));
+  await seedHalfCaster("5e-2014", "Ranger", 2, ["Alarm", "Goodberry"]);
+  await deny(patch({ [rangerKey]: ["Alarm", "Cure Wounds"] }));
+  await seedHalfCaster("5e-2014", "Paladin", 2, ["Heroism", "Cure Wounds"]);
+  for (const bad of [[], ["Aid"], ["Searing Smite"], ["Goodberry"], ["Bless", "Bless"]]) {
+    await deny(patch({ [paladinKey]: bad }));
+  }
+  await allow(patch({ [paladinKey]: next }));
+
+  const fixed = ["Protection from Evil and Good", "Sanctuary"];
+  await seedHalfCaster("5e-2014", "Paladin", 3, [...fixed, ...next], { subclass: "Oath of Devotion" });
+  await deny(patch({ [paladinKey]: ["Heroism", "Cure Wounds"] }));
+  await deny(patch({ [paladinKey]: fixed }));
+  await allow(patch({ [paladinKey]: [...fixed, "Heroism", "Cure Wounds"] }));
+});
+
+test("2014 secondary Paladin bounds picks at half level rounded down plus ten and unlocks grade five at 17", async () => {
+  const picks = ["Bless", "Command", "Cure Wounds", "Detect Evil and Good", "Detect Magic", "Divine Favor",
+    "Heroism", "Purify Food and Drink", "Shield of Faith", "Aid", "Branding Smite", "Find Steed"];
+  await seedHalfCaster("5e-2014", "Paladin", 5, ["Bless"]);
+  await deny(patch({ [paladinKey]: [...picks, "Locate Object"] }));
+  await allow(patch({ [paladinKey]: picks }));
+  await seedHalfCaster("5e-2014", "Paladin", 16, ["Bless"]);
+  await deny(patch({ [paladinKey]: ["Raise Dead"] }));
+  await seedHalfCaster("5e-2014", "Paladin", 17, ["Bless"]);
+  await allow(patch({ [paladinKey]: ["Raise Dead"] }));
+});
+
+test("2024 half-casters exchange exactly one ordinary preparation on one track, even at a locked table", async () => {
+  const paladin = ["Bless", "Command"];
+  const ranger = ["Alarm", "Goodberry"];
+  const progression = { order: ["Fighter", "Paladin", "Ranger"], last: "Ranger",
+    levels: { Fighter: 3, Paladin: 1, Ranger: 1 }, secondary: {
+      Paladin: { features: [], spells: paladin }, Ranger: { features: [], spells: ranger },
+    } };
+  await seed({ ...base, abilities: { ...scores, str: 13 }, ruleset: "5e-2024", level: 5, progression });
+  await settings({ settings: { multiclass: false, freeEdit: false, rest: { playersMayRest: false } } });
+  const next = ["Bless", "Cure Wounds"];
+  const swap = ["Alarm", "Cure Wounds"];
+  await deny(patch({ [paladinKey]: next }, "other"));
+  for (const [key, spells, wrongClass] of [[paladinKey, paladin, "Goodberry"], [rangerKey, ranger, "Bless"]]) {
+    const [first, second] = spells;
+    for (const bad of [[second, first], ["Cure Wounds", "Detect Magic"], [first], [...spells, "Cure Wounds"],
+      [first, first], [first, wrongClass], [first, "Aid"], [first, "Guidance"], [first, "Custom"],
+      [first, 1], "Cure Wounds", deleteField()]) {
+      await deny(patch({ [key]: bad }));
+    }
+  }
+  for (const extra of [{ [rangerKey]: swap }, { currentHp: 1 }, { "progression.levels.Paladin": 2 },
+    { "progression.secondary.Paladin.features": ["Extra"] }, { "progression.secondary.Paladin.preparedSpells": next }]) {
+    await deny(patch({ [paladinKey]: next, ...extra }, "dm"));
+  }
+  await allow(patch({ [paladinKey]: next, updatedAt: 2 }));
+  await allow(patch({ [rangerKey]: swap }, "dm"));
+});
+
+test("2024 secondary Paladin and Ranger preserve stored grants without counting or adding them", async () => {
+  const fixed = ["Divine Smite", "Find Steed", "Shield of Faith"];
+  const picks = ["Bless", "Command", "Cure Wounds", "Detect Magic", "Heroism", "Divine Favor"];
+  const next = [...picks.slice(0, -1), "Shining Smite"];
+  await seedHalfCaster("5e-2024", "Paladin", 5, [...fixed, ...picks], { subclass: "Oath of Devotion" });
+  for (const bad of [fixed.slice(1), [...fixed, "Aid"], [...fixed].reverse()]) {
+    await deny(patch({ [paladinKey]: [...bad, ...next] }));
+  }
+  await deny(patch({ [paladinKey]: [...fixed, ...picks.slice(0, -1), "Revivify"] }));
+  await allow(patch({ [paladinKey]: [...fixed, ...next] }));
+
+  const mark = "Hunter's Mark";
+  await seedHalfCaster("5e-2024", "Ranger", 1, ["Alarm", "Goodberry"]);
+  await deny(patch({ [rangerKey]: [mark, "Alarm", "Entangle"] }));
+  await seedHalfCaster("5e-2024", "Ranger", 1, [mark, "Alarm", "Goodberry"]);
+  await deny(patch({ [rangerKey]: ["Alarm", "Entangle"] }));
+  await allow(patch({ [rangerKey]: [mark, "Alarm", "Entangle"] }));
+  await seedHalfCaster("5e-2024", "Ranger", 1, ["Alarm"]);
+  await deny(patch({ [rangerKey]: ["Alarm", "Entangle"] }));
+});
+
+test("old Ranger and Paladin sheets fill only the places previously used by class grants", async () => {
+  const mark = "Hunter's Mark";
+  await seedHalfCaster("5e-2024", "Ranger", 1, [mark, "Alarm"]);
+  await deny(patch({ [rangerKey]: [mark, "Entangle", "Goodberry"] }));
+  await allow(patch({ [rangerKey]: [mark, "Alarm", "Goodberry"] }));
+  const old = ["Divine Smite", "Find Steed", "Shield of Faith", "Bless", "Command", "Heroism", "Detect Magic"];
+  await seedHalfCaster("5e-2024", "Paladin", 5, old, { subclass: "Oath of Devotion" });
+  await deny(patch({ [paladinKey]: [...old, "Cure Wounds"] }));
+  await allow(patch({ [paladinKey]: [...old, "Cure Wounds", "Divine Favor"] }));
+  await seedHalfCaster("5e-2024", "Paladin", 5, old.slice(1, -1), { subclass: "Oath of Devotion" });
+  await deny(patch({ [paladinKey]: [...old.slice(1, -1), "Detect Magic", "Cure Wounds", "Divine Favor"] }));
+});
+
+test("revised Ranger entry fits the budget with skill, masteries, spells and prior casts", async () => {
+  const b = { ...base, ruleset: "5e-2024", className: "Cleric", currentHp: 4, maxHp: 17,
+    spellCasts: { "Healing Word": 1 }, slotsUsed: { 1: 1 }, abilities: { ...scores, dex: 14, wis: 14 } };
+  const entry = { level: 3, currentHp: 12, maxHp: 25, updatedAt: 1, progression: {
+    order: ["Cleric", "Ranger"], levels: { Cleric: 2, Ranger: 1 }, last: "Ranger",
+    secondary: { Ranger: { features: ["Favored Enemy"], spells: ["Alarm", "Goodberry"],
+      weaponMasteries: ["club", "dagger"], skill: "Animal Handling" } },
+  } };
+  for (const cid of [null, "table"]) {
+    await seed(b, cid);
+    const premature = structuredClone(entry);
+    premature.progression.secondary.Ranger.hunterChoices = { prey: "Horde Breaker" };
+    await deny(patch(premature));
+    await allow(patch(entry));
+  }
+});

@@ -335,3 +335,10 @@ class and level beside the count. For lists over ten entries, put a spell
 name search above the scrolling list; clear the filter after a selection.
 Only Wizard displays the Short Rest hint. Cleric and Druid saves require
 the full count, excluding automatic grants.
+
+## Secondary Paladin and Ranger preparation
+
+Use the same preparation sheet and live count. In revised single-exchange
+mode, lock the other original rows after one is deselected; allow undo by
+selecting it again. In fill-only mode keep all original choices checked
+and disabled. Explain the current mode above the count, without new colors.

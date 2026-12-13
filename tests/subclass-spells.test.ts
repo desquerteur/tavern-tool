@@ -95,3 +95,13 @@ test("an overlapping ordinary preparation can be removed without losing the acti
   assert(polar.prepared.has("Fog Cloud"));
   assert(!benefits(rules2024, "Druid", 6, sub, "Arid").prepared.has("Fog Cloud"));
 });
+
+test("revised half casters receive class grants independently of their subclass", () => {
+  for (const [cls, level, spell] of [["Ranger", 1, "Hunter's Mark"], ["Paladin", 2, "Divine Smite"], ["Paladin", 5, "Find Steed"]] as const) {
+    assert(!benefits(rules2014, cls, 20).prepared.has(spell));
+    assert(!benefits(rules2024, cls, level - 1).prepared.has(spell));
+    const grants = benefits(rules2024, cls, level);
+    assert(grants.prepared.has(spell) && grants.fixed.has(spell));
+    assert(!choices(rules2024, cls, grants).some(s => s.name === spell));
+  }
+});

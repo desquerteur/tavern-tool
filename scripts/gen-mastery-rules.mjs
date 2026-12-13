@@ -9,7 +9,11 @@ const has = (w, p) => w.weapon.properties.some(x => x.toLowerCase() === p);
 // Barbarian: Simple or Martial Melee weapons. Rogue: weapons it is proficient with (Simple; Martial with Finesse or Light).
 const barbarian = weapons.filter(w => !w.weapon.ranged);
 const rogue = weapons.filter(w => w.weapon.kind === "simple" || has(w, "finesse") || has(w, "light"));
-const list = l => "[" + l.map(w => `'${w.id}'`).join(", ") + "]";
+// One split instead of evaluating each literal on high-cost multiclass writes.
+const list = l => {
+  if (l.some(w => !/^[a-z0-9-]+$/.test(w.id))) throw new Error("Unexpected mastery ID");
+  return `'${l.map(w => w.id).join(",")}'.split(',')`;
+};
 const block = /    \/\/ BEGIN GENERATED WEAPON MASTERY CATALOG[\s\S]*?    \/\/ END GENERATED WEAPON MASTERY CATALOG/;
 const original = readFileSync(firestore, "utf8");
 if (!block.test(original)) throw new Error("Missing Weapon Mastery catalog markers.");

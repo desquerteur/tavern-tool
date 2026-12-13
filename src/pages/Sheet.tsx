@@ -1033,6 +1033,8 @@ export default function Sheet() {
   const maxSpellLevel = R.spellSlots(sourceClass.className, sourceClass.level).reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = sourceClass.className === "Wizard";
   const prepTrack = sourceClass.className === "Wizard" || sourceClass.className === "Cleric" || sourceClass.className === "Druid"
+    || (sourceClass.className === "Paladin" && (R.id === "5e-2024" || sourceClass.level >= 2))
+    || (sourceClass.className === "Ranger" && R.id === "5e-2024")
     ? sourceClass.className : undefined;
   const savantSpells = hasEvocationSavant(sourceClass) ? Object.values(sourceClass.savantSpells ?? {}) : [];
   const spellbook = [...new Set([...spells, ...savantSpells])];

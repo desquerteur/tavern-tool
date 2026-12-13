@@ -5,18 +5,23 @@ import { projectClass } from "./multiclass";
 import { subclassSpellBenefits, subclassSpellChoices } from "./subclassSpells";
 import type { RulesEngine } from "./types";
 
-type DivineClass = "Cleric" | "Druid";
+export type DivineClass = "Cleric" | "Druid" | "Paladin" | "Ranger";
 
 // Secondary prepared casters store cantrips and ordinary preparations together.
 // Never derive their available spell grades from the multiclass slot pool.
 export function divinePreparation(rules: RulesEngine, c: Character, name: DivineClass) {
-  if ((name !== "Cleric" && name !== "Druid") || c.className === name || !c.progression?.secondary?.[name]
+  const halfCaster = name === "Paladin" || name === "Ranger";
+  if ((!halfCaster && name !== "Cleric" && name !== "Druid") || c.className === name || !c.progression?.secondary?.[name]
     || (c.ruleset ?? "5e-2024") !== rules.id) {
     throw new Error("Klasse oder Regelwerk geändert. Öffne den Bogen erneut.");
   }
   const { level, subclass, spells: ordinary, landTerrain, landBonusCantrip, preparedSpells } = projectClass(c, name);
   const { abilities } = effectiveAbilities(rules.id, c.abilities, Array.isArray(c.items) ? c.items : []);
-  const limit = rules.spellCount(name, level, abilities).count;
+  const { count: limit, kind } = rules.spellCount(name, level, abilities);
+  if (kind !== "prepared" || !Number.isInteger(limit) || limit < 1) {
+    throw new Error("Diese Klasse kann auf dieser Stufe keine Zauber vorbereiten.");
+  }
+  const singleSwap = halfCaster && rules.id === "5e-2024";
   const maxGrade = Math.max(0, ...rules.spellSlots(name, level).map(s => s.spellLevel));
   const grants = subclassSpellBenefits(rules, name, level, subclass, landTerrain, landBonusCantrip);
   const unsupported: string[] = [];
@@ -48,7 +53,12 @@ export function divinePreparation(rules: RulesEngine, c: Character, name: Divine
     else unsupported.push(spell);
     seen.add(spell);
   }
-  return { level, limit, book, prepared, unsupported, retained, ordinary, subclass, landTerrain, landBonusCantrip };
+  // Older sheets counted class grants as ordinary picks. Only reopen those exact places.
+  const base = singleSwap ? subclassSpellBenefits(rules, name, level).fixed : new Set<string>();
+  const fillOnly = singleSwap && prepared.length < limit
+    && prepared.length + retained.filter(s => base.has(s)).length === limit;
+  if (singleSwap && !fillOnly && prepared.length !== limit) unsupported.push("Abweichende Anzahl vorbereiteter Zauber");
+  return { level, limit, singleSwap, fillOnly, book, prepared, unsupported, retained, ordinary, subclass, landTerrain, landBonusCantrip };
 }
 
 export function checkedDivinePreparation(rules: RulesEngine, current: Character, expected: Character, name: DivineClass, picks: string[]) {
@@ -61,6 +71,12 @@ export function checkedDivinePreparation(rules: RulesEngine, current: Character,
   if (snapshot.unsupported.length || !Array.isArray(picks) || !picks.length || picks.length !== snapshot.limit
     || new Set(picks).size !== picks.length || [...picks].some(pick => !snapshot.book.some(s => s.name === pick))) {
     throw new Error("Die Auswahl passt nicht zur Zauberliste oder zum Vorbereitungslimit.");
+  }
+  if (snapshot.fillOnly && snapshot.prepared.some(pick => !picks.includes(pick))) {
+    throw new Error("Ergänze nur die freien Plätze, ohne andere Zauber zu ersetzen.");
+  }
+  if (snapshot.singleSwap && !snapshot.fillOnly && picks.filter(pick => !snapshot.prepared.includes(pick)).length !== 1) {
+    throw new Error("Tausche genau einen vorbereiteten Zauber aus.");
   }
   return [...snapshot.retained, ...picks];
 }

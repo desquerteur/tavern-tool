@@ -9,7 +9,7 @@ import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAd
 import type { AdvancementPolicy } from "../rules/multiclass";
 import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
-import { canExchangeCantrip } from "../rules/cantripExchange";
+import { canExchangeCantrip, canExchangeLeveledOnAdvance } from "../rules/cantripExchange";
 import { MysticArcanum } from "../components/MysticArcanum";
 import { arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
 import { InvocationChoice } from "../components/InvocationChoice";
@@ -262,7 +262,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const needsLore = hasLore && !c.loreSpells;
   const mayReplaceLore = hasLore && !!c.loreSpells && R.id === "5e-2024" && mode === "level";
   const lorePicks = hasLore ? loreDraft ?? oldLore : [];
-  const swapped = swapOut && swapIn ? { out: swapOut, in: swapIn } : undefined;
+  const canSwap = mode === "level" && isCaster && canExchangeLeveledOnAdvance(R, c.className)
+    && spells.some((n) => levelOf(n) > 0);
+  const swapped = canSwap && swapOut && swapIn ? { out: swapOut, in: swapIn } : undefined;
   const swappedCantrip = cantripOut && cantripIn ? { out: cantripOut, in: cantripIn } : undefined;
   const finalSpells = [...new Set([...spells.filter((s) => s !== swapped?.out && s !== swappedCantrip?.out),
     ...newSpells, ...(swapped ? [swapped.in] : []), ...(swappedCantrip ? [swappedCantrip.in] : [])])];
@@ -309,7 +311,6 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     + Math.max(0, pickedCantrips.filter(n => !secrets.nonBard(n)).length - cantripNeed) : 0;
   const canSwapCantrip = mode === "level" && canExchangeCantrip(R, c.className, c.level) && cantripsNow > 0;
   const replacements = availableCantrips.filter(s => !newSpells.includes(s.name) && R.getSpell(s.name)?.classes.includes(c.className));
-  const canSwap = mode === "level" && isCaster && !isWizard && spells.some((n) => levelOf(n) > 0);
   // A new Wizard knows six spells but cannot prepare the whole book by default.
   const prepareWizard = isWizard && advance?.mixed;
   const preparationLimit = prepareWizard ? R.spellCount(c.className, next, newAbilities).count : 0;
