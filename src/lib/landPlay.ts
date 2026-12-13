@@ -1,6 +1,7 @@
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, landTerrains, revisedLand, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
-import type { Character } from "./types";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
+import { getRules } from "../rules";
+import type { Campaign, Character } from "./types";
 import type { CampaignSettings } from "./campaigns";
 
 type LandSheet = Character & {
@@ -92,23 +93,39 @@ export function commitLandTerrain(
   });
 }
 
+/** Check the live Druid track, but never write a projected character back to the sheet. */
+export function naturalRecoveryPatch(current: LandSheet, name: string, level: number, concentration: boolean) {
+  const druid = revisedLandTrack(current);
+  const spell = getRules(current.ruleset).getSpell(name);
+  if (!druid || !Number.isInteger(druid.level) || druid.level < 6 || druid.level > 20
+    || !landSpells(druid.ruleset, druid.level, druid.landTerrain).includes(name)
+    || !spell || spell.level < 1 || spell.level !== level || !!spell.concentration !== concentration) {
+    throw new Error("Dieser Zauber ist nicht für Natural Recovery verfügbar.");
+  }
+  if (current.usesUsed?.[LAND_RECOVERY]) throw new Error("Natural Recovery wurde bereits verbraucht.");
+  return {
+    usesUsed: { ...current.usesUsed, [LAND_RECOVERY]: 1 },
+    spellCasts: { ...current.spellCasts, [name]: (current.spellCasts?.[name] ?? 0) + 1 },
+    ...(spell.concentration && { concentration: name }),
+  };
+}
+
 /** Normal casts remain client-adjudicated; only this once-per-rest feature claims a shared use. */
 export function claimNaturalRecovery(target: DocumentReference, name: string, level: number, concentration: boolean) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
-    if (!current || !revisedLand(current) || (current.progression?.levels.Druid ?? current.level) < 6 || level <= 0
-      || !landSpells(current.ruleset, current.progression?.levels.Druid ?? current.level, current.landTerrain).includes(name)) {
-      throw new Error("Dieser Zauber ist nicht für Natural Recovery verfügbar.");
-    }
-    if (current.usesUsed?.[LAND_RECOVERY]) throw new Error("Natural Recovery wurde bereits verbraucht.");
-    tx.update(target, {
-      usesUsed: { ...current.usesUsed, [LAND_RECOVERY]: 1 },
-      spellCasts: { ...current.spellCasts, [name]: (current.spellCasts?.[name] ?? 0) + 1 },
-      ...(concentration && { concentration: name }),
-      updatedAt: Date.now(),
-    });
+    if (!current || target.parent.parent?.id !== current.ownerId) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    tx.update(target, { ...naturalRecoveryPatch(current, name, level, concentration), updatedAt: Date.now() });
     return current.concentration;
   });
+}
+
+type RestCampaign = Pick<Campaign, "ownerId" | "members"> & { settings?: { rest?: { playersMayRest?: boolean } } };
+
+export function mayRecoverAtRest(current: Character, actorUid: string, campaign?: RestCampaign) {
+  if (!current.campaignId) return actorUid === current.ownerId;
+  return !!campaign && Array.isArray(campaign.members) && campaign.members.includes(current.ownerId) && campaign.members.includes(actorUid)
+    && (campaign.ownerId === actorUid || (current.ownerId === actorUid && campaign.settings?.rest?.playersMayRest !== false));
 }
 
 /** Complete an individual short rest and claim its slot recovery in the same write. */
@@ -118,14 +135,14 @@ export function finishLandRecoveryRest(
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
-    if (!current || (current.campaignId ?? null) !== expectedCampaign) {
+    if (!current || target.parent.parent?.id !== current.ownerId || (current.campaignId ?? null) !== expectedCampaign) {
       throw new Error("Die kurze Rast ist nicht mehr aktuell.");
     }
-    if (expectedCampaign) {
-      const campaign = (await tx.get(doc(target.firestore, "campaigns", expectedCampaign))).data();
-      if (!campaign || (campaign.ownerId !== actorUid && campaign.settings?.rest?.playersMayRest === false)) {
-        throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
-      }
+    const campaign = expectedCampaign
+      ? (await tx.get(doc(target.firestore, "campaigns", expectedCampaign))).data() as RestCampaign | undefined
+      : undefined;
+    if (!mayRecoverAtRest(current, actorUid, campaign)) {
+      throw new Error("Du darfst diese Rast nicht auslösen.");
     }
     tx.update(target, {
       slotsUsed: { ...recoverLandSlots(current, choice), ...(current.progression?.levels.Warlock && { pact: 0 }) },

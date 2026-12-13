@@ -1,7 +1,7 @@
 // Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
 import type { Character } from "../lib/types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
-import { getRules } from "./index";
+import { getRules, normalizeRuleset } from "./index";
 import { FULL_SLOTS, slotRows } from "./common";
 
 const LEGACY = {
@@ -29,11 +29,11 @@ export type LandCantrip = typeof LEGACY_LAND_CANTRIPS[number];
 
 export function landTerrains(edition: Character["ruleset"], className: string, level: number, subclass?: string): LandTerrain[] {
   return className === "Druid" && subclass === LAND_CIRCLE && level >= 3
-    ? Object.keys(edition === "5e-2014" ? LEGACY : REVISED) as LandTerrain[] : [];
+    ? Object.keys(normalizeRuleset(edition) === "5e-2014" ? LEGACY : REVISED) as LandTerrain[] : [];
 }
 
 export function landSpells(edition: Character["ruleset"], level: number, terrain: LandTerrain | undefined) {
-  const table: Partial<Record<LandTerrain, readonly (readonly string[])[]>> = edition === "5e-2014" ? LEGACY : REVISED;
+  const table: Partial<Record<LandTerrain, readonly (readonly string[])[]>> = normalizeRuleset(edition) === "5e-2014" ? LEGACY : REVISED;
   return level >= 3 && terrain && Object.hasOwn(table, terrain) ? (table[terrain] ?? []).slice(0, Math.floor((level - 1) / 2)).flat() : [];
 }
 
@@ -45,12 +45,12 @@ export function landCantripChoices(current: readonly string[], normalLimit: numb
 }
 
 export function revisedLand(c: Pick<Character, "ruleset" | "className" | "subclass" | "level">) {
-  return c.ruleset !== "5e-2014" && landTerrains(c.ruleset, c.className, c.level, c.subclass).length > 0;
+  return normalizeRuleset(c.ruleset) !== "5e-2014" && landTerrains(c.ruleset, c.className, c.level, c.subclass).length > 0;
 }
 
-/** Project only for terrain choices. Campaign releases stay on the original sheet. */
+/** Project only for feature lookups. Campaign releases and counters stay on the original sheet. */
 export function revisedLandTrack(c: Character): Character | undefined {
-  if (c.ruleset === "5e-2014" || (c.className !== "Druid" && !c.progression?.levels.Druid)) return;
+  if (normalizeRuleset(c.ruleset) === "5e-2014" || (c.progression ? !c.progression.levels.Druid : c.className !== "Druid")) return;
   const druid = c.progression ? projectClass(c, "Druid") : c;
   return revisedLand(druid) ? druid : undefined;
 }
@@ -61,9 +61,19 @@ type RecoverySheet = Pick<Character, "ruleset" | "className" | "subclass" | "lev
 };
 
 export function landRecoveryBudget(c: RecoverySheet) {
-  const level = c.progression?.levels.Druid ?? c.level;
-  return c.className === "Druid" && c.subclass === LAND_CIRCLE && Number.isInteger(level)
-    && level >= (c.ruleset === "5e-2014" ? 2 : 6) && level <= 20 ? Math.ceil(level / 2) : 0;
+  const druid = c.className === "Druid" ? c : c.progression?.secondary?.Druid;
+  if (druid?.subclass !== LAND_CIRCLE) return 0;
+  let level = c.level;
+  if (c.progression !== undefined) {
+    try {
+      level = classLevels(c).find(row => row.className === "Druid")?.level ?? 0;
+    } catch {
+      // An incomplete progression must never grant recovery from the character level.
+      return 0;
+    }
+  }
+  return Number.isInteger(level)
+    && level >= (normalizeRuleset(c.ruleset) === "5e-2014" ? 2 : 6) && level <= 20 ? Math.ceil(level / 2) : 0;
 }
 
 export function landRecoveryOptions(c: RecoverySheet) {

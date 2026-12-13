@@ -385,7 +385,7 @@ export default function Sheet() {
   const landTrack = revisedLandTrack(c);
   const terrainSource = landTrack ?? primary;
   const terrains = landTerrains(R.id, terrainSource.className, terrainSource.level, terrainSource.subclass);
-  const revisedTerrain = revisedLand(primary);
+  const hasCircleCast = revisedLand(sourceClass) && sourceClass.level >= 6;
   const canChooseLand = !!landTrack && !isDm;
   const hasRestChoice = canChooseLand && !!c.campaignId && c.landRestCampaign === c.campaignId
     && (c.className === "Druid" || !!c.landRestAt);
@@ -728,7 +728,7 @@ export default function Sheet() {
       setShortRestError("");
       try {
         if (isDemo || !ownerUid) {
-          patch({ slotsUsed: recoverLandSlots(c, restSlots),
+          patch({ slotsUsed: { ...recoverLandSlots(c, restSlots), ...(hasPact(c) && { pact: 0 }) },
             usesUsed: { ...usesUsed, ...rechargeShort(c), [LAND_SLOT_RECOVERY]: 1 } });
         } else if (user) {
           await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort);
@@ -1120,7 +1120,7 @@ export default function Sheet() {
     const l = Math.max(1, levelOf(name));
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
-  const mayRecoverCast = (name: string) => starterCasting && revisedTerrain && classLevel >= 6 && gains.temporary.has(name)
+  const mayRecoverCast = (name: string) => hasCircleCast && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   const mayInitiateCast = (name: string, source: SpellSource) => {
     const grant = grantFor(source);
@@ -1672,7 +1672,7 @@ export default function Sheet() {
       </p>}
       {sourceClass.className === "Druid" && sourceClass.landTerrain && (
         <p className="sh-empty-line"><strong>Circle of the Land · {sourceClass.landTerrain}</strong>
-          {starterCasting && revisedTerrain && classLevel >= 6 && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
+          {hasCircleCast && <> · Natural Recovery: {usesUsed[LAND_RECOVERY] ? "verbraucht" : "1× ohne Slot"}</>}
         </p>
       )}
       {savantSpells.length > 0 && <p className="sh-empty-line"><strong>Evocation Savant · im Spellbook:</strong> {savantSpells.join(", ")}</p>}

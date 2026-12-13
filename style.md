@@ -397,3 +397,6 @@ Reuse the primary Hunter fieldset and select styling in both rest sheets. Keep t
 
 ### Secondary Circle of the Land
 Show the Druid class level above the existing terrain selector in muted body text. Keep the same Circle Spell preview and confirmation layout for individual and party-rest choices. Use the existing sheet notice for an available party choice.
+
+### Secondary Natural Recovery
+Reuse the Short Rest slot fieldset and existing cast dialog. Keep the free-cast status inline with the terrain on the Druid tab only; other spell sources retain their own controls.
