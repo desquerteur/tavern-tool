@@ -1,6 +1,6 @@
 // Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
 import type { Character } from "../lib/types";
-import { classLevels, spellPools } from "./multiclass";
+import { classLevels, projectClass, spellPools } from "./multiclass";
 import { getRules } from "./index";
 import { FULL_SLOTS, slotRows } from "./common";
 
@@ -46,6 +46,13 @@ export function landCantripChoices(current: readonly string[], normalLimit: numb
 
 export function revisedLand(c: Pick<Character, "ruleset" | "className" | "subclass" | "level">) {
   return c.ruleset !== "5e-2014" && landTerrains(c.ruleset, c.className, c.level, c.subclass).length > 0;
+}
+
+/** Project only for terrain choices. Campaign releases stay on the original sheet. */
+export function revisedLandTrack(c: Character): Character | undefined {
+  if (c.ruleset === "5e-2014" || (c.className !== "Druid" && !c.progression?.levels.Druid)) return;
+  const druid = c.progression ? projectClass(c, "Druid") : c;
+  return revisedLand(druid) ? druid : undefined;
 }
 
 export const LAND_SLOT_RECOVERY = "lr:circle-slots";

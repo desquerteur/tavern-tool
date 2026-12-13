@@ -1,6 +1,7 @@
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, revisedLand, type LandTerrain } from "../rules/druidLand";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverLandSlots, landSpells, landTerrains, revisedLand, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
 import type { Character } from "./types";
+import type { CampaignSettings } from "./campaigns";
 
 type LandSheet = Character & {
   usesUsed?: Record<string, number>;
@@ -8,12 +9,16 @@ type LandSheet = Character & {
   concentration?: string;
 };
 
-export function landChoiceSnapshot(c: Character) {
+export function landChoiceSnapshot(c: Character, characterId = c.id) {
+  const druid = c.className === "Druid" ? c : c.progression?.secondary.Druid;
   return {
+    characterId, owner: c.ownerId, level: c.level, ruleset: c.ruleset, className: c.className, subclass: c.subclass,
+    druidLevel: c.progression ? c.progression.levels.Druid : c.className === "Druid" ? c.level : undefined,
+    druidSubclass: druid?.subclass,
     campaign: c.campaignId ?? null,
     grant: c.landRestCampaign ?? null,
     issuedAt: c.landRestAt ?? null,
-    terrain: c.landTerrain,
+    terrain: druid?.landTerrain,
   };
 }
 
@@ -21,27 +26,67 @@ function sameTimestamp(a: Timestamp | null, b: Timestamp | null) {
   return a === null ? b === null : b !== null && a.isEqual(b);
 }
 
+/** Apply only the chosen terrain and grant consumption to the latest, unprojected sheet. */
+export function landTerrainPatch(
+  current: Character, expected: ReturnType<typeof landChoiceSnapshot>, terrain: LandTerrain, resting: boolean,
+): Partial<Character> {
+  const actual = landChoiceSnapshot(current);
+  if ((expected.characterId !== undefined && actual.characterId !== expected.characterId)
+    || actual.owner !== expected.owner || actual.level !== expected.level || actual.ruleset !== expected.ruleset
+    || actual.className !== expected.className || actual.subclass !== expected.subclass
+    || actual.druidLevel !== expected.druidLevel || actual.druidSubclass !== expected.druidSubclass
+    || actual.campaign !== expected.campaign || actual.grant !== expected.grant
+    || !sameTimestamp(actual.issuedAt, expected.issuedAt) || actual.terrain !== expected.terrain) {
+    throw new Error("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.");
+  }
+  const secondary = current.className !== "Druid";
+  const revised = revisedLandTrack(current);
+  const legacyFill = !secondary && !resting && !actual.terrain && current.ruleset === "5e-2014";
+  if ((!revised && !legacyFill)
+    || !landTerrains(current.ruleset, "Druid", actual.druidLevel ?? 0, actual.druidSubclass).includes(terrain)) {
+    throw new Error("Dieses Gelände ist nicht verfügbar.");
+  }
+  const hasGrant = revised && !!actual.campaign && actual.grant === actual.campaign && (!secondary || !!actual.issuedAt);
+  if (!resting && (secondary || actual.terrain) && !hasGrant) {
+    throw new Error("Für den Geländewechsel fehlt die Freigabe.");
+  }
+  const patch: Partial<Character> = hasGrant ? { landRestCampaign: null } : {};
+  if (terrain === actual.terrain) return patch;
+  if (!secondary) return { ...patch, landTerrain: terrain };
+  const progression = current.progression!;
+  return { ...patch, progression: { ...progression, secondary: { ...progression.secondary,
+    Druid: { ...progression.secondary.Druid, landTerrain: terrain } } } };
+}
+
 /** An open dialog must never consume a newer release, even from the same campaign. */
 export function commitLandTerrain(
   target: DocumentReference, expected: ReturnType<typeof landChoiceSnapshot>, terrain: LandTerrain,
   restPatch?: (current: LandSheet) => Partial<LandSheet>,
+  recovery?: Pick<CampaignSettings["rest"], "longRestHp" | "longRestHitDice">,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
     if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
-    const actual = landChoiceSnapshot(current);
-    if (actual.campaign !== expected.campaign || actual.grant !== expected.grant
-      || !sameTimestamp(actual.issuedAt, expected.issuedAt) || actual.terrain !== expected.terrain) {
+    if (target.parent.parent?.id !== current.ownerId) {
       throw new Error("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.");
     }
-    const hasGrant = revisedLand(current) && !!actual.campaign && actual.grant === actual.campaign;
-    if (!restPatch && current.landTerrain && !hasGrant) {
-      throw new Error("Für den Geländewechsel fehlt die Freigabe.");
+    const choice = landTerrainPatch({ ...current, id: target.id }, expected, terrain, !!restPatch);
+    if (restPatch && current.campaignId) {
+      const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
+      if (!campaign || (campaign.ownerId !== current.ownerId && campaign.settings?.rest?.playersMayRest === false)) {
+        throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
+      }
+      // A retry can see different settings from the displayed confirmation.
+      // Compare both recovery modes, including the defaults from settingsOf.
+      const rest = campaign.settings?.rest;
+      if (!recovery || (rest?.longRestHp ?? "all") !== recovery.longRestHp
+        || (rest?.longRestHitDice ?? "half") !== recovery.longRestHitDice) {
+        throw new Error("Die Rastregeln haben sich geändert. Öffne die Rast erneut.");
+      }
     }
     tx.update(target, {
       ...(restPatch && { ...restPatch(current), landRestAt: serverTimestamp() }),
-      ...(terrain !== actual.terrain && { landTerrain: terrain }),
-      ...(hasGrant && { landRestCampaign: null }),
+      ...choice,
       updatedAt: Date.now(),
     });
   });

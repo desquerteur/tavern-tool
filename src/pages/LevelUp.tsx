@@ -178,7 +178,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const hunterMissing = hunterGroups(hunterWho).filter(group => !hunterPick(group, c.hunterChoices));
   const hunterChoices = addHunterChoices(hunterWho, c.hunterChoices, hunterDraft);
   const hunterDone = hunterMissing.every(group => hunterPick(group, hunterChoices));
-  const needsTerrain = terrains.length > 0 && !c.landTerrain;
+  const deferredTerrain = terrains.length > 0 && !c.landTerrain && R.id === "5e-2024" && root.className !== c.className && next > 3;
+  const needsTerrain = terrains.length > 0 && !c.landTerrain && !deferredTerrain;
   const needsBonus = gains.bonusCantrips > 0 && !c.landBonusCantrip;
   const bonusChoices = landCantripChoices(c.spells ?? [], R.cantrips(c.className, c.level));
   const addedPrepared = [...gains.prepared].filter((s) => !prior.prepared.has(s));
@@ -935,6 +936,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             setEntry(value);
           }} />}
           <HunterChoice groups={hunterMissing} value={hunterChoices} edition={R.id} onChange={setHunterDraft} />
+          {deferredTerrain && <p className="muted">Wähle den fehlenden Landtyp bei der nächsten langen Rast.</p>}
           {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}
             edition={R.id} level={next} />}
           {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}

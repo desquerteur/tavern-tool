@@ -41,7 +41,11 @@ Implemented edition-specific data and calculations:
   A legacy choice does not change while the character remains a Land Druid except via
   the campaign DM. An eligible revised character can choose as part of a permitted
   self-rest or use a one-time choice released by a DM party rest. The server timestamp
-  records the self-rest write, not proof of game-world time; general play state and
+  records the self-rest write, not proof of game-world time. Secondary 2024 Druids also
+  choose at Druid 3 and use the same Long Rest paths. A missing secondary choice after
+  that level waits for a permitted rest. The owner can keep the current terrain to
+  consume a party release without resetting resources a second time. Spell previews
+  use Druid level, not total level (see `scripts/secondary-land-e2e.mjs`). General play state and
   casting remain client-adjudicated. Slot recovery unlocks at Druid 2 (2014) or
   Druid 6 (2024); choose expended slots of grades 1–5 in the individual Short Rest
   dialog. The combined grade cannot exceed half the Druid level, rounded up.
@@ -263,8 +267,8 @@ grants. Older secondary lists that used those places can fill just the newly
 freed places before exchanging spells. No documents are migrated on load.
 Slot-free uses are tracked separately under actions.
 
-Other secondary preparation changes outside advancement,
-secondary Circle of the Land terrain swaps and Natural Recovery are not automated.
+Other secondary preparation changes outside advancement
+and secondary Natural Recovery are not automated.
 The starting class retains its own special rests. AC formulas do not stack. Features that
 modify one another and conditional benefits still require adjudication at the table.
 

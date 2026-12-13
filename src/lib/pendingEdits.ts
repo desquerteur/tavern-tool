@@ -13,7 +13,7 @@ import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSav
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
 import { addHunterChoices, hunterGroups, HUNTER_KEYS, sameHunterChoices } from "../rules/rangerHunter";
-import { LAND_CIRCLE, landTerrains, revisedLand } from "../rules/druidLand";
+import { LAND_CIRCLE, landTerrains, revisedLandTrack } from "../rules/druidLand";
 import { isSporesPackId, SPORES_CIRCLE } from "../rules/druidSpores";
 import { chosenMasteries, validMasteries } from "../rules/weaponMastery";
 import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
@@ -172,7 +172,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     fields.weaponMasteries = kept.length ? kept : undefined;
   }
   // The pending request can never issue or consume a still-valid DM rest release.
-  const remainsRevisedLand = revisedLand(after);
+  const remainsRevisedLand = revisedLandTrack(after);
   if (Object.hasOwn(request.changes, "landRestCampaign") && remainsRevisedLand) throw invalidEdit();
   if (current.landRestCampaign && !remainsRevisedLand) fields.landRestCampaign = undefined;
   return Object.fromEntries(Object.entries(fields)

@@ -649,6 +649,139 @@ test("divine preparation allows one track, never its cantrips, grants, other cla
   await allow(patch({ [key]: [...can, "Bless", "Cure Wounds", "Bane", "Healing Word"] }));
 });
 
+const landKey = "progression.secondary.Druid.landTerrain";
+const secondaryLand = (druid = 3, fighter = 3) => ({
+  ...base, ruleset: "5e-2024", level: fighter + druid + 1,
+  slotsUsed: { 1: 1 }, usesUsed: { custom: 2, "Wild Shape": 1 }, spellCasts: { Shield: 1 }, concentration: "Web",
+  progression: { order: ["Fighter", "Wizard", "Druid"], last: "Druid",
+    levels: { Fighter: fighter, Wizard: 1, Druid: druid },
+    secondary: { Wizard: wizard, Druid: { features: [], spells: ["Guidance", "Goodberry"],
+      subclass: "Circle of the Land", landTerrain: "Polar" } } },
+});
+const landReset = { slotsUsed: {}, spellCasts: {}, usesUsed: { custom: 2 }, currentHp: 10, tempHp: 0,
+  deathSaves: { success: 0, fail: 0 }, concentration: "", updatedAt: 1 };
+const landSelf = { ...landReset, landRestAt: serverTimestamp(), [landKey]: "Arid" };
+const landGrant = { ...landReset, landRestAt: serverTimestamp(), landRestCampaign: "table", concentration: deleteField() };
+const landSpend = { landRestCampaign: null, [landKey]: "Tropical" };
+
+test("secondary Land self-rest isolates one field, uses the current policy and permits keeping terrain", async () => {
+  await seed(secondaryLand());
+  await settings({ settings: { multiclass: false, freeEdit: true, rest: { playersMayRest: false } } });
+  await deny(patch(landSelf));
+  await settings({ "settings.rest.playersMayRest": true });
+  await deny(patch(landSelf, "other"));
+  await deny(patch(landSelf, "dm"));
+  await deny(patch({ [landKey]: "Arid" }));
+  for (const extra of [
+    { landRestAt: Timestamp.fromMillis(7) }, { landRestCampaign: "table" }, { [landKey]: "Coast" },
+    { [landKey]: deleteField() }, { landTerrain: "Arid" }, { campaignId: deleteField() },
+    { "progression.levels.Druid": 4 }, { "progression.last": "Wizard" },
+    { "progression.secondary.Wizard.spells": [] }, { "progression.secondary.Druid.spells": ["Shield"] },
+    { spells: ["Shield"] }, { usesUsed: {} }, { concentration: "Web" }, { slotsUsed: { 1: 1 } },
+    { spellCasts: { Shield: 1 } }, { pendingHitDiceRecovery: 8 },
+  ]) await deny(patch({ ...landSelf, ...extra }));
+  await allow(patch({ ...landSelf, pendingHitDiceRecovery: 1 }));
+  await allow(patch(landSelf));
+  await settings({ members: ["dm", "other"] });
+  await deny(patch({ ...landSelf, [landKey]: "Temperate" }));
+  await deny(patch(landGrant, "dm"));
+});
+
+test("secondary Land party rests issue one campaign-bound choice, including unchanged terrain", async () => {
+  await seed(secondaryLand());
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(patch(landGrant));
+  await deny(patch(landGrant, "other"));
+  await deny(patch({ landRestCampaign: "table" }, "dm"));
+  for (const extra of [{ landRestCampaign: "elsewhere" }, { landRestAt: Timestamp.fromMillis(7) },
+    { [landKey]: "Arid" }, { usesUsed: {} }, { currentHp: 12, spells: ["Web"] }, { spellCasts: { Shield: 1 } }]) {
+    await deny(patch({ ...landGrant, ...extra }, "dm"));
+  }
+  await allow(patch(landGrant, "dm"));
+  await deny(patch(landSpend, "dm"));
+  await deny(patch(landSpend, "other"));
+  await deny(patch({ [landKey]: "Tropical" }));
+  await deny(patch({ ...landSpend, "progression.secondary.Druid.features": ["Extra"] }));
+  await deny(patch({ landRestCampaign: null, currentHp: 5 }));
+  await allow(patch({ landRestCampaign: null }));
+  await deny(patch(landSpend));
+  await allow(patch(landGrant, "dm"));
+  await allow(patch(landSpend));
+  await deny(patch({ ...landSpend, [landKey]: "Temperate" }));
+  await allow(patch(landGrant, "dm"));
+  await settings({ members: ["dm", "other"] });
+  await deny(patch({ landRestCampaign: null }));
+  await deny(patch({ ...landSpend, [landKey]: "Temperate" }));
+  await deny(patch({ campaignId: deleteField() }));
+  await allow(patch({ campaignId: deleteField(), landRestCampaign: deleteField() }));
+  await deny(patch({ ...landSpend, [landKey]: "Temperate" }));
+});
+
+test("secondary Land validates the active revised track and allows repair only at a rest after unlock", async () => {
+  const other = secondaryLand();
+  other.progression.secondary.Druid.subclass = "Other";
+  const dormant = secondaryLand();
+  dormant.progression.order = ["Fighter", "Wizard"];
+  for (const invalid of [{ ...secondaryLand(), ruleset: "5e-2014" }, secondaryLand(2), secondaryLand(17), other, dormant]) {
+    await seed(invalid);
+    await deny(patch(landSelf));
+    await deny(patch(landGrant, "dm"));
+  }
+  const low = secondaryLand(2);
+  delete low.progression.secondary.Druid.subclass;
+  delete low.progression.secondary.Druid.landTerrain;
+  await seed(low, null);
+  await allow(patch({ level: 7, progression: secondaryLand().progression }));
+  const missing = secondaryLand();
+  delete missing.progression.secondary.Druid.landTerrain;
+  await seed(missing, null);
+  await deny(patch({ [landKey]: "Polar" }));
+  await deny(patch({ level: 8, progression: secondaryLand(4).progression }));
+  await allow(patch(landSelf));
+});
+
+test("secondary Land rest checks both live recovery modes before using a captured patch", async () => {
+  await import("./ts-hooks.mjs");
+  const { commitLandTerrain, landChoiceSnapshot } = await import("../src/lib/landPlay.ts");
+  await seed(secondaryLand());
+  const target = ref("player");
+  const before = (await getDoc(target)).data();
+  const expected = landChoiceSnapshot(before, target.id);
+  const rest = () => commitLandTerrain(target, expected, "Arid", () => landReset,
+    { longRestHp: "all", longRestHitDice: "half" });
+  await settings({ "settings.rest.longRestHp": "half" });
+  await assert.rejects(rest(), /Rastregeln/);
+  await settings({ "settings.rest.longRestHp": "all", "settings.rest.longRestHitDice": "all" });
+  await assert.rejects(rest(), /Rastregeln/);
+  assert.deepEqual((await getDoc(target)).data(), before);
+  await settings({ "settings.rest.longRestHitDice": "half" });
+  await rest();
+  assert.equal((await getDoc(target)).data().progression.secondary.Druid.landTerrain, "Arid");
+});
+
+test("secondary Land release survives play and advancement but an open dialog cannot spend a newer grant", async () => {
+  await import("./ts-hooks.mjs");
+  const { commitLandTerrain, landChoiceSnapshot } = await import("../src/lib/landPlay.ts");
+  const target = ref("player");
+  const snapshot = async () => landChoiceSnapshot((await getDoc(target)).data());
+  await seed(secondaryLand());
+  await allow(patch(landGrant, "dm"));
+  const stale = await snapshot();
+  await allow(patch(landGrant, "dm"));
+  await assert.rejects(commitLandTerrain(target, stale, "Arid"), /nicht mehr aktuell/);
+  const oldLevel = await snapshot();
+  await allow(patch({ level: 8, progression: secondaryLand(4).progression }));
+  await assert.rejects(commitLandTerrain(target, oldLevel, "Arid"), /nicht mehr aktuell/);
+  await allow(patch({ subclass: "Champion" }));
+  await allow(patch({ currentHp: 5 }));
+  await commitLandTerrain(target, await snapshot(), "Temperate");
+  const saved = (await getDoc(target)).data();
+  assert.equal(saved.progression.secondary.Druid.landTerrain, "Temperate");
+  assert.equal(saved.landRestCampaign, null);
+  assert.equal(saved.currentHp, 5);
+  assert.equal(saved.landTerrain, undefined);
+});
+
 test("secondary Land Druid preserves fixed entries, excludes new temporary grants and caps level 19 at grade nine", async () => {
   const key = "progression.secondary.Druid.spells";
   const can = ["Guidance", "Druidcraft"];

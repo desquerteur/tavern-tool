@@ -1,8 +1,8 @@
 import { validCustomSheet } from "../rules/customBackground";
-import { revisedLand } from "../rules/druidLand";
+import { revisedLandTrack } from "../rules/druidLand";
 import { getRuleset, loadRules, meetsMulticlass } from "../rules";
 import { MULTICLASS_REQ } from "../rules/common";
-import { classLevels, projectClass, type AdvancementPolicy } from "../rules/multiclass";
+import { classLevels, type AdvancementPolicy } from "../rules/multiclass";
 import { hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
@@ -743,7 +743,7 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
           patch.currentHp = rest.longRestHp === "all" ? maxHp : Math.min(maxHp, ch.currentHp + Math.floor(maxHp / 2));
           patch.tempHp = 0;
           patch.deathSaves = { success: 0, fail: 0 };
-          if (revisedLand(ch.progression ? projectClass(ch, ch.className) : ch)) {
+          if (revisedLandTrack(ch)) {
             patch.landRestCampaign = c.id;
             patch.landRestAt = serverTimestamp();
           }

@@ -29,7 +29,7 @@ import { HunterChoice } from "../components/HunterChoice";
 import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hunterPlay";
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
-import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { selectedSpores, sporesFeatures, SPORES_BOOK, SPORES_BOOK_URL } from "../rules/druidSpores";
 import { legacyUnarmedAttack, legacyWeaponAttack, parseLegacyWeapon } from "../rules/legacyAttacks";
@@ -42,7 +42,7 @@ import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
-import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, landChoiceSnapshot } from "../lib/landPlay";
+import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
 import { login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import {
@@ -382,9 +382,13 @@ export default function Sheet() {
   const hunterCanSwap = !!ranger && revisedHunter(ranger);
   const hunterChanged = hunterCanSwap && !sameHunterChoices(hunterDraft, ranger.hunterChoices);
   const hunterIncomplete = hunterChanged && c.className !== "Ranger" && hunterOptions.some(g => !hunterPick(g, hunterDraft));
-  const terrains = landTerrains(R.id, c.className, classLevel, c.subclass);
+  const landTrack = revisedLandTrack(c);
+  const terrainSource = landTrack ?? primary;
+  const terrains = landTerrains(R.id, terrainSource.className, terrainSource.level, terrainSource.subclass);
   const revisedTerrain = revisedLand(primary);
-  const hasRestChoice = revisedTerrain && !!c.campaignId && c.landRestCampaign === c.campaignId;
+  const canChooseLand = !!landTrack && !isDm;
+  const hasRestChoice = canChooseLand && !!c.campaignId && c.landRestCampaign === c.campaignId
+    && (c.className === "Druid" || !!c.landRestAt);
   const spores = selectedSpores(imported, c.className, c.subclass, c.sporesPackId, mayUseImports);
   const gains = subclassSpellBenefits(R, sourceClass.className, sourceClass.level, sourceClass.subclass,
     sourceClass.landTerrain, sourceClass.landBonusCantrip, starterCasting ? spores?.spores : undefined);
@@ -840,9 +844,9 @@ export default function Sheet() {
   const restToast = () => showToast({ label: "Lange Rast beendet", detail: `${longLabel} · Hit Points, Slots und Fähigkeiten erneuert` });
   const openLand = (mode: typeof landDialog) => {
     cantripExpected.current = c;
-    landSnapshot.current = landChoiceSnapshot(c);
+    landSnapshot.current = landChoiceSnapshot(c, isDemo ? c.id : id);
     setLandError("");
-    setTerrainPick(c.landTerrain);
+    setTerrainPick(terrainSource.landTerrain);
     setCantripPick(c.landBonusCantrip);
     setLandDialog(mode);
   };
@@ -883,7 +887,7 @@ export default function Sheet() {
   };
   const restAlternative = hunterCanSwap
     ? { label: "Hunter-Optionen", open: () => { prepareHunterChoice(); setHunterDialog("long"); } }
-    : revisedTerrain ? { label: "Circle of the Land", open: () => openLand("rest") }
+    : canChooseLand ? { label: "Circle of the Land", open: () => openLand("rest") }
     : activeMasteries.length > 0 && !isDm ? { label: "Weapon Mastery", open: () => openMastery("rest") } : undefined;
   const longRest = () => {
     if (!mayRest) return;
@@ -930,7 +934,7 @@ export default function Sheet() {
     if (!canEdit || !landDialog || landBusy) return;
     const mode = landDialog;
     if (mode === "cantrip" ? !cantripPick || c.landBonusCantrip || !pGains.bonusCantrips
-      : !terrainPick || !terrains.includes(terrainPick) || (mode === "rest" && (!mayRest || !revisedTerrain))) return;
+      : !terrainPick || !terrains.includes(terrainPick) || (mode === "rest" && (!mayRest || !canChooseLand))) return;
     const expected = landSnapshot.current;
     const released = !!expected?.campaign && expected.grant === expected.campaign;
     const summary = mode === "cantrip" ? `Bonus-Cantrip: ${cantripPick}` : `Circle of the Land: ${terrainPick}${mode === "rest" || released ? " · Lange Rast" : ""}`;
@@ -940,9 +944,10 @@ export default function Sheet() {
       if (mode === "cantrip" && cantripPick) await commitLevelUp({ landBonusCantrip: cantripPick }, summary, cantripExpected.current);
       else if (terrainPick && expected) {
         if (isDemo || !ownerUid) {
-          await commitLevelUp({ landTerrain: terrainPick, ...(mode === "rest" && longRestPatch()) }, summary);
+          patch({ ...landTerrainPatch(c, expected, terrainPick, mode === "rest"), ...(mode === "rest" && longRestPatch()) });
         } else {
-          await commitLandTerrain(characterRef(ownerUid, id), expected, terrainPick, mode === "rest" ? longRestPatch : undefined);
+          await commitLandTerrain(characterRef(ownerUid, id), expected, terrainPick,
+            mode === "rest" ? longRestPatch : undefined, { longRestHp, longRestHitDice });
           if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined,
             [mode === "rest" ? "landRestAt" : "landTerrain"], { summary });
         }
@@ -2080,7 +2085,7 @@ export default function Sheet() {
           <button className="primary" onClick={() => { prepareHunterChoice(); setHunterDialog("repair"); }}>Hunter-Optionen wählen</button>
         </div>
       )}
-      {canEdit && terrains.length > 0 && (!c.landTerrain || hasRestChoice) && (
+      {canEdit && terrains.length > 0 && ((c.className === "Druid" && !c.landTerrain) || hasRestChoice) && (
         <div className="sh-banner">
           <span>{hasRestChoice ? "Lange Rast beendet: Du kannst deinen Landtyp behalten oder wechseln." : "Circle of the Land: Wähle dein Gelände für die Circle Spells."}</span>
           <button className="primary" onClick={() => openLand("choice")}>{hasRestChoice ? "Landtyp nach Rast wählen" : "Gelände wählen"}</button>
@@ -2389,7 +2394,7 @@ export default function Sheet() {
               <legend>{hunterDialog === "long" ? "Hunter · Optionen behalten oder wechseln" : "Fehlende Optionen wählen"}</legend>
               <HunterChoice groups={hunterDialog === "long" ? hunterOptions : hunterMissing} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
             </fieldset>
-            {hunterDialog === "long" && revisedTerrain && <button disabled={hunterBusy || !mayRest}
+            {hunterDialog === "long" && canChooseLand && <button disabled={hunterBusy || !mayRest}
               onClick={() => { setHunterDialog(undefined); openLand("rest"); }}>Stattdessen: Circle of the Land</button>}
             {hunterIncomplete && <p role="alert">Bitte wähle alle verfügbaren Hunter-Optionen.</p>}
             {hunterError && <p role="alert">{hunterError}</p>}
@@ -2439,9 +2444,14 @@ export default function Sheet() {
             {landDialog === "rest" && <p className="muted">{restText}</p>}
             {landDialog === "cantrip"
               ? <LandCantripChoice options={landCantripChoices(c.spells ?? [], cantripMax)} value={cantripPick} onChange={setCantripPick} />
-              : <TerrainChoice options={terrains} value={terrainPick} onChange={setTerrainPick} edition={R.id} level={classLevel} />}
+              : <>
+                {terrainSource.className !== c.className && <p className="muted">Druid {terrainSource.level} · Circle of the Land</p>}
+                <TerrainChoice options={terrains} value={terrainPick} onChange={setTerrainPick} edition={R.id}
+                  level={terrainSource.level} disabled={landBusy} />
+              </>}
             {landError && <p className="sh-error" role="alert">{landError}</p>}
-            <button className="primary" disabled={landBusy || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
+            <button className="primary" disabled={landBusy || (landDialog === "rest" && (!mayRest || !canChooseLand))
+              || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
               {landDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>
           </div>

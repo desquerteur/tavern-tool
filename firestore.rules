@@ -155,8 +155,16 @@ service cloud.firestore {
     }
     // Older characters may lack all choice fields; validate new choices and their dependencies.
     function landStateUpdateOk() {
-      return !changed().hasAny(['landTerrain', 'landBonusCantrip', 'landRestCampaign', 'campaignId', 'className', 'subclass', 'level'])
-        || validLandState(request.resource.data);
+      let d = request.resource.data;
+      let keys = changed();
+      // Secondary choices never live at the root. Normal edits can keep a release,
+      // but only changing campaign may drop it without the narrow choice write.
+      return 'progression' in d && d.className != 'Druid'
+        ? !keys.hasAny(['landTerrain','landBonusCantrip','landRestAt'])
+          && (!keys.hasAny(['campaignId','landRestCampaign'])
+            || ('campaignId' in keys && d.get('landRestCampaign', null) == null))
+        : !keys.hasAny(['landTerrain', 'landBonusCantrip', 'landRestCampaign', 'campaignId', 'className', 'subclass', 'level'])
+          || validLandState(d);
     }
     // Only the dice-credit path also applies to 2014. Daily Arcane Recovery is not a rest counter.
     function diceRestUses(before, d) {
@@ -918,7 +926,10 @@ service cloud.firestore {
         let fields = delta.affectedKeys();
         return (!('subclass' in fields) || (old.get('subclass','') == '' && validSubclass(name,l,version,row.subclass)))
           && (!fields.hasAny(['landTerrain','landBonusCantrip']) || (name == 'Druid'
-            && !delta.changedKeys().hasAny(['landTerrain','landBonusCantrip']) && multiLand(row, version, l, fields)))
+            && !delta.changedKeys().hasAny(['landTerrain','landBonusCantrip'])
+            // Only the initial unlock can add a revised secondary terrain outside rest.
+            && (version == '5e-2014' || l == 3 || resource.data.className == 'Druid')
+            && multiLand(row, version, l, fields)))
           && (!((name == 'Ranger' && l >= 3) || 'hunterChoices' in fields) || (name == 'Ranger' && multiHunter(old,row,version,l)))
           && (!('weaponMasteries' in fields) || (row.weaponMasteries.hasAll(old.get('weaponMasteries', []))
             && masteryList(row.weaponMasteries, masteryLimit(name, l, version), name)))
@@ -1127,12 +1138,44 @@ service cloud.firestore {
           && isCampaignMember(resource.data.campaignId)
           && uid in campaign(resource.data.campaignId).members);
 
-      // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
-      // other than the revised terrain. DM-only rests issue a separate one-use choice.
-      allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data))
-        && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
-        && landLongRest(uid, resource.data, request.resource.data);
+      // A party rest issues a release without choosing for the player. A self-rest
+      // or spending that release may touch only the Druid terrain in progression.
+      function secondaryLandWrite(uid, b, d, keys) {
+        let p = b.progression;
+        let level = p.levels.Druid;
+        let cid = b.get('campaignId', null);
+        let release = d.get('landRestCampaign', null);
+        return edition(b) == '5e-2024' && 'Druid' in p.order && b.ownerId == uid
+          && level is int && level >= 3 && level < b.level && b.level is int && b.level <= 20
+          && p.secondary.Druid.subclass == 'Circle of the Land'
+          && (!('updatedAt' in keys) || d.updatedAt is number)
+          && (release == null
+            ? request.auth.uid == uid
+              && d.progression.diff(p).affectedKeys().hasOnly(['secondary'])
+              && d.progression.secondary.diff(p.secondary).affectedKeys().hasOnly(['Druid'])
+              && d.progression.secondary.Druid.diff(p.secondary.Druid).affectedKeys().hasOnly(['landTerrain'])
+              && d.progression.secondary.Druid.landTerrain in ['Arid','Polar','Temperate','Tropical']
+              && ('landRestAt' in keys
+                ? maySelfRest(uid, cid) && d.concentration == ''
+                : cid is string && b.landRestCampaign == cid && b.landRestAt is timestamp
+                  && isCampaignMember(cid) && keys.hasOnly(['progression','landRestCampaign','updatedAt']))
+            : 'landRestAt' in keys && !('progression' in keys) && cid is string
+              && release == cid && dmFor(uid, campaign(cid)) && isCampaignMember(cid))
+          && (!('landRestAt' in keys) || (d.landRestAt == request.time
+            && keys.hasOnly(['progression','landRestCampaign','landRestAt','updatedAt','currentHp','tempHp',
+              'slotsUsed','usesUsed','spellCasts','concentration','hitDiceUsed','hitDiceSpent',
+              'pendingHitDiceRecovery','deathSaves','exhaustion'])
+            && d.slotsUsed == {} && d.spellCasts == {} && d.get('concentration', '') == ''
+            && restedUses(b,d)));
+      }
+      allow update: if 'landRestAt' in request.resource.data && request.resource.data.level == resource.data.level
+        && signedIn() && (resource.data.className == 'Druid'
+          ? request.auth.uid == uid && changed().hasAny(['landRestAt'])
+            && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
+            && landLongRest(uid, resource.data, request.resource.data)
+          : changed().hasAny(['landRestAt','landRestCampaign'])
+            && secondaryLandWrite(uid, resource.data, request.resource.data, changed()))
+        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Ordinary owner and DM writes share the same progression, inventory,
       // edition and class invariants. Compile that validation tree only once.
       allow create, update: if signedIn() && characterWrite(uid, request.resource.data, request.method == 'create');

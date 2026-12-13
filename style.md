@@ -394,3 +394,6 @@ Use one native disclosure per class in the tall Long Rest sheet, first open. Gol
 
 ### Secondary Hunter rests
 Reuse the primary Hunter fieldset and select styling in both rest sheets. Keep the alternative rest action above confirmation, with muted explanatory text and inline alerts for incomplete selections. On the features tab, label each unlocked selection using the existing bold body style.
+
+### Secondary Circle of the Land
+Show the Druid class level above the existing terrain selector in muted body text. Keep the same Circle Spell preview and confirmation layout for individual and party-rest choices. Use the existing sheet notice for an available party choice.
