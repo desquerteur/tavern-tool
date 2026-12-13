@@ -270,6 +270,58 @@ test("starter Evoker/Sage locked advancement within the expression budget", asyn
     pendingLevelUp: false, savantSpells: { ...pair, 5: "Fireball" }, magicInitiate: { ...magicInitiate, cantrip1: "Ray of Frost" } }));
 });
 
+const sage = { ability: "int", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" };
+const versatile = { feat: "Magic Initiate", list: "Cleric",
+  picks: { ability: "wis", cantrip1: "Sacred Flame", cantrip2: "Guidance", spell: "Bless" } };
+const dual = { ...base, species: "Human", ruleset: "5e-2024", background: "Sage", magicInitiate: sage,
+  humanOriginFeat: versatile, spellCasts: { Bless: 1 }, usesUsed: { "Versatile: Magic Initiate": 1 } };
+const swaps = { magicInitiate: { ...sage, cantrip2: "Message" },
+  humanOriginFeat: { ...versatile, picks: { ...versatile.picks, cantrip2: "Mending" } } };
+
+test("dual Initiate: locked starter Evoker/Sage and Bard advance their class choices within budget", async () => {
+  const pair = { first: "Magic Missile", second: "Thunderwave" };
+  for (const [sheet, picks] of [
+    [{ className: "Wizard", subclass: "Evoker", level: 4, savantSpells: pair },
+      { savantSpells: { ...pair, 5: "Fireball" } }],
+    [{ className: "Bard", subclass: "College of Lore", level: 6, loreSpells: ["Light", "Fireball"] },
+      { loreSpells: ["Polymorph", "Fireball"] }],
+  ]) {
+    const { className, level } = sheet;
+    const progression = { order: [className, "Fighter"], levels: { [className]: level, Fighter: 1 },
+      last: "Fighter", secondary: { Fighter: { features: [], spells: [] } } };
+    await seed({ ...dual, ...sheet, progression, level: level + 1, pendingLevelUp: true });
+    const advance = { ...picks, ...swaps, level: level + 2, pendingLevelUp: false, spells: ["Dispel Magic"],
+      progression: { ...progression, last: className, levels: { [className]: level + 1, Fighter: 1 } } };
+    await deny(patch({ ...advance, humanOriginFeat: { feat: "Alert" } }));
+    await allow(patch(advance));
+  }
+});
+
+test("dual Initiate: locked Ranger entry and secondary Hunter keep table, track and replacement checks", async () => {
+  const ranger = { features: ["Favored Enemy"], spells: ["Alarm", "Goodberry"],
+    weaponMasteries: ["club", "dagger"], skill: "Animal Handling" };
+  const progression = (level, row) => ({ order: ["Cleric", "Ranger"], levels: { Cleric: 2, Ranger: level },
+    last: "Ranger", secondary: { Ranger: row } });
+  await seed({ ...dual, className: "Cleric", currentHp: 4, maxHp: 17, slotsUsed: { 1: 1 } });
+  const entry = { ...swaps, level: 3, currentHp: 12, maxHp: 25, updatedAt: 1, progression: progression(1, ranger) };
+  await settings({ level: 2 });
+  await deny(patch(entry));
+  await settings({ level: 20, "settings.allowedClasses": ["Cleric"] });
+  await deny(patch(entry));
+  await settings({ "settings.allowedClasses": ["Cleric", "Ranger"] });
+  await deny(patch({ ...entry, humanOriginFeat: { ...versatile, picks: { ...versatile.picks, ability: "cha" } } }));
+  await deny(patch({ ...entry, humanOriginFeat: deleteField() }));
+  await allow(patch(entry)).catch(e => { throw new Error("Dual Ranger entry", { cause: e }); });
+  const second = { ...ranger, spells: [...ranger.spells, "Fog Cloud"] };
+  await allow(patch({ level: 4, progression: progression(2, second) }));
+  const hunter = { ...second, subclass: "Hunter", hunterChoices: { prey: "Horde Breaker" },
+    spells: [...second.spells, "Longstrider"] };
+  const advance = { level: 5, progression: progression(3, hunter), magicInitiate: sage, humanOriginFeat: versatile };
+  await deny(patch({ ...advance, progression: progression(3, { ...hunter, skill: "Nature" }) }));
+  await deny(patch({ ...advance, humanOriginFeat: { ...versatile, picks: { ...versatile.picks, spell: "Bane" } } }));
+  await allow(patch(advance));
+});
+
 test("mixed dice recovery respects campaign self-rest policy; DM can issue a choice", async () => {
   const rest = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", pendingHitDiceRecovery: 1,
     hitDiceSpent: { 6: 1, 10: 1 }, hitDiceUsed: 2 };

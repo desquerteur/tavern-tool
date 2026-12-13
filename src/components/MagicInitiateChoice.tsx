@@ -33,13 +33,13 @@ export function MagicInitiateChoice({ list, value, onChange, disabled }: {
   );
 }
 
-export function MagicInitiateReplacement({ list, before, value, onChange }: {
-  list: InitiateList; before: MagicInitiate; value: MagicInitiate; onChange: (choice: MagicInitiate) => void;
+export function MagicInitiateReplacement({ list, before, value, onChange, versatile }: {
+  versatile?: boolean; list: InitiateList; before: MagicInitiate; value: MagicInitiate; onChange: (choice: MagicInitiate) => void;
 }) {
   const changed = fields.find(([key]) => value[key] !== before[key])?.[0];
   return (
     <fieldset className="mi-choice">
-      <legend>Magic Initiate ({list}) · optionaler Tausch</legend>
+      <legend>{versatile && "Versatile · "}Magic Initiate ({list}) · optionaler Tausch</legend>
       <p className="muted">Tausche bei diesem Stufenaufstieg höchstens einen Zauber gegen einen vom selben Grad.</p>
       {fields.map(([key, label, level]) => (
         <label key={key}>{label}

@@ -432,11 +432,15 @@ restrictions apply. The 2014 rules are unchanged.
   and Expertise eligibility. Keep track of variable tool training separately.
 - Magic Initiate offers Cleric, Druid and Wizard, excluding the background list.
   Each grant uses its own ability and free cast even when both grant the same
-  spell. Only the background grant currently offers the guided level-up swap.
+  spell. Level Up offers one optional same-grade exchange per grant on each
+  character level, including multiclass entry. This interprets Spell Change
+  separately for each acquisition of the repeatable feat. The list, ability
+  and spent free cast stay with the grant. Resetting one choice does not
+  cancel the other. The summary identifies both sources before saving.
 
 Other acquisition paths (Lessons, later feats) and retrofitting multiclass
 sheets are not automated. Browser checks: `scripts/human-origin-e2e.mjs`,
-`scripts/human-spells-e2e.mjs` and `scripts/magic-initiate-e2e.mjs`.
+`scripts/human-spells-e2e.mjs`, `scripts/human-swap-e2e.mjs` and `scripts/magic-initiate-e2e.mjs`.
 
 ## Verification
 

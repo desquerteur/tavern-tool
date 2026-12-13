@@ -1,11 +1,13 @@
 import { FieldPath, increment, runTransaction, type DocumentReference } from "firebase/firestore";
-import { initiateSources, validInitiateTransition } from "../rules/magicInitiate";
+import { initiateSources, validHumanSwap, validInitiateTransition } from "../rules/magicInitiate";
 import type { SheetCharacter } from "../pages/sheetData";
 import type { Character } from "./types";
 
 /** Called inside the advancement transaction, after checking the original sheet. */
 export function checkInitiateEdit(current: Character, patch: Partial<Character>) {
-  if (patch.magicInitiate && !validInitiateTransition(current, { ...current, ...patch })) {
+  const after = { ...current, ...patch };
+  if ((patch.magicInitiate && !validInitiateTransition(current, after))
+    || ("humanOriginFeat" in patch && !validHumanSwap(current, after))) {
     throw new Error("Die Auswahl für Magic Initiate ist nicht gültig.");
   }
 }

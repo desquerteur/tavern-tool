@@ -1024,6 +1024,65 @@ describe("2024 Human Versatile", () => {
     await assertSucceeds(update("p1", CH1, { level: 4, pendingLevelUp: false }));
   });
 
+  test("dual Initiate: a locked Human changes one pick per grant only with an authorized level", async () => {
+    await assertSucceeds(set("p1", ref, build(origin, { campaignId: "c1", background: "Sage", magicInitiate: wizard })));
+    const change = picks => initiate("Druid", { ...druid, ...picks });
+    const replaced = change({ spell: "Healing Word" });
+    const advance = { level: 4, pendingLevelUp: false, humanOriginFeat: replaced };
+    await assertFails(update("p1", ref, advance));
+    await assertFails(update("p1", ref, { ...advance, campaignId: deleteField() }));
+    await assertSucceeds(update("dm", ref, { pendingLevelUp: true }));
+    await assertFails(update("p1", ref, { humanOriginFeat: replaced }));
+    await assertFails(update("p1", ref, { ...advance, level: 5 }));
+    await assertFails(update("p2", ref, advance));
+    await assertFails(update("p1", ref, { ...advance, campaignId: "free" }));
+    await assertFails(update("p1", ref, { ...advance, background: "Acolyte", magicInitiate: cleric }));
+    for (const humanOriginFeat of [
+      deleteField(), null, alert, initiate("Cleric", cleric), { ...replaced, extra: true },
+      change({ extra: true }), change({ ability: "int" }), change({ spell: "Shield" }),
+      change({ spell: "Mending" }), change({ cantrip1: "Healing Word" }), change({ cantrip2: "Light" }),
+      change({ cantrip2: druid.cantrip1 }), change({ cantrip1: "Mending", cantrip2: "Produce Flame" }),
+      change({ spell: "Healing Word", cantrip1: "Produce Flame" }),
+    ]) await assertFails(update("p1", ref, { ...advance, humanOriginFeat }));
+    await assertFails(update("p1", ref, { level: 4, pendingLevelUp: false, "humanOriginFeat.picks.spell": deleteField() }));
+    await assertFails(update("p1", ref, { ...advance, magicInitiate: { ...wizard, spell: "Sleep", cantrip1: "Message" } }));
+    await assertSucceeds(update("p1", ref, advance));
+    await assertFails(update("p1", ref, { level: 5, "humanOriginFeat.picks.cantrip2": "Mending" }));
+    await assertSucceeds(update("dm", C, { level: 5 }));
+    await assertSucceeds(update("p1", ref, { level: 5, "humanOriginFeat.picks.cantrip2": "Mending",
+      "magicInitiate.spell": "Sleep" }));
+  });
+
+  test("dual Initiate: no locked feat acquisition or conversion, including on legacy sheets", async () => {
+    const advance = { level: 4, pendingLevelUp: false, humanOriginFeat: initiate("Druid", { ...druid, spell: "Healing Word" }) };
+    for (const extra of [{ ruleset: "5e-2014" }, { species: "Elf" }, { humanOriginFeat: alert }, { humanOriginFeat: null }]) {
+      await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), ref),
+        build(origin, { campaignId: "c1", pendingLevelUp: true, ...extra })));
+      await assertFails(update("p1", ref, advance));
+    }
+    await assertSucceeds(set("p1", ref + "-legacy", character("p1", { species: "Human", campaignId: "c1" })));
+    await assertSucceeds(update("dm", ref + "-legacy", { pendingLevelUp: true }));
+    await assertFails(update("p1", ref + "-legacy", advance));
+  });
+
+  test("dual Initiate: locked Evoker/Sage and Lore Bard replace both grants alongside class picks", async () => {
+    const pair = { first: "Magic Missile", second: "Thunderwave" };
+    for (const [sheet, picks] of [
+      [{ className: "Wizard", subclass: "Evoker", level: 4, savantSpells: pair },
+        { savantSpells: { ...pair, 5: "Fireball" } }],
+      [{ className: "Bard", subclass: "College of Lore", level: 6, loreSpells: ["Guidance", "Fireball"] },
+        { loreSpells: ["Polymorph", "Fireball"] }],
+    ]) {
+      const path = ref + sheet.className;
+      await assertSucceeds(set("p1", path, build(origin, { ...sheet, campaignId: "c1", background: "Sage",
+        magicInitiate: wizard, spells: ["Detect Magic"], spellCasts: { "Detect Magic": 1 } })));
+      await assertSucceeds(update("dm", path, { pendingLevelUp: true }));
+      await assertSucceeds(update("p1", path, { ...picks, level: sheet.level + 1, pendingLevelUp: false,
+        spells: ["Detect Magic", "Dispel Magic"], magicInitiate: { ...wizard, cantrip2: "Message" },
+        humanOriginFeat: initiate("Druid", { ...druid, cantrip2: "Mending" }) })).catch(e => { throw new Error(sheet.className, { cause: e }); });
+    }
+  });
+
   test("concurrent grants for the same spell keep independent claims and a shared cast count", async () => {
     const { claimMagicInitiate } = await import("../src/lib/magicInitiatePlay.ts");
     const spell = "Healing Word";

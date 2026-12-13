@@ -51,6 +51,21 @@ export function sameInitiate(a?: MagicInitiate, b?: MagicInitiate) {
     && a.cantrip2 === b.cantrip2 && a.spell === b.spell);
 }
 
+function oneSwap(old: MagicInitiate, next: MagicInitiate) {
+  return next.ability === old.ability
+    && [next.cantrip1 !== old.cantrip1, next.cantrip2 !== old.cantrip2, next.spell !== old.spell].filter(Boolean).length === 1;
+}
+
+// Versatile itself stays builder-locked. Advancement can only replace a spell on an existing grant.
+type OriginSheet = Choice & Pick<Character, "species" | "humanOriginFeat">;
+export function validHumanSwap(before: OriginSheet, after: OriginSheet) {
+  if (after.level !== before.level + 1 || after.level > 20 || before.background !== after.background
+    || before.ruleset !== after.ruleset) return false;
+  const old = initiateSources(before).find(g => g.source === "human");
+  const next = initiateSources(after).find(g => g.source === "human");
+  return !!old && !!next && old.list === next.list && oneSwap(old.picks, next.picks);
+}
+
 export function validInitiateTransition(before: Choice, after: Choice) {
   const list = initiateList(after);
   const old = before.magicInitiate;
@@ -60,6 +75,5 @@ export function validInitiateTransition(before: Choice, after: Choice) {
   if (sameInitiate(old, next) && initiateList(before) === list) return true;
   if (!validInitiate(list, next)) return false;
   if (!old || initiateList(before) !== list) return true;
-  return after.level === before.level + 1 && after.level <= 20 && next.ability === old.ability
-    && [next.cantrip1 !== old.cantrip1, next.cantrip2 !== old.cantrip2, next.spell !== old.spell].filter(Boolean).length === 1;
+  return after.level === before.level + 1 && after.level <= 20 && oneSwap(old, next);
 }

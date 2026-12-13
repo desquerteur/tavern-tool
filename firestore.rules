@@ -66,13 +66,15 @@ service cloud.firestore {
         : level < 15 ? ['prey', 'defense', 'multiattack'] : ['prey', 'defense', 'multiattack', 'superiorDefense']).toSet();
     }
     function hunterProgress(before, after) {
+      return hunterDelta(before, after, hunterLevel(before), hunterLevel(after), edition(after) == '5e-2014');
+    }
+    function hunterDelta(before, after, prior, level, legacy) {
       let next = after.get('hunterChoices', {});
       let diff = next.diff(before.get('hunterChoices', {}));
       let added = diff.addedKeys();
-      let legacy = edition(after) == '5e-2014';
-      let unlocked = hunterUnlocked(hunterLevel(after), legacy);
+      let unlocked = hunterUnlocked(level, legacy);
       return diff.changedKeys().size() == 0 && diff.removedKeys().size() == 0
-        && unlocked.difference(hunterUnlocked(hunterLevel(before), legacy)).difference(next.keys().toSet()).size() == 0
+        && unlocked.difference(hunterUnlocked(prior, legacy)).difference(next.keys().toSet()).size() == 0
         && added.difference(unlocked).size() == 0
         && (!('prey' in added) || next.prey in ['Colossus Slayer', 'Horde Breaker'] || (legacy && next.prey == 'Giant Killer'))
         && (!('defense' in added) || next.defense in ['Escape the Horde', 'Multiattack Defense'] || (legacy && next.defense == 'Steel Will'))
@@ -83,16 +85,13 @@ service cloud.firestore {
     // keeps dormant picks, so removing/re-adding a subclass or tier is not a swap.
     // Skip full Hunter validation on an unrelated sheet. Presence of either
     // stored field still requires validation, including dormant picks and deletes.
-    function hunterUpdateOk() {
+    function hunterUpdateOk(keys) {
       let after = request.resource.data;
-      return after.get('className', '') != 'Ranger'
-        && !('hunterChoices' in after) && !('hunterChoices' in resource.data)
-        && !('hunterRestAt' in after) && !('hunterRestAt' in resource.data)
-        || hunterProgressOk();
+      return !('hunterRestAt' in keys) && (!('hunterChoices' in keys)
+        && after.get('className', '') != 'Ranger' || hunterProgressOk(keys));
     }
-    function hunterProgressOk() {
-      let keys = changed();
-      return !('hunterRestAt' in keys) && (
+    function hunterProgressOk(keys) {
+      return (
         !keys.hasAny(['hunterChoices', 'className', 'subclass', 'level'])
         || (!('hunterChoices' in keys) && hunterLevel(request.resource.data) < 3)
         || hunterProgress(resource.data, request.resource.data));
@@ -228,9 +227,10 @@ service cloud.firestore {
     // END GENERATED WEAPON MASTERY CATALOG
     // Weapon Mastery (SRD 5.2.1, src/rules/weaponMastery.ts): kinds per class and level; none in SRD 5.1.
     function masteryMax(d) {
-      let c = d.get('className', '');
-      let l = starterLevel(d);
-      return edition(d) != '5e-2024' || !(l is int) ? 0
+      return masteryLimit(d.get('className',''), starterLevel(d), edition(d));
+    }
+    function masteryLimit(c, l, version) {
+      return version != '5e-2024' || !(l is int) ? 0
         : c == 'Fighter' ? (l >= 16 ? 6 : l >= 10 ? 5 : l >= 4 ? 4 : 3)
         : c == 'Barbarian' ? (l >= 10 ? 4 : l >= 4 ? 3 : 2)
         : c in ['Paladin', 'Ranger', 'Rogue'] ? 2 : 0;
@@ -238,8 +238,11 @@ service cloud.firestore {
     function validMasteries(d) {
       let m = d.get('weaponMasteries', []);
       let cap = 'weaponMasteries' in d ? masteryMax(d) : 0;
-      return !('weaponMasteries' in d) || (m is list && cap > 0 && m.size() <= cap
-        && m.toSet().size() == m.size() && m.hasOnly(masteryKinds(d.get('className', ''))));
+      return !('weaponMasteries' in d) || masteryList(m, cap, d.get('className', ''));
+    }
+    function masteryList(m, cap, name) {
+      return m is list && cap > 0 && m.size() <= cap
+        && m.toSet().size() == m.size() && m.hasOnly(masteryKinds(name));
     }
     // Checked only when choices exist and they or what they depend on change (the edition itself cannot change).
     // The cheap 'in' test first keeps other characters' combined level-ups within the 1000-expression budget.
@@ -470,23 +473,31 @@ service cloud.firestore {
                 || (h.feat == 'Savage Attacker' && bg != 'Soldier')));
       }
       // On the same background the existing picks were validated already; check only the replacement.
-      function initiateReplacement(before, after) {
-        let m = after.magicInitiate;
-        let old = before.magicInitiate;
+      // Each repeatable grant independently changes one same-grade pick.
+      function initiateReplacement(old, m, list) {
         let fields = m.diff(old).affectedKeys();
-        let pools = initiateOptions(backgroundList(after.background));
-        return after.level == before.level + 1 && after.level <= 20 && fields.size() == 1
-          && (fields.hasOnly(['spell']) ? m.spell is string && m.spell.matches(pools[1])
-            : (m.cantrip1 != m.cantrip2 && (fields.hasOnly(['cantrip1'])
-              ? m.cantrip1 is string && m.cantrip1.matches(pools[0])
-              : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
+        let pools = initiateOptions(list);
+        return fields.size() == 1
+          && ('spell' in fields ? m.spell.matches(pools[1])
+            : m.cantrip1 != m.cantrip2 && ('cantrip1' in fields ? m.cantrip1.matches(pools[0])
+              : 'cantrip2' in fields && m.cantrip2.matches(pools[0])));
+      }
+      // Both callers require a released +1 level and immutable species and background.
+      function humanReplacement(d) {
+        let old = resource.data.humanOriginFeat;
+        let next = d.humanOriginFeat;
+        return d.species == 'Human' && edition(d) == '5e-2024'
+          && old.feat == 'Magic Initiate' && next.diff(old).affectedKeys().hasOnly(['picks'])
+          && old.list in ['Cleric','Druid','Wizard']
+          && initiateReplacement(old.picks, next.picks, old.list);
       }
       function initiateChoiceOk(before, after, keys) {
         return !keys.hasAny(['magicInitiate', 'background'])
           || (!('magicInitiate' in after)
             ? (!('magicInitiate' in before) || !initiateBackground(after))
             : ('magicInitiate' in before && before.background == after.background
-              ? initiateReplacement(before, after)
+              ? after.level == before.level + 1 && after.level <= 20
+                && initiateReplacement(before.magicInitiate, after.magicInitiate, backgroundList(after.background))
               : validInitiate(after)));
       }
       function initiateClaim(before, after, keys, versatile) {
@@ -528,12 +539,11 @@ service cloud.firestore {
       }
       // Character fields that only change through the builder (mechanics) ...
       function lockedKeys() {
-        return ['className', 'species', 'background', 'backgroundSkills', 'customBackground', 'humanOriginFeat', 'savingThrows', 'skillProficiencies',
-                'abilityMethod', 'abilityBase', 'abilityBonus', 'abilitySlots', 'abilityRolls', 'rollScope'];
+        return 'className,species,background,backgroundSkills,customBackground,savingThrows,skillProficiencies,abilityMethod,abilityBase,abilityBonus,abilitySlots,abilityRolls,rollScope'.split(',');
       }
       // ... and the ones a level-up (level + 1) may change as well.
       function levelUpKeys() {
-        return ['level', 'subclass', 'sporesPackId', 'abilities', 'spells', 'savantSpells', 'expertise', 'features', 'maxHp', 'weaponMasteries'];
+        return 'level,subclass,sporesPackId,abilities,spells,savantSpells,expertise,features,maxHp,weaponMasteries'.split(',');
       }
       // The owner's character sits in a campaign whose DM controls mechanical edits.
       function editLocked(uid) {
@@ -564,9 +574,6 @@ service cloud.firestore {
         return d.get('className', '') == 'Bard' && d.get('subclass', '') == 'College of Lore'
           && d.get('level', 0) is int && starterLevel(d) >= 6 && d.level <= 20;
       }
-      function validLoreState(d, initial) {
-        return !('loreSpells' in d) || (loreBard(d) && validLorePair(d, initial ? 6 : starterLevel(d)));
-      }
       function inheritedLorePair(d, uid) {
         let source = d.get('copiedFrom', null);
         return source is string && source.matches('[^/]{1,128}')
@@ -582,32 +589,20 @@ service cloud.firestore {
       }
       function validLorePair(d, bardLevel) {
         let pair = d.loreSpells;
-        return pair is list && pair.size() == 2 && pair[0] is string && pair[1] is string && pair[0] != pair[1]
-          && !(pair[0] in d.get('spells', [])) && !(pair[1] in d.get('spells', []))
-          && loreSpellFits(edition(d), pair[0], bardLevel) && loreSpellFits(edition(d), pair[1], bardLevel);
+        let version = edition(d);
+        return pair is list && pair.size() == 2 && pair[0] != pair[1]
+          && !pair.hasAny(d.get('spells', []))
+          && loreSpellFits(version, pair[0], bardLevel) && loreSpellFits(version, pair[1], bardLevel);
       }
-      function loreStateUpdateOk(keys) {
-        return !('loreSpells' in request.resource.data) || !keys.hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
-          || validLoreState(request.resource.data, !('loreSpells' in resource.data));
+      function loreStateUpdateOk(keys, before, after) {
+        return 'loreSpells' in after
+          ? !keys.hasAny(['loreSpells','className','subclass','level','spells'])
+            || (loreBard(after) && validLorePair(after, 'loreSpells' in before ? starterLevel(after) : 6)
+              && (!('loreSpells' in keys) || !('loreSpells' in before)
+                || (edition(after) == '5e-2024' && loreBard(before)
+                  && after.level == before.level + 1 && after.loreSpells.hasAny(before.loreSpells))))
+          : !('loreSpells' in keys) || !loreBard(after);
       }
-      // A missing feature can be completed once, even in a locked campaign. A stored 2024
-      // pair can change by one spell only on a level-up; 2014 choices cannot be rebuilt in place.
-      function loreTransitionOk(keys) {
-        return !('loreSpells' in keys) || loreChangedPairOk();
-      }
-      function loreChangedPairOk() {
-        let before = resource.data;
-        let after = request.resource.data;
-        let old = before.get('loreSpells', []);
-        let next = after.get('loreSpells', []);
-        return (!loreBard(after) && !('loreSpells' in after))
-          || (loreBard(after) && (
-            !('loreSpells' in before)
-            || (edition(after) == '5e-2024' && loreBard(before) && after.level == before.level + 1
-                && next.hasAny(old))
-          ));
-      }
-
       // BEGIN GENERATED SAVANT CATALOG
       // Regenerate with node scripts/gen-savant-rules.mjs when the SRD data changes.
       function savantSpellFits(spell, grade) {
@@ -680,10 +675,9 @@ service cloud.firestore {
         let key = string(after.level);
         let keys = next.diff(old);
         return after.level == before.level + 1 && after.level in [5, 7, 9, 11, 13, 15, 17]
-          && keys.addedKeys().hasOnly([key]) && keys.addedKeys().size() == 1
-          && keys.removedKeys().size() == 0 && keys.changedKeys().size() == 0
+          && keys.affectedKeys().hasOnly([key]) && key in keys.addedKeys()
           && next.values().toSet().size() == next.size()
-          && savantPickFits(next, key, (after.level + 1) / 2);
+          && next[key] is string && savantSpellFits(next[key], (after.level + 1) / 2);
       }
 
       // A progression has exactly one entry point; later writes preserve that invariant by
@@ -691,8 +685,7 @@ service cloud.firestore {
       function meetsEntry(names, a) {
         let strong = a.get('str',0) is int && a.get('str',0) >= 13;
         let agile = a.get('dex',0) is int && a.get('dex',0) >= 13;
-        return names.hasOnly(['Barbarian','Bard','Cleric','Druid','Fighter','Monk','Paladin',
-                              'Ranger','Rogue','Sorcerer','Warlock','Wizard'])
+        return names.hasOnly('Barbarian,Bard,Cleric,Druid,Fighter,Monk,Paladin,Ranger,Rogue,Sorcerer,Warlock,Wizard'.split(','))
           && (strong || !names.hasAny(['Barbarian','Paladin']))
           && (agile || !names.hasAny(['Monk','Ranger','Rogue']))
           && (strong || agile || !('Fighter' in names))
@@ -744,13 +737,13 @@ service cloud.firestore {
       function validSubclass(name, l, version, sub) {
         let old = version == '5e-2014';
         let unlock = !old ? 3 : name in ['Cleric','Sorcerer','Warlock'] ? 1 : name in ['Wizard','Druid'] ? 2 : 3;
-        return l >= unlock && sub == {
+        return l >= unlock && (name == 'Ranger' ? sub == 'Hunter' : sub == {
           'Barbarian':'Path of the Berserker','Bard':'College of Lore','Cleric':'Life Domain',
           'Druid':'Circle of the Land','Fighter':'Champion','Paladin':'Oath of Devotion',
-          'Ranger':'Hunter','Rogue':'Thief','Monk': old ? 'Way of the Open Hand' : 'Warrior of the Open Hand',
+          'Rogue':'Thief','Monk': old ? 'Way of the Open Hand' : 'Warrior of the Open Hand',
           'Sorcerer': old ? 'Draconic Bloodline' : 'Draconic Sorcery',
           'Warlock': old ? 'The Fiend' : 'Fiend Patron','Wizard': old ? 'School of Evocation' : 'Evoker'
-        }[name];
+        }[name]);
       }
       function multiLore(old, row, version, l) {
         let initial = !('loreSpells' in old);
@@ -767,16 +760,25 @@ service cloud.firestore {
           : savantInitialUpdate(after));
       }
       function multiHunter(old, row, version, l) {
-        return hunterProgress(
-          {'level':l-1, 'className':'Ranger', 'subclass':old.get('subclass',''), 'hunterChoices':old.get('hunterChoices',{})},
-          {'level':l, 'className':'Ranger', 'subclass':row.get('subclass',''), 'ruleset':version,
-            'hunterChoices':row.get('hunterChoices',{})});
+        // At the first revised Hunter unlock, exactly one new prey choice is legal.
+        // Dormant earlier choices and later levels still use the full delta check.
+        return version == '5e-2024' && l == 3 && !('hunterChoices' in old) && row.get('subclass','') == 'Hunter'
+          ? row.hunterChoices.keys().hasOnly(['prey']) && row.hunterChoices.prey in ['Colossus Slayer','Horde Breaker']
+          : hunterDelta(old, row, old.get('subclass','') == 'Hunter' ? l-1 : 0,
+              row.get('subclass','') == 'Hunter' ? l : 0, version == '5e-2014');
       }
       function multiLand(row, version, l, fields) {
         let d = {'level':l, 'className':'Druid', 'subclass':row.subclass, 'ruleset':version,
           'landTerrain':row.get('landTerrain',null), 'landBonusCantrip':row.get('landBonusCantrip',null)};
         return (!('landTerrain' in fields) || validLandTerrain(d))
           && (!('landBonusCantrip' in fields) || validLandBonus(d));
+      }
+      // No revised class can enter with subclass choices. Restrict its row
+      // directly rather than evaluating every later-tier transition.
+      function revisedEntry(name, row) {
+        return row.keys().hasOnly('features,spells,expertise,preparedSpells,weaponMasteries,skill,instrument'.split(','))
+          && (!('weaponMasteries' in row) || masteryList(row.weaponMasteries,
+            masteryLimit(name, 1, '5e-2024'), name));
       }
       function classPicks(name, l, version, old, row) {
         let delta = row.diff(old);
@@ -786,49 +788,45 @@ service cloud.firestore {
             && !delta.changedKeys().hasAny(['landTerrain','landBonusCantrip']) && multiLand(row, version, l, fields)))
           && (!((name == 'Ranger' && l >= 3) || 'hunterChoices' in fields) || (name == 'Ranger' && multiHunter(old,row,version,l)))
           && (!('weaponMasteries' in fields) || (row.weaponMasteries.hasAll(old.get('weaponMasteries', []))
-            && validMasteries({'level':l,'ruleset':version,'className':name,'weaponMasteries':row.weaponMasteries})))
+            && masteryList(row.weaponMasteries, masteryLimit(name, l, version), name)))
           && (!('loreSpells' in old || 'loreSpells' in row) || (name == 'Bard' && multiLore(old,row,version,l)))
           && (!(name == 'Wizard' && version == '5e-2024' && row.get('subclass','') == 'Evoker')
             ? !('savantSpells' in fields) : multiSavant(old,row,l));
       }
       function entrySkill(name, skill, version) {
         return name == 'Ranger'
-          ? skill in ['Animal Handling','Athletics','Insight','Investigation','Nature','Perception','Stealth','Survival']
+          ? skill in 'Animal Handling,Athletics,Insight,Investigation,Nature,Perception,Stealth,Survival'.split(',')
           : name == 'Rogue'
-            ? (skill in ['Acrobatics','Athletics','Deception','Insight','Intimidation','Investigation','Perception',
-                'Persuasion','Sleight of Hand','Stealth'] || (version == '5e-2014' && skill == 'Performance'))
-            : name == 'Bard' && skill in ['Acrobatics','Animal Handling','Arcana','Athletics','Deception',
-                'History','Insight','Intimidation','Investigation','Medicine','Nature','Perception','Performance',
-                'Persuasion','Religion','Sleight of Hand','Stealth','Survival'];
+            ? (skill in 'Acrobatics,Athletics,Deception,Insight,Intimidation,Investigation,Perception,Persuasion,Sleight of Hand,Stealth'.split(',') || (version == '5e-2014' && skill == 'Performance'))
+            : name == 'Bard' && skill in 'Acrobatics,Animal Handling,Arcana,Athletics,Deception,History,Insight,Intimidation,Investigation,Medicine,Nature,Perception,Performance,Persuasion,Religion,Sleight of Hand,Stealth,Survival'.split(',');
       }
-      function secondaryPicks(p, old, version, l) {
-        let row = p.secondary[p.last];
-        return row.keys().hasOnly(['features','spells','subclass','expertise','preparedSpells','savantSpells',
-            'loreSpells','weaponMasteries','hunterChoices','landTerrain','landBonusCantrip','skill','instrument'])
+      function secondaryPicks(name, row, old, version, l) {
+        return (l == 1 && version == '5e-2024' || row.keys().hasOnly('features,spells,subclass,expertise,preparedSpells,savantSpells,loreSpells,weaponMasteries,hunterChoices,landTerrain,landBonusCantrip,skill,instrument'.split(',')))
           && row.features is list && row.spells is list
           && (!('expertise' in row) || row.expertise is list)
           && (!('preparedSpells' in row) || row.preparedSpells is list)
           && (l == 1
-            ? ((!('skill' in row) || entrySkill(p.last,row.skill,version))
-              && (!('instrument' in row) || (p.last == 'Bard' && row.instrument in
-                ['Bagpipes','Drum','Dulcimer','Flute','Horn','Lute','Lyre','Pan Flute','Shawm','Viol'])))
+            ? ((!('skill' in row) || entrySkill(name,row.skill,version))
+              && (!('instrument' in row) || (name == 'Bard' && row.instrument in
+                'Bagpipes,Drum,Dulcimer,Flute,Horn,Lute,Lyre,Pan Flute,Shawm,Viol'.split(','))))
             : !row.diff(old).affectedKeys().hasAny(['skill','instrument']));
       }
       function multiStep(b, p, name, l) {
-        let prior = b.get('progression', {});
-        let levels = prior.get('levels', {});
-        let first = !('progression' in b);
-        let entry = !(name in levels);
         return p.keys().hasOnly(['order','levels','last','secondary']) && p.order is list && l is int
-          && (first
-            ? (name != b.className && b.get('sporesPackId', null) == null
+          && ('progression' in b ? laterStep(b.progression, p, name, l, b)
+            : (name != b.className && b.get('sporesPackId', null) == null
               && (b.get('subclass','') == '' || validSubclass(b.className,b.level,edition(b),b.subclass))
               && p.order == [b.className,name] && p.levels.size() == 2
-              && p.levels[b.className] is int && p.levels[b.className] == b.level && l == 1)
-            : (p.levels.diff(levels).affectedKeys().hasOnly([name]) && l == levels.get(name,0) + 1
-              && p.order == (entry ? prior.order.concat([name]) : prior.order)))
+              && p.levels[b.className] is int && p.levels[b.className] == b.level && l == 1
+              && p.secondary.keys().hasOnly([name]) && meetsEntry(p.order,b.abilities)));
+      }
+      function laterStep(prior, p, name, l, b) {
+        let levels = prior.levels;
+        let entry = !(name in levels);
+        return p.levels.diff(levels).affectedKeys().hasOnly([name]) && l == levels.get(name,0) + 1
+          && p.order == (entry ? prior.order.concat([name]) : prior.order)
           && (!entry || meetsEntry(p.order,b.abilities))
-          && p.secondary.diff(prior.get('secondary', {})).affectedKeys().hasOnly(name == b.className ? [] : [name]);
+          && p.secondary.diff(prior.secondary).affectedKeys().hasOnly(name == b.className ? [] : [name]);
       }
       // BEGIN GENERATED DIVINE CATALOG
       // Regenerate via scripts/gen-divine-rules.mjs. Spells sorted by grade, then cumulative ends.
@@ -934,23 +932,28 @@ service cloud.firestore {
         let name = p.last;
         let l = p.levels[name];
         let starter = name == b.className;
-        let previous = starter ? b : b.get('progression',{}).get('secondary',{}).get(name,{});
+        let previous = starter ? b : l == 1 ? {} : b.progression.secondary[name];
+        let row = starter ? d : p.secondary[name];
+        let version = edition(d);
         let cid = b.get('campaignId',null);
         return b.level is int && b.level >= 1 && d.level is int && d.level == b.level + 1 && d.level <= 20
           && d.get('pendingLevelUp',false) == false && d.get('pendingEdit',null) == null
-          && keys.hasOnly(['progression','level','maxHp','currentHp','ac','updatedAt','pendingLevelUp',
-              'magicInitiate','abilities','subclass','features','spells','preparedSpells','expertise',
-              'savantSpells','loreSpells','hunterChoices','landTerrain','landBonusCantrip','weaponMasteries'])
+          && keys.hasOnly((starter
+            ? 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,abilities,subclass,features,spells,preparedSpells,expertise,savantSpells,loreSpells,hunterChoices,landTerrain,landBonusCantrip,weaponMasteries'
+            : 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,abilities').split(','))
           && (cid == null ? request.auth.uid == uid : multiCampaign(uid, campaign(cid), d))
           && multiStep(b,p,name,l)
           && (!('abilities' in keys) || l in [4,8,12,16,19] || (name == 'Fighter' && l in [6,14])
             || (name == 'Rogue' && l == 10))
-          && (!('magicInitiate' in keys) || initiateChoiceOk(b,d,keys))
-          && (starter || (!keys.hasAny(['subclass','features','spells','preparedSpells','expertise','savantSpells',
-                'loreSpells','hunterChoices','landTerrain','landBonusCantrip','weaponMasteries'])
-              && secondaryPicks(p,previous,edition(d),l)))
+          && (!('magicInitiate' in keys) || ('magicInitiate' in b
+            ? initiateReplacement(b.magicInitiate,d.magicInitiate,backgroundList(d.background))
+            : validInitiate(d)))
+          && (!('humanOriginFeat' in keys) || humanReplacement(d))
+          && (starter || secondaryPicks(name,row,previous,version,l))
           // Expand the full class validation tree once, for the advancing track only.
-          && classPicks(name,l,edition(d),previous,starter ? d : p.secondary[name]);
+          && (!starter && l == 1 && version == '5e-2024'
+            ? revisedEntry(name, row)
+            : classPicks(name,l,version,previous,row));
       }
 
       allow create: if isOwner(uid) && request.resource.data.get('pendingLevelUp',false) == false
@@ -979,10 +982,12 @@ service cloud.firestore {
         || (signedIn() && resource.data.campaignId is string
           && isCampaignMember(resource.data.campaignId)
           && uid in campaign(resource.data.campaignId).members);
-      allow update: if 'progression' in request.resource.data && signedIn() && changed().hasAny(['progression'])
-        && (request.resource.data.level == resource.data.level
-          ? secondaryPreparation(uid, resource.data, request.resource.data, changed())
-          : multiAdvance(uid, resource.data, request.resource.data, request.resource.data.progression, changed()));
+      allow update: if 'progression' in request.resource.data && signedIn()
+        && progressionWrite(uid, resource.data, request.resource.data, changed());
+      function progressionWrite(uid, b, d, keys) {
+        return 'progression' in keys && (d.level == b.level
+          ? secondaryPreparation(uid, b, d, keys) : multiAdvance(uid, b, d, d.progression, keys));
+      }
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
       allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])
@@ -991,7 +996,7 @@ service cloud.firestore {
         && landLongRest(uid, resource.data, request.resource.data);
       // Weapon Mastery outside a level-up, also in a DM-controlled campaign: fill missing kinds or a Long Rest
       // change. Its own narrow route, so a rest does not pay for the full owner rule below.
-      allow update: if 'weaponMasteries' in request.resource.data && isOwner(uid) && masteryWrite(uid)
+      allow update: if 'weaponMasteries' in request.resource.data && request.resource.data.get('level',0) == resource.data.get('level',0) && isOwner(uid) && masteryWrite(uid)
         && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Ordinary owner and DM writes share the same progression, inventory,
       // edition and class invariants. Compile that validation tree only once.
@@ -1001,12 +1006,14 @@ service cloud.firestore {
           && ((request.auth.uid == uid && ownerEdit(uid, keys, d)) || dmEdit(uid, keys, d))
           && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, d))
           && (!('items' in keys) || itemsShape(d)) && edition(d) == edition(resource.data)
-          && hunterUpdateOk() && loreTransitionOk(keys) && loreStateUpdateOk(keys) && savantUpdateOk(keys)
+          && hunterUpdateOk(keys) && loreStateUpdateOk(keys, resource.data, d) && savantUpdateOk(keys)
           && masteryUpdateOk(keys) && initiateChoiceOk(resource.data, d, keys)
-          && (!('humanOriginFeat' in d)
-            || !keys.hasAny(['humanOriginFeat','species','background','className','skillProficiencies'])
-            || validHuman(d))
           && (!('usesUsed' in keys) || initiateUseOk(uid, resource.data, d, keys));
+      }
+      function humanRebuild(keys, d) {
+        return !('humanOriginFeat' in d)
+          || !keys.hasAny(['humanOriginFeat','species','background','className','skillProficiencies'])
+          || validHuman(d);
       }
       // Outside free editing, play, a single level and DM proposals remain available.
       function ownerEdit(uid, keys, d) {
@@ -1018,16 +1025,19 @@ service cloud.firestore {
               && !keys.hasAny(['landTerrain','landBonusCantrip','landRestCampaign','landRestAt']))
             || ownerLandUpdateOk(keys))
           && (!('sporesPackId' in d) || sporesUpdateOk(uid))
-        && (!editLocked(uid)
-          || (!keys.hasAny(lockedKeys())
+          && (editLocked(uid)
+            ? !keys.hasAny(lockedKeys())
+              && (!('humanOriginFeat' in keys) || (d.level is int && d.level <= 20
+                && 'level' in keys && humanReplacement(d)))
               && (!keys.hasAny(levelUpKeys())
-                  || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
-                  || firstSubclassOnly())));
+                || (d.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
+                || firstSubclassOnly())
+            : humanRebuild(keys, d));
       }
       function dmEdit(uid, keys, d) {
         let cid = resource.data.get('campaignId', null);
         return cid is string && isCampaignDM(cid) && uid in campaign(cid).members
-          && !keys.hasAny(['ownerId', 'campaignId']) && landStateUpdateOk() && sporesUpdateOk(uid)
+          && !keys.hasAny(['ownerId', 'campaignId']) && humanRebuild(keys, d) && landStateUpdateOk() && sporesUpdateOk(uid)
           && (!('landRestAt' in keys) || (revisedLand(d) && d.get('landRestAt', null) == request.time));
       }
 

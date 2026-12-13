@@ -110,3 +110,17 @@ test("secondary ASI updates global abilities without replacing the starter's sub
   assert.deepEqual(result.progression?.secondary.Wizard, { ...root.progression.secondary.Wizard, spells: ["Light", "Shield", "Web", "Shatter"] });
   assert.equal(root.progression.levels.Wizard, 3);
 });
+
+test("both Magic Initiate swaps stay on the character during multiclass entry", () => {
+  const magicInitiate = { ability: "cha", cantrip1: "Guidance", cantrip2: "Light", spell: "Bless" } as const;
+  const origin = { feat: "Magic Initiate", list: "Druid",
+    picks: { ability: "wis", cantrip1: "Druidcraft", cantrip2: "Guidance", spell: "Goodberry" } } as const;
+  const step = classAdvance(revised, { ...hero, background: "Acolyte", humanOriginFeat: origin, magicInitiate }, "Monk", policy);
+  const changes = { magicInitiate: { ...magicInitiate, spell: "Healing Word" },
+    humanOriginFeat: { ...origin, picks: { ...origin.picks, spell: "Entangle" } } };
+  const patch = step.finish({ level: 1, ...changes }, {});
+  assert.equal(patch.level, 4);
+  assert.deepEqual(patch.humanOriginFeat, changes.humanOriginFeat);
+  assert.deepEqual(patch.magicInitiate, changes.magicInitiate);
+  assert.deepEqual(patch.progression?.secondary.Monk, { features: [], spells: [] });
+});

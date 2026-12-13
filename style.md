@@ -349,3 +349,10 @@ Place the additional Origin feat below the selected background. Reuse the
 Magic Initiate fieldset, stacked labels, muted help, 44px selects and inline
 validation. Group Skilled options by skill/tool. Keep the two spell sources
 in separate sheet sections with labeled save DCs and remaining free casts.
+
+### Magic Initiate during level-up
+
+Use one stacked replacement fieldset per grant in the Features step.
+Prefix the Human legend with Versatile and show the spell list in both
+legends. Keep the existing 44px selects and local reset button. Summaries
+show only changed grants as source, old spell, arrow and new spell.

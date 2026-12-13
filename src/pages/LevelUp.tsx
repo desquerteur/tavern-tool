@@ -17,7 +17,7 @@ import {
   invocationCountFor, invocationDraft, invocationProblem, otherPreparedForTome, withInvocations, type InvocationDraft,
 } from "../rules/invocations";
 import { MagicInitiateReplacement } from "../components/MagicInitiateChoice";
-import { initiateList, MAGIC_INITIATE, sameInitiate, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
+import { initiateSources, MAGIC_INITIATE, sameInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, savantPicks, validSavantTransition, type SavantSpells } from "../rules/evocationSavant";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
@@ -145,7 +145,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
-  const [initiateDraft, setInitiateDraft] = useState<MagicInitiate>();
+  const [initiateDrafts, setInitiateDrafts] = useState<Partial<Record<"feat" | "human", MagicInitiate>>>({});
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [swapOut, setSwapOut] = useState<string>();
   const [cantripOut, setCantripOut] = useState<string>();
@@ -318,9 +318,18 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const book = [...finalSpells.filter(s => levelOf(s) > 0), ...Object.values(savantBook)];
   const prepared = (preparedDraft ?? c.preparedSpells ?? spells.filter(s => levelOf(s) > 0))
     .filter(s => book.includes(s)).slice(0, preparationLimit);
-  const originList = initiateList(root);
-  const oldInitiate = mode === "level" && validInitiate(originList, root.magicInitiate) ? root.magicInitiate : undefined;
-  const changedInitiate = initiateDraft && oldInitiate && !sameInitiate(oldInitiate, initiateDraft) ? initiateDraft : undefined;
+  // Spell Change belongs to each grant, not the class gaining the level.
+  const grants = mode === "level" ? initiateSources(root) : [];
+  const initiatePatch: Pick<Partial<Character>, "magicInitiate" | "humanOriginFeat"> = {};
+  const initiateChanges: string[] = [];
+  for (const { source, picks, list } of grants) {
+    const draft = initiateDrafts[source];
+    if (!draft || sameInitiate(picks, draft)) continue;
+    if (source === "human") initiatePatch.humanOriginFeat = { feat: MAGIC_INITIATE, list, picks: draft };
+    else initiatePatch.magicInitiate = draft;
+    const field = picks.cantrip1 !== draft.cantrip1 ? "cantrip1" : picks.cantrip2 !== draft.cantrip2 ? "cantrip2" : "spell";
+    initiateChanges.push(`${source === "human" ? "Versatile · " : ""}Magic Initiate (${list}): ${picks[field]} → ${draft[field]}`);
+  }
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwapCantrip || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
   // Recheck the draft against the final spell list, including any changes made after going back.
@@ -330,7 +339,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const invocationInput = invocationStep ? {
     rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
     otherFeatures: [...allFeatures, ...selectedFeat],
-    otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, magicInitiate: changedInitiate ?? root.magicInitiate })],
+    otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, ...initiatePatch })],
   } : undefined;
   const invocationError = invocationInput && invocationProblem(invocationInput, invocations);
 
@@ -433,7 +442,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
     }
     if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
-    if (changedInitiate) out.push(`Magic Initiate: ${changedInitiate.cantrip1}, ${changedInitiate.cantrip2}, ${changedInitiate.spell}`);
+    out.push(...initiateChanges);
     if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
     if (newSavant.length) out.push("Evocation Savant · im Spellbook: " + newSavant.join(", "));
     if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
@@ -457,7 +466,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (needsTerrain && terrain) patch.landTerrain = terrain;
     if (needsBonus && bonus) patch.landBonusCantrip = bonus;
     if (newSavant.length) patch.savantSpells = savantBook;
-    if (changedInitiate) patch.magicInitiate = changedInitiate;
+    Object.assign(patch, initiatePatch);
     if (loreChanged && validLoreSpells(lorePicks, lorePool)) patch.loreSpells = lorePicks;
     if (ABILITIES.some((a) => newAbilities[a] !== c.abilities[a])) patch.abilities = newAbilities;
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
@@ -486,7 +495,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!fighter?.changed || !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || !!changedInitiate || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!fighter?.changed || !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || initiateChanges.length > 0 || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -901,8 +910,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             original={mayReplaceLore ? oldLore : undefined} />}
         {savantChoices.length > 0 && step === (mode === "subclass" ? "features" : "spells") &&
           <SavantSpellChoice rules={R} picks={savantChoices} value={savantBook} book={finalSpells} onChange={setSavantDraft} />}
-        {step === "features" && originList && oldInitiate &&
-          <MagicInitiateReplacement list={originList} before={oldInitiate} value={initiateDraft ?? oldInitiate} onChange={setInitiateDraft} />}
+        {step === "features" && grants.map(({ source, list, picks }) =>
+          <MagicInitiateReplacement key={source} versatile={source === "human"} list={list} before={picks}
+            value={initiateDrafts[source] ?? picks} onChange={draft => setInitiateDrafts(old => ({ ...old, [source]: draft }))} />)}
         {step === "spells" && renderSpells()}
         {step === "invocations" && hasArcanum &&
           <MysticArcanum rules={R} level={next} value={arcana} previous={oldArcanum} onChange={setArcanumEdit} />}
