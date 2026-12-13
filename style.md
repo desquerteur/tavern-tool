@@ -415,3 +415,6 @@ Show availability on the Warlock spell row using the existing small text. Keep t
 
 ### Paladin and Ranger spell grants
 Use the full-width Contact Patron picker layout for free class casts. Show remaining uses beside the spell and a read-only remaining/maximum count with the compact “Zum Zauber” shortcut in Actions. Keep ordinary slot choices visible and distinct even when exhausted.
+
+### Wild Companion
+Keep Find Familiar in its own Actions row. The compact Wild Companion button opens the tall casting sheet. Lead with the Fey duration and material waiver, then a full-width Wild Shape choice and the usual slot grid. Show depleted resources disabled with their remaining counts.

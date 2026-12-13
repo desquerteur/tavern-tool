@@ -32,6 +32,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { wildCompanion } from "../rules/wildCompanion";
+import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { claimGrantedCast } from "../lib/grantedCastPlay";
 import { claimContactPatron } from "../lib/contactPatronPlay";
@@ -218,6 +220,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [companionFor, setCompanionFor] = useState<string>();
   const recoveryBusy = useRef(false);
   const [pactBusy, setPactBusy] = useState(false);
   const [claimingRecovery, setClaimingRecovery] = useState(false);
@@ -1176,6 +1179,42 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     const l = Math.max(1, levelOf(name));
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
+  // A distinct action, never a prepared spell, Chain cast or ritual.
+  const companion = wildCompanion(c);
+  const summonCompanion = async (row?: SlotRow) => {
+    if (!companion || !canEdit || recoveryBusy.current || companionFor !== id
+      || (row ? free(row) <= 0 : companion.remaining <= 0)) return;
+    const spell = "Find Familiar";
+    const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
+    const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo || !ownerUid) {
+        const changes: Partial<Sheet> = { spellCasts: { ...spellCasts, [spell]: (spellCasts[spell] ?? 0) + 1 } };
+        if (!row) changes.usesUsed = { ...usesUsed, "Wild Shape": companion.used + 1 };
+        else if (!saved) changes.slotsUsed = { ...c.slotsUsed, [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
+        patch(changes);
+      } else {
+        await claimWildCompanion(characterRef(ownerUid, id), c, row, recall?.total);
+      }
+    } catch (e) {
+      setCastError((e as Error).message || "Wild Companion konnte nicht gespeichert werden.");
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    const cost = row ? (row.key === "pact" ? "Pact · " : "") + "Grad " + row.spellLevel : "Wild Shape";
+    const level = "Wild Companion · " + cost + (recall ? " · 1d4: " + recall.total + (saved ? " · Slot behalten" : " · Slot verbraucht") : "");
+    setRecallResult(recall ? { id, text: spell + " · " + level } : undefined);
+    if (recall) announce(recall, RECALL + " · " + spell, "spell");
+    (recall ? rollToast : showToast)({ label: spell + " · Fey", kind: "cast", detail: level });
+    setCastLog(log => [{ key: Date.now(), spell, level,
+      time: new Date().toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" }) }, ...log].slice(0, 50));
+    setCompanionFor(undefined);
+  };
   const mayRecoverCast = (name: string) => hasCircleCast && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   const classGrants = grantedCasts(c);
@@ -1220,7 +1259,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       if (grant) p.usesUsed = { ...usesUsed, [grant.key]: grant.used + 1 };
       else if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : freeCast]: 1 };
       patch(p);
-    } else if (row && (recall || hasPact(c))) {
+    } else if (row && (recall || hasPact(c) || companion)) {
+      // A regular spell must not overwrite a concurrent Wild Companion or Pact slot payment.
       recoveryBusy.current = true;
       setClaimingRecovery(true);
       setCastError("");
@@ -1658,6 +1698,14 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           })}
         </>
       )}
+      {companion && <div className="sh-use">
+        <div className="sh-use-name">
+          <strong>Find Familiar</strong>
+          <small>Wild Companion · Wild Shape oder Zauberslot</small>
+        </div>
+        {canEdit && <button className="sh-mini" disabled={claimingRecovery || (!companion.remaining && !slots.some(r => free(r) > 0))}
+          onClick={() => { setCastError(""); setCompanionFor(id); }}>Wild Companion</button>}
+      </div>}
       <MetamagicPlay key={id} sheet={c} edition={R.id} spend={canEdit ? spendMetamagic : undefined} />
       {(masteryMax > 0 || activeMasteries.length > 0) && (
         <div className="sh-mastery-panel" data-testid="mastery-panel">
@@ -2559,6 +2607,28 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
               || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
               {landDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {companion && companionFor === id && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCompanionFor(undefined); }}>
+          <div className="sh-sheet tall" role="dialog" aria-label="Wild Companion" onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Wild Companion</h3>
+              <button className="sh-x" aria-label="Schließen" disabled={claimingRecovery} onClick={() => setCompanionFor(undefined)}>×</button>
+            </div>
+            <p><strong>Find Familiar</strong> · Magic Action · ohne Material</p>
+            <p className="muted">Dein Vertrauter ist ein Fey und verschwindet, sobald du deine nächste Lange Rast beendest.</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-slotpick">
+              <button className="sh-patron" aria-label="Wild Shape einsetzen" disabled={claimingRecovery || !companion.remaining}
+                onClick={() => void summonCompanion()}>
+                <strong>Wild Shape</strong><small>{companion.remaining}/{companion.max} übrig · ohne Slot</small>
+              </button>
+              {slots.map(r => <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => void summonCompanion(r)}>
+                <strong>{r.key === "pact" ? "Pact · " : ""}Grad {r.spellLevel}</strong><small>{free(r)}/{r.total} frei</small>
+              </button>)}
+            </div>
           </div>
         </div>
       )}

@@ -206,6 +206,12 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   free option. Paid casts remain separate. The Actions shortcut opens the
   same picker. Spell effects other than concentration remain manual.
   See `scripts/granted-casts-e2e.mjs`.
+- Wild Companion (SRD 5.2.1, Druid 2): the separate Find Familiar action
+  consumes one Wild Shape use or one available spell slot, including Pact
+  Magic. Spell Recall applies to eligible slots. This is a Magic action
+  without Material components, not a ritual, a preparation or a Chain cast.
+  The Fey familiar's form, actions and dismissal at the end of a Long Rest
+  are adjudicated at the table. See `scripts/wild-companion-e2e.mjs`.
 - Contact Patron (SRD 5.2.1, Warlock 9): Contact Other Plane is always
   prepared outside the ordinary spell quota. The patron-only option on the
   Warlock spell tab uses the existing Contact Patron counter once per Long
