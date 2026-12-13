@@ -264,7 +264,7 @@ freed places before exchanging spells. No documents are migrated on load.
 Slot-free uses are tracked separately under actions.
 
 Other secondary preparation changes outside advancement,
-secondary subclass rest swaps and Natural Recovery are not automated.
+secondary Circle of the Land terrain swaps and Natural Recovery are not automated.
 The starting class retains its own special rests. AC formulas do not stack. Features that
 modify one another and conditional benefits still require adjudication at the table.
 
@@ -533,7 +533,8 @@ the catalog even before choosing an edition.
 
 - [SRD 5.1, pp. 37–38](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf#page=37): choose one option at each of levels 3, 7, 11 and 15. These selections are permanent; choices for tiers lost in a rebuild are dormant rather than cleared.
 - [SRD 5.2.1, p. 61](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf#page=61): choose Hunter's Prey at level 3 and Defensive Tactics at level 7. Hunter's Lore and the level 11 and 15 features are fixed. Either or both choices can change when completing an individual Short or Long Rest on the character sheet. If self-rests are disabled, the DM can make the choices from the individual character's sheet. The bulk campaign rest does not make or unlock choices; use the individual rest instead when a Hunter wants to swap.
-- The builder and guided level-up collect choices. Existing sheets without them can fill the missing options without rerunning advancement. Combat triggers, targets, timing and damage application are adjudicated at the table; the Colossus Slayer buttons only roll the chosen damage dice.
+- Secondary 2024 Hunters use **Ranger level**, not total level. The same individual rest dialog saves choices on the Ranger track and preserves other classes. A changed secondary selection must cover all unlocked groups. The starting Druid's Natural Recovery and terrain swaps remain separate UI alternatives, as do Wizard cantrip and mastery exchanges. See `scripts/secondary-hunter-e2e.mjs`.
+- The builder and guided level-up collect choices. Starting Hunters without them can fill the missing options without rerunning advancement. Combat triggers, targets, timing and damage application are adjudicated at the table; the Colossus Slayer buttons only roll the chosen damage dice.
 
 ## 2014 custom backgrounds
 

@@ -1,8 +1,9 @@
 // Run sequentially with the other demo-tavern suites (they clear the shared emulator).
+import assert from "node:assert/strict";
 import { before, after, beforeEach, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails as deny, assertSucceeds as allow } from "@firebase/rules-unit-testing";
-import { writeBatch, deleteField, serverTimestamp, doc, setDoc, setLogLevel, updateDoc } from "firebase/firestore";
+import { writeBatch, deleteField, serverTimestamp, Timestamp, doc, getDoc, setDoc, setLogLevel, updateDoc } from "firebase/firestore";
 
 setLogLevel("silent");
 let env;
@@ -493,6 +494,117 @@ test("mixed Hunter short rest recharges Pact and Fighter counters but no other s
     await deny(patch({ ...rest, usesUsed: { ...rest.usesUsed, [key]: 0 } }));
   }
   await allow(patch(rest));
+});
+
+const hunterKey = "progression.secondary.Ranger.hunterChoices";
+const hunterSwap = { prey: "Horde Breaker", defense: "Multiattack Defense" };
+const secondaryHunter = (ranger, fighter = 4) => ({
+  ...base, ruleset: "5e-2024", level: fighter + ranger + 1,
+  progression: { order: ["Fighter", "Ranger", "Warlock"], last: "Warlock",
+    levels: { Fighter: fighter, Ranger: ranger, Warlock: 1 },
+    secondary: { Ranger: { subclass: "Hunter", features: [], spells: ["Alarm"],
+      hunterChoices: { prey: "Colossus Slayer", ...(ranger >= 7 && { defense: "Escape the Horde" }) } },
+      Warlock: { features: [], spells: [] } } },
+  usesUsed: { "Action Surge": 1, "Second Wind": 2, "Favored Enemy": 1, custom: 2 },
+  slotsUsed: { pact: 1, 1: 1 },
+});
+
+test("secondary Hunter short rest isolates the Ranger row, class level and recharge", async () => {
+  await seed(secondaryHunter(3));
+  const picks = { prey: hunterSwap.prey };
+  const rest = { [hunterKey]: picks, hunterRestAt: serverTimestamp(),
+    slotsUsed: { pact: 0, 1: 1 }, "usesUsed.Action Surge": 0, "usesUsed.Second Wind": 1 };
+  await deny(patch({ [hunterKey]: picks }));
+  await deny(patch({ [hunterKey]: picks }, "dm"));
+  for (const bad of [hunterSwap, { prey: "Giant Killer" }, { ...picks, extra: true }, {}, deleteField()]) {
+    await deny(patch({ ...rest, [hunterKey]: bad }));
+  }
+  for (const change of [{ hunterRestAt: Timestamp.fromMillis(7) }, { hunterChoices: picks },
+    { "progression.levels.Ranger": 7 }, { "progression.order": ["Fighter", "Ranger"] },
+    { "progression.last": "Ranger" }, { "progression.secondary.Warlock.features": ["Alert"] },
+    { "progression.secondary.Ranger.spells": [] }, { "progression.secondary.Ranger.subclass": "Other" },
+    { level: 9 }, { "usesUsed.Second Wind": 0 }, { "usesUsed.Favored Enemy": 0 }, { slotsUsed: {} }]) {
+    await deny(patch({ ...rest, ...change }));
+  }
+  await allow(patch(rest));
+  await allow(patch({ hunterRestAt: serverTimestamp() }));
+});
+
+for (const [starter, unlock] of [["Cleric", 2], ["Paladin", 3]]) {
+  test("secondary Hunter short rest recharges only the correct " + starter + " starter counter", async () => {
+    const other = starter === "Cleric" ? "Paladin" : "Cleric";
+    const hero = secondaryHunter(3);
+    const sheet = level => ({ ...hero, className: starter, level: level + 6,
+      usesUsed: { "Channel Divinity": 2, ["Channel Divinity:" + starter]: 2, ["Channel Divinity:" + other]: 2 },
+      progression: { order: [starter, "Ranger", other], last: other, levels: { [starter]: level, Ranger: 3, [other]: 3 },
+        secondary: { Ranger: hero.progression.secondary.Ranger, [other]: { features: [], spells: [] } } } });
+    const rest = { hunterRestAt: serverTimestamp(), "usesUsed.Channel Divinity": 1,
+      ["usesUsed.Channel Divinity:" + other]: 1, [hunterKey]: { prey: hunterSwap.prey } };
+    await seed(sheet(unlock - 1));
+    await deny(patch(rest));
+    await seed(sheet(unlock));
+    await deny(patch({ ...rest, ["usesUsed.Channel Divinity:" + starter]: 1 }));
+    await deny(patch({ ...rest, "usesUsed.Channel Divinity": 0 }));
+    await allow(patch(rest));
+    await allow(patch({ hunterRestAt: serverTimestamp(), "usesUsed.Channel Divinity": 0 }));
+  });
+}
+
+test("secondary Hunter long rest respects policy, membership, complete picks and daily resets", async () => {
+  await seed(secondaryHunter(7));
+  await settings({ settings: { multiclass: false, rest: { playersMayRest: false } } });
+  const rest = { [hunterKey]: hunterSwap, hunterRestAt: serverTimestamp(), slotsUsed: {},
+    currentHp: 10, tempHp: 0, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  await deny(patch(rest));
+  await deny(patch(rest, "other"));
+  for (const bad of [{ prey: hunterSwap.prey }, { ...hunterSwap, defense: "Steel Will" },
+    { ...hunterSwap, multiattack: "Volley" }]) {
+    await deny(patch({ ...rest, [hunterKey]: bad }, "dm"));
+  }
+  await deny(patch({ ...rest, usesUsed: {} }, "dm"));
+  await deny(patch({ ...rest, "progression.secondary.Ranger.skill": "Nature" }, "dm"));
+  await allow(patch(rest, "dm"));
+  await settings({ members: ["dm", "other"] });
+  await deny(patch({ ...rest, [hunterKey]: { ...hunterSwap, defense: "Escape the Horde" } }, "dm"));
+});
+
+test("secondary Hunter requires a revised, active Ranger track and never repairs outside rest", async () => {
+  const valid = secondaryHunter(7);
+  const rest = { [hunterKey]: hunterSwap, hunterRestAt: serverTimestamp() };
+  const other = secondaryHunter(7);
+  other.progression.secondary.Ranger.subclass = "Other";
+  const dormant = secondaryHunter(7);
+  dormant.progression.order = ["Fighter", "Warlock"];
+  for (const invalid of [{ ...valid, ruleset: "5e-2014" }, other, dormant, secondaryHunter(21)]) {
+    await seed(invalid, null);
+    await deny(patch(rest));
+  }
+  await seed(secondaryHunter(2), null);
+  await deny(patch({ ...rest, [hunterKey]: { prey: hunterSwap.prey } }));
+  delete valid.progression.secondary.Ranger.hunterChoices;
+  await seed(valid, null);
+  await deny(patch({ [hunterKey]: hunterSwap }));
+  await deny(patch({ ...rest, [hunterKey]: { prey: hunterSwap.prey } }));
+  await allow(patch(rest));
+});
+
+test("secondary Hunter transaction detects a different Ranger level or newer unchanged rest", async () => {
+  await import("./ts-hooks.mjs");
+  const { commitHunterChoice, hunterSnapshot } = await import("../src/lib/hunterPlay.ts");
+  const target = ref("player");
+  await seed(secondaryHunter(3));
+  const snapshot = async () => hunterSnapshot((await getDoc(target)).data(), target.id);
+  const stale = await snapshot();
+  await seed(secondaryHunter(4, 3)); // Same total level, subclass and prey.
+  const swap = expected => commitHunterChoice(target, expected, { prey: hunterSwap.prey }, "short", () => ({}));
+  await assert.rejects(swap(stale), /nicht mehr aktuell/);
+  const current = await snapshot();
+  await commitHunterChoice(target, current, { prey: "Colossus Slayer" }, "short", () => ({}));
+  await assert.rejects(swap(current), /nicht mehr aktuell/);
+  await swap(await snapshot());
+  const sheet = (await getDoc(target)).data();
+  assert.deepEqual(sheet.progression.secondary.Ranger.hunterChoices, { prey: hunterSwap.prey });
+  assert.equal(sheet.hunterChoices, undefined);
 });
 
 test("2014 mixed dice choice clears Ki but cannot remove daily or custom uses", async () => {

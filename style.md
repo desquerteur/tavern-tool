@@ -391,3 +391,6 @@ step and repeat the list and selected spells in the review.
 
 ### Class-specific mastery exchanges
 Use one native disclosure per class in the tall Long Rest sheet, first open. Gold (`--gold`) summary, inherited type at weight 700, 44px minimum height and 12px vertical padding. Reuse the mastery chips, selection count, validation message and single rest confirmation.
+
+### Secondary Hunter rests
+Reuse the primary Hunter fieldset and select styling in both rest sheets. Keep the alternative rest action above confirmation, with muted explanatory text and inline alerts for incomplete selections. On the features tab, label each unlocked selection using the existing bold body style.

@@ -374,13 +374,29 @@ service cloud.firestore {
         && signedIn() && changed().hasAny(['spells','progression'])
         && wizardRestWrite(uid, resource.data, request.resource.data, changed());
 
-      function hunterRestChoices(d) {
-        let next = d.get('hunterChoices', {});
-        let old = resource.data.get('hunterChoices', {});
+      function hunterRestChoices(before, after, level) {
+        let next = after.get('hunterChoices', {});
+        let old = before.get('hunterChoices', {});
         return next is map && next.keys().hasOnly(['prey', 'defense']) && next.keys().hasAll(old.keys())
           && (!('prey' in next) || next.prey in ['Colossus Slayer', 'Horde Breaker'])
-          && (!('defense' in next) || (hunterLevel(d) >= 7
+          && (!('defense' in next) || (level >= 7
             ? next.defense in ['Escape the Horde', 'Multiattack Defense'] : 'defense' in old && next.defense == old.defense));
+      }
+      // A secondary exchange may fill missing picks, but must leave a complete
+      // selection for the stored Ranger level. Keeping the track intact is legal.
+      function secondaryHunterRest(before, next) {
+        let prior = before.progression;
+        let level = prior.levels.Ranger;
+        let old = prior.secondary.Ranger;
+        let row = next.secondary.Ranger;
+        return 'Ranger' in prior.order && old.subclass == 'Hunter'
+          && level is int && level >= 3 && level < before.level && before.level <= 20
+          && next.diff(prior).affectedKeys().hasOnly(['secondary'])
+          && next.secondary.diff(prior.secondary).affectedKeys().hasOnly(['Ranger'])
+          && row.diff(old).affectedKeys().hasOnly(['hunterChoices'])
+          && (row == old || row.hunterChoices.keys().hasAll(level >= 7 ? ['prey','defense'] : ['prey']))
+          && (level >= 7 || !('defense' in row.get('hunterChoices', {})))
+          && hunterRestChoices(old, row, level);
       }
       // A revised Hunter can also have other classes. Limit the rest write to
       // short-rest counters of those classes, without changing unrelated play state.
@@ -391,15 +407,18 @@ service cloud.firestore {
         let old = before.get('usesUsed', {});
         let keys = next.diff(old).affectedKeys();
         let levels = before.get('progression', {}).get('levels', {});
-        return keys.hasOnly(['Adrenaline Rush','Rage','Bardic Inspiration','Channel Divinity:Cleric',
-            'Channel Divinity:Paladin','Wild Shape','Second Wind','Action Surge','Focus Points'])
+        // The starting class keeps the unsuffixed counter even if both classes qualify.
+        let cleric = before.className == 'Cleric' ? 'Channel Divinity' : 'Channel Divinity:Cleric';
+        let paladin = before.className == 'Paladin' ? 'Channel Divinity' : 'Channel Divinity:Paladin';
+        return keys.hasOnly(['Adrenaline Rush','Rage','Bardic Inspiration',cleric,paladin,
+            'Wild Shape','Second Wind','Action Surge','Focus Points'])
           && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
           && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)
           && hunterRecharge(keys,'Action Surge',levels.get('Fighter',0) >= 2,0)
           && hunterRecharge(keys,'Focus Points',levels.get('Monk',0) >= 2,0)
           && hunterPartial(keys,'Rage','Barbarian' in levels,old)
-          && hunterPartial(keys,'Channel Divinity:Cleric',levels.get('Cleric',0) >= 2,old)
-          && hunterPartial(keys,'Channel Divinity:Paladin',levels.get('Paladin',0) >= 3,old)
+          && hunterPartial(keys,cleric,levels.get('Cleric',0) >= 2,old)
+          && hunterPartial(keys,paladin,levels.get('Paladin',0) >= 3,old)
           && hunterPartial(keys,'Wild Shape',levels.get('Druid',0) >= 2,old)
           && hunterPartial(keys,'Second Wind','Fighter' in levels,old);
       }
@@ -407,9 +426,9 @@ service cloud.firestore {
         return !(name in keys) || (eligible && old[name] is int && old[name] > 0
           && request.resource.data.usesUsed[name] == old[name] - 1);
       }
-      function hunterShortRest(before, after) {
+      function hunterShortRest(before, after, field) {
         let keys = changed();
-        return keys.hasOnly(['hunterChoices','hunterRestAt','updatedAt','usesUsed','slotsUsed'])
+        return keys.hasOnly([field,'hunterRestAt','updatedAt','usesUsed','slotsUsed'])
           && (!('usesUsed' in keys) || hunterRestUses(before, after.usesUsed))
           && (!('slotsUsed' in keys) || ('Warlock' in before.get('progression',{}).get('levels',{})
             && after.slotsUsed.pact == 0
@@ -421,16 +440,20 @@ service cloud.firestore {
         let before = resource.data;
         let after = request.resource.data;
         let cid = before.get('campaignId', null);
-        return edition(before) == '5e-2024' && hunterLevel(before) >= 3
+        let primary = before.className == 'Ranger';
+        let field = primary ? 'hunterChoices' : 'progression';
+        return edition(before) == '5e-2024'
           && after.get('hunterRestAt', null) == request.time
           && ((isOwner(uid) && maySelfRest(uid, cid))
             || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
-          && (hunterShortRest(before, after)
-            || (changed().hasOnly(['hunterChoices', 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
+          && (hunterShortRest(before, after, field)
+            || (changed().hasOnly([field, 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
                 'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
               && after.get('slotsUsed', null) == {} && restedUses(before, after)
               && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
-          && hunterRestChoices(after);
+          && (primary
+            ? hunterLevel(before) >= 3 && hunterRestChoices(before, after, hunterLevel(before))
+            : secondaryHunterRest(before, after.progression));
       }
 
       // This separate route can never carry a level-up/rebuild or another subclass's state.

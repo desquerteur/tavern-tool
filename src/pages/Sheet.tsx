@@ -26,8 +26,8 @@ import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpel
 import { checkAdvancement, lockedHpValue, staleAdvancement, XP_TABLE, levelReleased } from "../lib/advancement";
 import { commitAdvancement, hpLock } from "../lib/advancementPlay";
 import { HunterChoice } from "../components/HunterChoice";
-import { commitHunterChoice, hunterChoiceResult, hunterSnapshot } from "../lib/hunterPlay";
-import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, type HunterChoices } from "../rules/rangerHunter";
+import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hunterPlay";
+import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, recoverLandSlots, landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -246,6 +246,10 @@ export default function Sheet() {
     setMasteryDialog(undefined);
     setMasteryExpected(undefined);
     setMasteryDraft({});
+    setHunterDialog(undefined);
+    hunterExpected.current = undefined;
+    setHunterDraft({});
+    setSheet("");
     setLandDialog(undefined);
     if (isDemo) { setC(id === "demo-caster" ? DEMO_CASTER : DEMO_CHARACTER); return; }
     if (!ownerUid || !id) return;
@@ -372,9 +376,12 @@ export default function Sheet() {
     ? restTracks.some(t => !validMasterySwap(t.className, t.original, masteryDraft[t.className]))
     : fillDraft.length <= masteries.length || !masteries.every(id => fillDraft.includes(id));
   const carriedWeapons = items.flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
-  const hunterOptions = hunterGroups(primary);
-  const hunterMissing = hunterOptions.filter(group => !hunterPick(group, c.hunterChoices));
-  const hunterCanSwap = revisedHunter(primary);
+  const ranger = paths.find(t => t.className === "Ranger");
+  const hunterOptions = ranger ? hunterGroups(ranger) : [];
+  const hunterMissing = hunterGroups(primary).filter(group => !hunterPick(group, c.hunterChoices));
+  const hunterCanSwap = !!ranger && revisedHunter(ranger);
+  const hunterChanged = hunterCanSwap && !sameHunterChoices(hunterDraft, ranger.hunterChoices);
+  const hunterIncomplete = hunterChanged && c.className !== "Ranger" && hunterOptions.some(g => !hunterPick(g, hunterDraft));
   const terrains = landTerrains(R.id, c.className, classLevel, c.subclass);
   const revisedTerrain = revisedLand(primary);
   const hasRestChoice = revisedTerrain && !!c.campaignId && c.landRestCampaign === c.campaignId;
@@ -690,7 +697,7 @@ export default function Sheet() {
   const shortRestCost = Object.entries(restSlots).reduce((sum, [key, count]) => sum + Number(key) * count, 0);
   const prepareHunterChoice = () => {
     hunterExpected.current = hunterSnapshot(c, id);
-    setHunterDraft(c.hunterChoices ?? {});
+    setHunterDraft(ranger?.hunterChoices ?? {});
     setHunterError("");
   };
   const openShortRest = () => {
@@ -710,7 +717,8 @@ export default function Sheet() {
   };
   const finishShortRest = async () => {
     if (!mayRest || shortRestBusy || hunterBusy) return;
-    if (hunterCanSwap) { await finishHunterChoice("short"); return; }
+    if (hunterCanSwap && !shortRestCost) { await finishHunterChoice("short"); return; }
+    if (hunterChanged) return;
     if (shortRestCost) {
       setShortRestBusy(true);
       setShortRestError("");
@@ -887,7 +895,7 @@ export default function Sheet() {
   };
   const finishHunterChoice = async (mode: "short" | "long" | "repair") => {
     const expected = hunterExpected.current;
-    if (!canEditHunter || hunterBusy || !expected || (mode !== "repair" && !mayRest)) return;
+    if (!canEditHunter || hunterBusy || !expected || (mode !== "repair" && (!mayRest || hunterIncomplete))) return;
     setHunterBusy(true);
     setHunterError("");
     const restPatch = (current: Sheet): Partial<Sheet> => {
@@ -901,8 +909,7 @@ export default function Sheet() {
     };
     try {
       if (isDemo || !ownerUid) {
-        const choices = hunterChoiceResult(c, hunterDraft, mode);
-        patch({ ...restPatch(c), ...(Object.keys(choices).length && { hunterChoices: choices }) });
+        patch({ ...restPatch(c), ...hunterChoicePatch(c, hunterDraft, mode) });
       } else {
         await commitHunterChoice(characterRef(ownerUid, id), expected, hunterDraft, mode, restPatch);
         if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["hunterChoices"], {
@@ -1799,7 +1806,7 @@ export default function Sheet() {
         : c.sporesPackId && <p className="muted">TCE-Import in diesem Bogen nicht verfügbar. Automatische Sporen-Vorteile sind deaktiviert.</p>}
       {classFeatures.length === 0 && <p className="muted">Keine Klassenmerkmale bekannt.</p>}
       {classFeatures.map((f) => {
-        const group = f.subclass ? hunterOptions.find(option => option.label === f.name) : undefined;
+        const group = primary.className === "Ranger" && f.subclass ? hunterOptions.find(option => option.label === f.name) : undefined;
         const pick = group && hunterPick(group, c.hunterChoices);
         return (
           <details key={`${f.level}-${f.name}`} className="sh-feature">
@@ -1825,7 +1832,10 @@ export default function Sheet() {
           <h4 className="sh-sub">{t.className} {t.level}{t.subclass && " · " + t.subclass}</h4>
           {skills.length > 0 && <p className="muted">{skills.join(" · ")}</p>}
           {t.weaponMasteries?.length ? <p>Weapon Mastery: {t.weaponMasteries.map(k => masteryWeapon(k)?.name ?? k).join(", ")}</p> : null}
-          {t.hunterChoices && <p>Hunter: {Object.values(t.hunterChoices).join(" · ")}</p>}
+          {t.className === "Ranger" && hunterOptions.map(group => {
+            const pick = hunterPick(group, t.hunterChoices);
+            return <p key={group.key}><strong>{group.label}:</strong> {pick ?? "Noch nicht gewählt"}</p>;
+          })}
           {t.landTerrain && <p>Circle of the Land: {t.landTerrain}</p>}
           {R.featuresFor(t.className, t.level, t.subclass).map(f =>
             <details key={f.level + f.name} className="sh-feature">
@@ -2209,7 +2219,7 @@ export default function Sheet() {
                   disabled={shortRestBusy || hunterBusy || !mayRest || (dice?.spent[Number(size)] ?? hitDiceUsed) >= total || c.currentHp >= effectiveMaxHp}>
                   Hit Die würfeln (1d{size}{fmtMod(mod(abil.con))})</button>)}
             {shortRestBudget > 0 && (
-              <fieldset className="sh-recovery" disabled={shortRestBusy || !mayRest}>
+              <fieldset className="sh-recovery" disabled={shortRestBusy || hunterBusy || hunterChanged || !mayRest}>
                 <legend>Natural Recovery · Spell Slots</legend>
                 {usesUsed[LAND_SLOT_RECOVERY]
                   ? <small className="muted">Verbraucht bis zur nächsten langen Rast.</small>
@@ -2234,14 +2244,20 @@ export default function Sheet() {
                   </>}
               </fieldset>
             )}
-            {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || !mayRest}>
+            {hunterCanSwap && shortRestOptions.length > 0 && <p className="muted">
+              Wähle für diese Rast entweder Natural Recovery oder einen Wechsel der Hunter-Optionen.
+            </p>}
+            {hunterCanSwap && <fieldset className="sh-hunter-options" disabled={hunterBusy || shortRestBusy || shortRestCost > 0 || !mayRest}>
               <legend>Hunter · Optionen behalten oder wechseln</legend>
               <HunterChoice groups={hunterOptions} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
             </fieldset>}
+            {hunterChanged && shortRestOptions.length > 0 && <button disabled={hunterBusy}
+              onClick={() => setHunterDraft(ranger?.hunterChoices ?? {})}>Hunter-Auswahl zurücksetzen</button>}
+            {hunterIncomplete && <p role="alert">Bitte wähle alle verfügbaren Hunter-Optionen.</p>}
             {(hunterCanSwap && hunterError) && <p role="alert">{hunterError}</p>}
             {shortRestError && <p role="alert">{shortRestError}</p>}
             {!mayRest && <p role="alert">Rasten löst der Spielleiter aus.</p>}
-            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || shortRestCost > shortRestBudget}
+            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete || (hunterChanged && shortRestCost > 0) || shortRestCost > shortRestBudget}
               onClick={finishShortRest}>Rast beenden</button>
             <small className="muted">{hasPact(c) ? "Pact Slots und " : ""}Fähigkeiten werden gemäß ihrer Rastregel erneuert.</small>
           </div>
@@ -2373,8 +2389,11 @@ export default function Sheet() {
               <legend>{hunterDialog === "long" ? "Hunter · Optionen behalten oder wechseln" : "Fehlende Optionen wählen"}</legend>
               <HunterChoice groups={hunterDialog === "long" ? hunterOptions : hunterMissing} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
             </fieldset>
+            {hunterDialog === "long" && revisedTerrain && <button disabled={hunterBusy || !mayRest}
+              onClick={() => { setHunterDialog(undefined); openLand("rest"); }}>Stattdessen: Circle of the Land</button>}
+            {hunterIncomplete && <p role="alert">Bitte wähle alle verfügbaren Hunter-Optionen.</p>}
             {hunterError && <p role="alert">{hunterError}</p>}
-            <button className="primary" disabled={hunterBusy || (hunterDialog === "long" ? !mayRest
+            <button className="primary" disabled={hunterBusy || (hunterDialog === "long" ? !mayRest || hunterIncomplete
               : hunterMissing.some(group => !hunterPick(group, hunterDraft)))} onClick={() => void finishHunterChoice(hunterDialog)}>
               {hunterDialog === "long" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>

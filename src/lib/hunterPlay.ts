@@ -1,17 +1,22 @@
 import { runTransaction, serverTimestamp, type DocumentReference } from "firebase/firestore";
+import { projectClass } from "../rules/multiclass";
 import { addHunterChoices, hunterGroups, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import type { Character } from "./types";
 
+type HunterMode = "short" | "long" | "repair";
+
 export function hunterSnapshot(c: Character, characterId = c.id) {
+  const ranger = c.className === "Ranger" || c.progression?.levels.Ranger ? projectClass(c, "Ranger") : undefined;
   return {
     characterId, owner: c.ownerId, campaign: c.campaignId ?? null, level: c.level, ruleset: c.ruleset, className: c.className,
-    subclass: c.subclass, choices: c.hunterChoices, restAt: c.hunterRestAt,
+    subclass: c.subclass, rangerLevel: ranger?.level, rangerSubclass: ranger?.subclass,
+    choices: ranger?.hunterChoices, restAt: c.hunterRestAt,
   };
 }
 
 export function commitHunterChoice<T extends Character>(
   target: DocumentReference, expected: ReturnType<typeof hunterSnapshot>, draft: HunterChoices,
-  mode: "short" | "long" | "repair", restPatch: (current: T) => Partial<T>,
+  mode: HunterMode, restPatch: (current: T) => Partial<T>,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as T | undefined;
@@ -20,22 +25,25 @@ export function commitHunterChoice<T extends Character>(
     if ((expected.characterId && target.id !== expected.characterId) || actual.owner !== expected.owner
       || actual.campaign !== expected.campaign || actual.level !== expected.level || actual.ruleset !== expected.ruleset
       || actual.className !== expected.className || actual.subclass !== expected.subclass
+      || actual.rangerLevel !== expected.rangerLevel || actual.rangerSubclass !== expected.rangerSubclass
       || !sameHunterChoices(actual.choices, expected.choices)
       || (actual.restAt ? !expected.restAt || !actual.restAt.isEqual(expected.restAt) : expected.restAt !== undefined)) {
       throw new Error("Die Hunter-Auswahl ist nicht mehr aktuell. Öffne sie erneut.");
     }
-    const choices = hunterChoiceResult(current, draft, mode);
+    const choicePatch = hunterChoicePatch(current, draft, mode);
     tx.update(target, {
       ...(mode !== "repair" && restPatch(current)),
       ...(mode !== "repair" && { hunterRestAt: serverTimestamp() }),
-      ...(!sameHunterChoices(choices, current.hunterChoices) && { hunterChoices: choices }),
+      ...choicePatch,
       updatedAt: Date.now(),
     });
   });
 }
 
-export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: "short" | "long" | "repair") {
-  if (c.progression) c = { ...c, level: c.progression.levels.Ranger ?? 0 };
+export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: HunterMode) {
+  const secondary = c.className !== "Ranger";
+  if (secondary && mode === "repair") throw new Error("Hunter-Auswahl nur bei einer Rast verfügbar.");
+  c = projectClass(c, "Ranger");
   const groups = hunterGroups(c);
   if (!groups.length || (mode !== "repair" && !revisedHunter(c))) throw new Error("Hunter-Auswahl nicht verfügbar.");
   const choices = { ...addHunterChoices(c, c.hunterChoices, draft) };
@@ -47,5 +55,19 @@ export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: "sh
   } else if (groups.some(group => !hunterPick(group, choices))) {
     throw new Error("Bitte die fehlenden Hunter-Entscheidungen wählen.");
   }
+  if (secondary && !sameHunterChoices(choices, c.hunterChoices)
+    && (Object.keys(choices).length !== groups.length || groups.some(group => !hunterPick(group, choices)))) {
+    throw new Error("Bitte alle freigeschalteten Hunter-Optionen wählen.");
+  }
   return choices;
+}
+
+/** Rebuild from the transaction's latest sheet, never from the projected Ranger. */
+export function hunterChoicePatch(c: Character, draft: HunterChoices, mode: HunterMode): Partial<Character> {
+  const hunterChoices = hunterChoiceResult(c, draft, mode);
+  if (c.className === "Ranger") return sameHunterChoices(hunterChoices, c.hunterChoices) ? {} : { hunterChoices };
+  const progression = c.progression!;
+  const ranger = progression.secondary.Ranger;
+  if (sameHunterChoices(hunterChoices, ranger.hunterChoices)) return {};
+  return { progression: { ...progression, secondary: { ...progression.secondary, Ranger: { ...ranger, hunterChoices } } } };
 }
