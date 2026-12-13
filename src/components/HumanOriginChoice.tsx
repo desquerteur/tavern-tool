@@ -1,6 +1,6 @@
 import { FEATS } from "../data/feats";
 import { SKILLS } from "../data/srd";
-import { HUMAN_TOOLS, humanInitiateLists, humanOriginOptions, type OriginDraft } from "../rules/humanOrigin";
+import { backgroundTool, HUMAN_TOOLS, humanInitiateLists, humanOriginOptions, type OriginDraft } from "../rules/humanOrigin";
 import { MagicInitiateChoice } from "./MagicInitiateChoice";
 
 export function HumanOriginChoice({ value, onChange, background, features, skills, tools, problem, optional }: {
@@ -10,8 +10,7 @@ export function HumanOriginChoice({ value, onChange, background, features, skill
   const options = humanOriginOptions(background, features);
   const lists = humanInitiateLists(background);
   const selected = value?.feat === "Skilled" ? [...value.skills, ...value.tools] : [];
-  const blocked = [...tools, ...(background === "Criminal" ? ["Thieves’ Tools"]
-    : ["Acolyte", "Sage"].includes(background) ? ["Calligrapher’s Supplies"] : [])];
+  const blocked = [...tools, backgroundTool(background)];
   function choose(feat: string) {
     if (feat === "Magic Initiate") onChange({ feat, picks: {} });
     else if (feat === "Skilled") onChange({ feat, skills: [], tools: [] });

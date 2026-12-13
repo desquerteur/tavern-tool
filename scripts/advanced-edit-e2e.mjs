@@ -45,7 +45,8 @@ try {
     maxHp: 173, currentHp: 151, tempHp: 7, ac: 18, speed: 30,
     skillProficiencies: ["Athletics", "Intimidation", "History", "Insight", "Perception"], savingThrows: ["str", "con"],
     features: ["Second Wind", "Savage Attacker (Feat)", "Defense (Fighting Style)", "Grappler (Feat)",
-      "Boon of Combat Prowess (Feat)"],
+      "Boon of Combat Prowess (Feat)", "Skilled (Feat)", "Skilled 4: Arcana, Lyre, Religion",
+      "Skilled (Feat)", "Skilled 6: Medicine, Lute, Nature"],
     spells: [], equipment: ["Rope"], items: [{ id: "kit", name: "Torch", qty: 3, category: "gear" }],
     coins: { gp: 19 }, notes: "",
   };
@@ -171,6 +172,7 @@ try {
   assert.equal(Number(lowered.abilities.mapValue.fields.dex.integerValue), 15);
   const tags = lowered.features.arrayValue.values.map(v => v.stringValue);
   assert(tags.includes("Alert (Feat)"));
+  assert(!tags.some(t => t.startsWith("Skilled ")), "no bare or structured Skilled grants below level 4");
   assert(tags.includes("Archery (Fighting Style)"));
   for (const tag of ["Defense (Fighting Style)", "Grappler (Feat)", "Boon of Combat Prowess (Feat)"]) {
     assert(!tags.includes(tag), tag);

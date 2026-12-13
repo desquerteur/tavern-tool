@@ -1,4 +1,4 @@
-import { classAdvance, INSTRUMENTS, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
+import { classAdvance, type ClassAdvance, type EntryPicks } from "../lib/classAdvance";
 import type { Character } from "../lib/types";
 import { MULTICLASS_REQ } from "../rules/common";
 import type { AdvancementPolicy } from "../rules/multiclass";
@@ -74,12 +74,12 @@ export function ClassAdvanceTraining({ advance, picks, onChange }: {
           </select>
         </label>
       ) : <p className="muted">Du bist bereits in allen verfügbaren Fertigkeiten geübt.</p>)}
-      {training.instrument && <label>Musikinstrument
+      {training.instrument && (advance.instrumentOptions.length ? <label>Musikinstrument
         <select value={picks.instrument ?? ""} onChange={e => onChange({ ...picks, instrument: e.target.value })}>
           <option value="">Instrument wählen…</option>
-          {INSTRUMENTS.map(s => <option key={s}>{s}</option>)}
+          {advance.instrumentOptions.map(s => <option key={s}>{s}</option>)}
         </select>
-      </label>}
+      </label> : <p className="muted">Du beherrschst bereits alle verfügbaren Instrumente.</p>)}
       {!training.proficiencies.length && training.skill === "none" && <p className="muted">Keine zusätzlichen Übungen beim Einstieg.</p>}
     </div>
   );

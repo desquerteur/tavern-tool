@@ -365,3 +365,11 @@ casting ability and wrapping 40px selection chips below the chosen style.
 Keep the unchanged pick visible but disabled during an exchange. Show the
 old and new spell with an arrow and a local reset. Use BW and DW badges
 with full titles on the corresponding class's spell rows.
+
+### Skilled at level-up
+
+Use the existing Origin fieldset below the feat rows. Keep three 44px
+selects in a single column; group skills and tools within each. The legend
+shows the count, and the review lists the choices in selection order.
+In the sheet's Features tab, show the granting class level alongside Skilled.
+Use the existing proficiency dot and modifier treatment in Skills.

@@ -1,3 +1,4 @@
+import { checkSkilled } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
@@ -32,6 +33,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
+    checkSkilled(rules, current, { ...current, ...patch }, patch.level === undefined ? "subclass" : "advance");
     checkWarriorStyle(rules.id, current, { ...current, ...patch }, patch.level === undefined ? "subclass" : "advance");
     checkFighterStyles(rules.id, current, { ...current, ...patch }, patch.level === undefined ? "subclass" : "advance");
     checkOrders(rules, current, { ...current, ...patch }, patch.level === undefined ? "none" : patch.progression?.last ?? current.className);

@@ -21,6 +21,11 @@ export const HUMAN_TOOLS: readonly string[] = [
   "Shawm", "Viol", "Navigator’s Tools", "Poisoner’s Kit", "Thieves’ Tools",
 ];
 
+export function backgroundTool(name: string) {
+  return name === "Criminal" ? "Thieves’ Tools"
+    : name === "Acolyte" || name === "Sage" ? "Calligrapher’s Supplies" : undefined;
+}
+
 export function classTools(name: string) {
   return name === "Rogue" ? ["Thieves’ Tools"] : name === "Druid" ? ["Herbalism Kit"] : [];
 }
@@ -56,8 +61,7 @@ export function humanOriginProblem(value: HumanOrigin | undefined, background: s
     if (skills.some(s => typeof s !== "string" || !Object.hasOwn(SKILLS, s) || otherSkills.includes(s) || fixedSkills.includes(s))) {
       return "Wähle für Skilled nur verfügbare Fertigkeiten, die du noch nicht beherrschst.";
     }
-    const fixedTool = background === "Criminal" ? "Thieves’ Tools"
-      : background === "Acolyte" || background === "Sage" ? "Calligrapher’s Supplies" : undefined;
+    const fixedTool = backgroundTool(background);
     if (tools.some(t => !HUMAN_TOOLS.includes(t) || t === fixedTool || otherTools.includes(t))) {
       return "Wähle für Skilled nur verfügbare Werkzeuge, die du noch nicht beherrschst.";
     }

@@ -17,7 +17,7 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style | Extra skills and some feat spells |
+| Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Lessons choices and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
@@ -438,9 +438,34 @@ restrictions apply. The 2014 rules are unchanged.
   and spent free cast stay with the grant. Resetting one choice does not
   cancel the other. The summary identifies both sources before saving.
 
-Other acquisition paths (Lessons, later feats) and retrofitting multiclass
-sheets are not automated. Browser checks: `scripts/human-origin-e2e.mjs`,
+Other Magic Initiate acquisition paths (Lessons, later feats) and retrofitting
+multiclass sheets are not automated. Browser checks: `scripts/human-origin-e2e.mjs`,
 `scripts/human-spells-e2e.mjs`, `scripts/human-swap-e2e.mjs` and `scripts/magic-initiate-e2e.mjs`.
+
+## Skilled at level-up (2024)
+
+SRD 5.2.1, p. 87. In place of a qualifying ability increase, choose Skilled
+and three distinct proficiencies in any mix of skills and tools. Each repeat
+has its own class-level record plus one ordinary feat marker, so campaign
+feat restrictions still apply. The granting class owns the record. Changing
+the draft back to an ability increase discards the feat from the review and
+save. On multiclass sheets, the class level determines eligibility and total
+level determines the proficiency bonus.
+
+Trained skills count for checks, passive scores, later Expertise and further
+multiclass training. Existing base proficiencies, fixed background choices,
+Human Versatile, earlier recorded grants, secondary class picks and recorded
+instruments are excluded from the available choices. Tool training is not
+inventory. Variable choices not stored as proficiencies, such as a gaming
+set, still require table review. The Builder retains earned grants on a
+same-class edit and drops grants above a rebuilt level. DM approval rechecks
+training conflicts and lost Expertise prerequisites.
+
+Legacy unqualified markers and Lessons of the First Ones are not interpreted
+as three automatic picks. As for styles, Firestore controls the feature list
+as a whole; the client validates the internal records. Covered by
+`tests/skilled.test.ts`, `scripts/skilled-e2e.mjs` and
+`scripts/advanced-edit-e2e.mjs` with demo accounts only.
 
 ## Verification
 

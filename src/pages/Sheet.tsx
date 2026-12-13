@@ -11,6 +11,7 @@ import { MysticArcanum } from "../components/MysticArcanum";
 import { canRecall, recallCost, RECALL } from "../rules/featEligibility";
 import { MetamagicPlay } from "../components/MetamagicPlay";
 import { metaSpend, pointKey } from "../rules/metamagic";
+import { skilledTraining } from "../rules/skilled";
 import { warriorCantrips } from "../rules/warriorStyle";
 import { invocationEffects, invocationDraft, invocationProblem } from "../rules/invocations";
 import { CustomBackgroundSummary } from "../components/CustomBackground";
@@ -381,9 +382,7 @@ export default function Sheet() {
   const warlock = paths.find(t => t.className === "Warlock");
   const passiveInvocations = invocationEffects(R, warlock ?? primary);
   const invocations = invocationEffects(R, sourceClass);
-  const skillProfs = [...new Set([...(c.skillProficiencies ?? []), ...passiveInvocations.skills,
-    ...(human?.feat === "Skilled" ? human.skills : []),
-    ...Object.values(c.progression?.secondary ?? {}).flatMap(t => t.skill ? [t.skill] : [])])];
+  const skillProfs = [...new Set([...skilledTraining(R, c).skills, ...passiveInvocations.skills])];
   const saves = c.savingThrows ?? [];
   const tempHp = c.tempHp ?? 0;
   const exhaustion = Math.max(0, Math.min(6, c.exhaustion ?? 0));
@@ -1765,6 +1764,8 @@ export default function Sheet() {
   );
 
   const featureLabel = (label: string) => {
+    const grant = R.id === "5e-2024" && /^Skilled (\d+): (.+)$/.exec(label);
+    if (grant) return <><strong>Skilled · Stufe {grant[1]}</strong> · {grant[2]}</>;
     const role = orders.find(o => o && label === orderTitle(o) + ": " + o);
     return role ? <><strong>{label}</strong> · {orderDescription(role)}</> : label;
   };
@@ -1808,7 +1809,7 @@ export default function Sheet() {
             <details key={f.level + f.name} className="sh-feature">
               <summary><span className="sh-lv">Lv {f.level}</span> {f.name}</summary><p className="muted">{f.summary}</p>
             </details>)}
-          {!!extras.length && <ul className="sh-list">{extras.map(f => <li key={f}>{featureLabel(f)}</li>)}</ul>}
+          {!!extras.length && <ul className="sh-list">{extras.map((f, i) => <li key={i + f}>{featureLabel(f)}</li>)}</ul>}
         </section>;
       })}
       {species && (
@@ -1827,7 +1828,7 @@ export default function Sheet() {
       {speciesOnly.length > 0 && (
         <>
           <h4 className="sh-sub">Feats & weitere Merkmale</h4>
-          <ul className="sh-list">{speciesOnly.map((f) => <li key={f}>{featureLabel(f)}</li>)}</ul>
+          <ul className="sh-list">{speciesOnly.map((f, i) => <li key={i + f}>{featureLabel(f)}</li>)}</ul>
         </>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
+import { checkSkilled } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
@@ -68,6 +69,9 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   const after = { ...current, ...fields };
   if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
     || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();
+  if (rules && ["features", "className", "level", "background", "skillProficiencies", "humanOriginFeat", "species", "expertise"].some(k => k in fields)) {
+    checkSkilled(rules, current, after, "review");
+  }
   if (rules && ("features" in fields || "className" in fields || "level" in fields || "subclass" in fields)) {
     checkFighterStyles(rules.id, current, after, "review");
     checkWarriorStyle(rules.id, current, after, "review");

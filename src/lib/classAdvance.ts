@@ -1,3 +1,4 @@
+import { skilledTraining } from "../rules/skilled";
 import { SKILLS } from "../data/srd";
 import { classStep } from "../rules/classStep";
 import { classLevels, nextProgression, projectClass, spellPools, type AdvancementPolicy } from "../rules/multiclass";
@@ -35,7 +36,8 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
     return sub && sub !== rules.subclassOf(className);
   }))) throw new Error("Multiclassing unterstützt nur SRD-Unterklassen.");
   const current = step.entry ? emptyClass(root, target) : projectClass(root, target);
-  const skills = [...new Set([...(root.skillProficiencies ?? []), ...(root.humanOriginFeat?.feat === "Skilled" ? root.humanOriginFeat.skills : []), ...paths.flatMap(p => p.skill ? [p.skill] : [])])];
+  const { skills, tools } = skilledTraining(rules, root);
+  const instrumentOptions = step.training?.instrument ? INSTRUMENTS.filter(i => !tools.includes(i)) : [];
   const expertise = [...(root.expertise ?? []), ...paths.flatMap(p => p.expertise ?? [])];
   const features = [...(root.features ?? []), ...paths.flatMap(p => p.features)];
   const allowed = step.training?.skill === "any" ? Object.keys(SKILLS)
@@ -43,7 +45,7 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
   const skillOptions = allowed.filter(skill => !skills.includes(skill));
   const trainingDone = ({ skill, instrument }: EntryPicks) =>
     (skillOptions.length ? !!skill && skillOptions.includes(skill) : !skill)
-    && (step.training?.instrument ? !!instrument && INSTRUMENTS.includes(instrument) : !instrument);
+    && (instrumentOptions.length ? !!instrument && instrumentOptions.includes(instrument) : !instrument);
 
   /** A wizard patch is relative to the projected class. Never spread that projection
    * onto the root: its level, choices and starter identity have different owners. */
@@ -65,7 +67,7 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
     return result;
   }
 
-  return { root, current, step, mixed, skills, expertise, features, skillOptions, trainingDone, finish,
+  return { root, current, step, mixed, skills, expertise, features, skillOptions, instrumentOptions, trainingDone, finish,
     previousSlots: spellPools(rules, tracks) };
 }
 

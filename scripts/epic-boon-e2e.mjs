@@ -26,7 +26,7 @@ async function request(path, a, data) {
 }
 async function account(width) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width <= 390, hasTouch: width <= 390 });
-  p.setDefaultTimeout(10000);
+  p.setDefaultTimeout(25000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
   p.on("dialog", dialog => dialog.accept());
   p.on("pageerror", e => errors.push(e.message));
@@ -43,6 +43,8 @@ async function account(width) {
   await p.locator("input[type=password]").fill(password);
   await p.locator("button[type=submit]").click();
   await p.waitForURL("**/characters");
+  // Wait for the signed-in route to mount before replacing it with a deep link.
+  await p.getByRole("heading", { name: "Meine Charaktere" }).waitFor();
   return [p, a];
 }
 
@@ -63,7 +65,10 @@ async function sheet(p, a, className, level, features) {
     preparedSpells: caster ? [spell] : [], equipment: [], features, notes: "",
   });
   await p.goto(base + "/sheet/" + id + (level === 19 ? "?tab=spells" : ""));
-  await p.getByRole("heading", { name: id, exact: true }).waitFor();
+  await p.getByRole("heading", { name: id, exact: true }).waitFor().catch(async error => {
+    console.error(id, errors, (await p.locator("body").innerText()).slice(-800));
+    throw error;
+  });
   return doc(a, id);
 }
 

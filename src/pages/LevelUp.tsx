@@ -1,3 +1,5 @@
+import { SkilledChoice } from "../components/SkilledChoice";
+import { isSkill, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../rules/skilled";
 import { WarriorStyle } from "../components/WarriorStyle";
 import { warriorStyle, withWarriorStyle, type WarriorDraft } from "../rules/warriorStyle";
 import { FighterStyles } from "../components/FighterStyles";
@@ -142,7 +144,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [warriorDraft, setWarriorDraft] = useState<WarriorDraft>({});
   const [fighterDraft, setFighterDraft] = useState<FighterPicks>({});
   const [style, setStyle] = useState<string>();
-  const [expertisePicks, setExpertisePicks] = useState<string[]>([]);
+  const [skilledDraft, setSkilledDraft] = useState<string[]>([]);
+  const [expertiseDraft, setExpertisePicks] = useState<string[]>([]);
   const [metaEdit, setMetaEdit] = useState<string[]>();
   const [arcanumEdit, setArcanumEdit] = useState<string[]>();
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
@@ -214,9 +217,6 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const styleOptions = styleChoices(R.id, c.className, allFeatures);
 
   const expertiseNeed = mode === "level" ? Math.max(0, R.expertiseCount(c.className, next) - (c.expertise?.length ?? 0)) : 0;
-  const skilled = advance?.skills ?? [...(c.skillProficiencies ?? []), ...(root.humanOriginFeat?.feat === "Skilled" ? root.humanOriginFeat.skills : [])];
-  const expertiseOptions = [...skilled, ...(entry.skill ? [entry.skill] : [])].filter((s) =>
-    !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const hasMeta = mode === "level" && c.className === "Sorcerer" && metaCount(R.id, next) > 0;
   const previousMeta = metaKnown(features);
   const metamagic = metaEdit ?? previousMeta;
@@ -236,6 +236,15 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general", ...(f.name === "Grappler" && { ability13: ["str"] }) })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
   const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !ownsChoice(allFeatures, e.name) && (R.id === "5e-2014" || !FEATS.some(f => f.name === e.name)) && !R.feats.some(f => f.name === e.name)) : [];
   const pickedFeat = featOptions.find((f) => f.name === asi.feat);
+  const takingSkilled = R.id === "5e-2024" && asiStep && asi.kind === "feat" && pickedFeat?.name === "Skilled";
+  const training = takingSkilled ? skilledOptions(R, root) : undefined;
+  const skilledDone = !training || validSkilled(skilledDraft, training);
+  const skilled = advance?.skills ?? skilledTraining(R, root).skills;
+  const expertiseOptions = [...skilled, ...(entry.skill ? [entry.skill] : []),
+    ...(takingSkilled ? skilledDraft.filter(isSkill) : [])].filter((s) =>
+    !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
+  // Returning to the ASI or class entry step may remove a draft proficiency.
+  const expertisePicks = expertiseDraft.filter(s => expertiseOptions.includes(s));
 
   const newAbilities: Abilities = useMemo(() => {
     const ab = { ...c.abilities };
@@ -367,7 +376,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       case "subclass": return !!subclass;
       case "asi":
         if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
-        return p.featsAllowed && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
+        return p.featsAllowed && skilledDone && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
           && (!allowOrder || c.level > 0 || !!order)
@@ -403,6 +412,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     ...(style ? [choiceTag(style, "Fighting Style")] : []),
     ...(orderEdit && allowOrder ? withOrder([], orderEdit) : []),
     ...selectedFeat,
+    ...(takingSkilled && skilledDone ? [skilledTag(next, skilledDraft)] : []),
   ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
 
   const summaryParts = (): string[] => {
@@ -429,6 +439,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (fighter?.changed && fighter.first && fighter.first !== fighter.previous.first)
       out.push("Fighting Style: " + (fighter.previous.first ? fighter.previous.first + " → " : "") + fighter.first);
     if (fighter?.changed && fighter.champion && !fighter.previous.champion) out.push("Champion: " + fighter.champion);
+    if (takingSkilled) out.push("Neue Übungen: " + skilledDraft.join(", "));
     if (warrior?.changed) out.push("Fighting Style: " + warrior.summary);
     if (style) out.push(`Fighting Style: ${style}`);
     if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
@@ -670,7 +681,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
               </div>
             </>
           )}
-          {["Magic Initiate", "Skilled"].includes(asi.feat ?? "") && <p className="bld-hint">Die Auswahl innerhalb des Feats (Zauber bzw. Skills) trägst du danach auf dem Bogen ein.</p>}
+          {training && <SkilledChoice options={training} picks={skilledDraft} onChange={setSkilledDraft} />}
         </div>
       )}
     </div>

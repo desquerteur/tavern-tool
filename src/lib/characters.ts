@@ -56,10 +56,13 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
       || current.level !== expected.level || current.className !== expected.className
       || current.campaignId !== expected.campaignId) throw new BuilderConflict();
     const requested = (fields.pendingEdit as PendingEdit | undefined)?.changes ?? {};
-    for (const key of ["features", "spells", "humanOriginFeat"] as const) {
-      if ((Object.hasOwn(fields, key) || Object.hasOwn(requested, key))
-        && !sameValue(current[key], expected[key])) throw new BuilderConflict();
-    }
+    // Builder edits to a source of training also depend on the other sources
+    // and on Expertise, even if those fields are not written by this edit.
+    const training = ["features", "skillProficiencies", "humanOriginFeat", "background", "species", "expertise"] as const;
+    if (training.some(key => Object.hasOwn(fields, key) || Object.hasOwn(requested, key))
+      && training.some(key => !sameValue(current[key], expected[key]))) throw new BuilderConflict();
+    if ((Object.hasOwn(fields, "spells") || Object.hasOwn(requested, "spells"))
+      && !sameValue(current.spells, expected.spells)) throw new BuilderConflict();
     if (current.campaignId && Object.hasOwn(fields, "className")) {
       assertCampaignClasses({ ...current, ...fields }, await currentCampaign(tx, current.campaignId));
     }
