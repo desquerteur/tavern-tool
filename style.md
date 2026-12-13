@@ -412,3 +412,6 @@ Keep the one-minute rite in its existing Actions resource row. Show recoverable 
 
 ### Contact Patron
 Show availability on the Warlock spell row using the existing small text. Keep the patron-only action inside the slot picker alongside the separate ritual and paid casts, with the automatic save described inside the button. The Actions row uses a read-only status and a compact shortcut to this same picker. The patron action spans the entire grid row. Slot buttons wrap long labels and the cast sheet scrolls above 88vh, including in landscape.
+
+### Paladin and Ranger spell grants
+Use the full-width Contact Patron picker layout for free class casts. Show remaining uses beside the spell and a read-only remaining/maximum count with the compact “Zum Zauber” shortcut in Actions. Keep ordinary slot choices visible and distinct even when exhausted.

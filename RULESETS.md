@@ -199,6 +199,13 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   This can accompany Arcane and Natural Recovery, including on secondary tracks.
   Hunter changes are a separate alternative. Party rests do not choose points;
   conversions remain manual. See `scripts/sorcerous-restoration-e2e.mjs`.
+- SRD 5.2.1: Paladin’s Smite (Paladin 2, Divine Smite) and Faithful Steed
+  (Paladin 5, Find Steed) each provide one slot-free cast per Long Rest.
+  Favored Enemy grants Hunter's Mark twice at Ranger 1, plus one use at
+  Ranger levels 5, 9, 13 and 17. Only the granting class tab offers the
+  free option. Paid casts remain separate. The Actions shortcut opens the
+  same picker. Spell effects other than concentration remain manual.
+  See `scripts/granted-casts-e2e.mjs`.
 - Contact Patron (SRD 5.2.1, Warlock 9): Contact Other Plane is always
   prepared outside the ordinary spell quota. The patron-only option on the
   Warlock spell tab uses the existing Contact Patron counter once per Long
