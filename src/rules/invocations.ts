@@ -2,6 +2,7 @@
 // Only class-local feature tags are persisted, including on secondary Warlock tracks.
 import type { RulesEngine } from "./types";
 import type { Character } from "../lib/types";
+import { warriorCantrips } from "./warriorStyle";
 import { projectClass } from "./multiclass";
 import { subclassSpellBenefits } from "./subclassSpells";
 import { initiateList, validInitiate } from "./magicInitiate";
@@ -98,6 +99,7 @@ export function otherPreparedForTome(rules: RulesEngine, root: Character): strin
     add(spells.filter(s => rules.getSpell(s)?.level === 0));
     add(name === "Wizard" && c.preparedSpells ? c.preparedSpells : spells);
     add(c.loreSpells ?? []);
+    add(warriorCantrips(rules.id, c));
     add(subclassSpellBenefits(rules, name, c.level, c.subclass, c.landTerrain, c.landBonusCantrip).prepared);
   }
   return [...found];

@@ -356,3 +356,12 @@ Use one stacked replacement fieldset per grant in the Features step.
 Prefix the Human legend with Versatile and show the spell list in both
 legends. Keep the existing 44px selects and local reset button. Summaries
 show only changed grants as source, old spell, arrow and new spell.
+
+### Blessed Warrior and Druidic Warrior
+
+In the Class and Features steps, use the same style card and responsive
+choice rows (one column below 600px, two above). Show the list, 0/2 count,
+casting ability and wrapping 40px selection chips below the chosen style.
+Keep the unchanged pick visible but disabled during an exchange. Show the
+old and new spell with an arrow and a local reset. Use BW and DW badges
+with full titles on the corresponding class's spell rows.

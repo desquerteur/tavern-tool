@@ -92,6 +92,7 @@ async function build(p, a) {
   await next();
   await pick("Ranger", "Klasse wählen");
   for (const skill of ["Animal Handling", "Nature", "Perception"]) await b(p, skill).first().click();
+  await p.locator(".warrior-styles .lu-row").getByText("Defense", { exact: true }).click();
   await b(p, "Hunter").click();
   assert(await b(p, "Weiter →").isDisabled());
   const select = p.getByLabel(prey);

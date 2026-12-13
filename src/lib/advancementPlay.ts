@@ -1,3 +1,4 @@
+import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { checkCantripAdvance } from "../rules/cantripExchange";
@@ -31,6 +32,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       nextPrimary ? { ...patch, level: nextPrimary } : patch, rules);
     if (!current.campaignId) checkClassStep(current, patch, { multiclass: true });
     checkInitiateEdit(current, patch);
+    checkWarriorStyle(rules.id, current, { ...current, ...patch }, patch.level === undefined ? "subclass" : "advance");
     checkFighterStyles(rules.id, current, { ...current, ...patch }, patch.level === undefined ? "subclass" : "advance");
     checkOrders(rules, current, { ...current, ...patch }, patch.level === undefined ? "none" : patch.progression?.last ?? current.className);
     checkCantripAdvance(rules, current, patch);

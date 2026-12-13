@@ -11,6 +11,7 @@ import { MysticArcanum } from "../components/MysticArcanum";
 import { canRecall, recallCost, RECALL } from "../rules/featEligibility";
 import { MetamagicPlay } from "../components/MetamagicPlay";
 import { metaSpend, pointKey } from "../rules/metamagic";
+import { warriorCantrips } from "../rules/warriorStyle";
 import { invocationEffects, invocationDraft, invocationProblem } from "../rules/invocations";
 import { CustomBackgroundSummary } from "../components/CustomBackground";
 import { validCustomSheet } from "../rules/customBackground";
@@ -1047,8 +1048,10 @@ export default function Sheet() {
   const spellbook = [...new Set([...spells, ...savantSpells])];
   // The legacy default still applies to ordinary entries, never to Savant additions.
   const prepared = (sourceClass.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
+  const styleCantrips = warriorCantrips(R.id, sourceClass);
+  const blessed = sourceClass.className === "Paladin";
   const castable = [...new Set([...spellbook.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells,
-    ...invocations.cantrips, ...invocations.rituals, ...(invocations.familiar ? ["Find Familiar"] : [])])];
+    ...styleCantrips, ...invocations.cantrips, ...invocations.rituals, ...(invocations.familiar ? ["Find Familiar"] : [])])];
   const pactOnly = (name: string) => legacyRules && invocations.rituals.includes(name) && !spells.includes(name);
   const chainCast = (name: string) => !legacyRules && invocations.familiar && name === "Find Familiar";
   const spellRange = (s: SpellInfo, feat: boolean) => feat ? s.range : invocations.range(s.name, s.range);
@@ -1583,13 +1586,14 @@ export default function Sheet() {
   const spellRow = (s: string, source: SpellSource = "class") => {
     const feat = isInitiate(source);
     const mystic = source === "arcanum";
+    const warrior = source === "class" && styleCantrips.includes(s);
     const atk = grantFor(source)?.atk ?? spellAtk;
     const dc = grantFor(source)?.dc ?? spellDc;
     const si = info(s);
     const dmg = si ? damageExpr(si, feat) : undefined;
     const n = spellCasts[s] ?? 0;
     return (
-      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : feat ? "magic-initiate" : undefined}>
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : feat ? "magic-initiate" : warrior ? "warrior-style" : undefined}>
         <button className="sh-cast" aria-label={mystic ? `Mystic Arcanum: ${s} wirken` : undefined}
           disabled={mystic ? !mayCastArcanum(s) : !canCast(s, source)}
           onClick={() => mystic ? void castWith(s, undefined, "arcanum") : cast(s, source)}>
@@ -1601,6 +1605,7 @@ export default function Sheet() {
             {si?.ritual && <span className="sh-badge r" title="Ritual">R</span>}
             {si?.homebrew && <span className="sh-badge hb" title="Homebrew">HB</span>}
             {!feat && gains.prepared.has(s) && <span className="sh-badge" title={spores && si?.level === 0 ? "Bonus-Cantrip · zählt nicht zum Limit" : "Immer vorbereitet · zählt nicht zum Limit"}>UP</span>}
+            {warrior && <span className="sh-badge" title={`${blessed ? "Blessed Warrior" : "Druidic Warrior"} · zählt nicht zum Limit`}>{blessed ? "BW" : "DW"}</span>}
             {!feat && (invocations.cantrips.includes(s) || invocations.rituals.includes(s)) && <span className="sh-badge" title="Book of Shadows · zählt nicht zum Limit">Tome</span>}
             {!feat && invocations.familiar && s === "Find Familiar" && <span className="sh-badge">Chain</span>}
             {!feat && savantSpells.includes(s) && <span className="sh-badge" title="Evocation Savant · normal vorbereitet">Savant</span>}

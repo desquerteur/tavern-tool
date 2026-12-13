@@ -1,4 +1,5 @@
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
+import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
@@ -67,7 +68,10 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   const after = { ...current, ...fields };
   if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
     || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();
-  if (rules && ("features" in fields || "className" in fields || "level" in fields || "subclass" in fields)) checkFighterStyles(rules.id, current, after, "review");
+  if (rules && ("features" in fields || "className" in fields || "level" in fields || "subclass" in fields)) {
+    checkFighterStyles(rules.id, current, after, "review");
+    checkWarriorStyle(rules.id, current, after, "review");
+  }
   if (rules && ("features" in fields || "className" in fields)) checkOrders(rules, current, after);
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
     && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))

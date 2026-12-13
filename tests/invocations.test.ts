@@ -154,6 +154,27 @@ test("per-source range, passive effects and class-local spell grants", () => {
   assert.equal(invocationEffects(revised, { ...warlock, className: "Wizard", features }).bonus("Fire Bolt", 3), 0);
 });
 
+test("2024 Tome excludes Warrior cantrips only from eligible class tracks", () => {
+  const features = (style: string, pick: string) => [
+    `${style} (Fighting Style)`, `Guidance (${style})`, `${pick} (${style})`,
+  ];
+  const sheet = (ranger: number) => ({
+    className: "Paladin", level: 4 + ranger, spells: [], features: features("Blessed Warrior", "Sacred Flame"),
+    ruleset: revised.id, progression: {
+      order: ["Paladin", "Ranger", "Warlock"], last: "Warlock", levels: { Paladin: 2, Ranger: ranger, Warlock: 2 },
+      secondary: {
+        Ranger: { features: features("Druidic Warrior", "Starry Wisp"), spells: [] },
+        Warlock: { features: tags(tome), spells: input.spells },
+      },
+    },
+  } as unknown as Character);
+  const pool = (level: number) => tomeChoices({ ...input, otherPrepared: otherPreparedForTome(revised, sheet(level)) }, draft(tome)).cantrips;
+  const choices = pool(2);
+  assert(!choices.includes("Guidance") && !choices.includes("Sacred Flame") && !choices.includes("Starry Wisp"));
+  assert(pool(1).includes("Starry Wisp"));
+  assert.deepEqual(otherPreparedForTome(old, sheet(2)), []);
+});
+
 test("Wizard book vs prepared spells, background picks and multiclass entry", () => {
   const c = { className: "Wizard", level: 5, spells: ["Message", "Identify", "Alarm"], preparedSpells: ["Alarm"],
     background: "Sage", magicInitiate: { ability: "int", cantrip1: "Light", cantrip2: "Fire Bolt", spell: "Shield" },

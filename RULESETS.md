@@ -17,9 +17,9 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
+| Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style | Extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
-| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum and revised class cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, wizard-rest | Combined rest choices, style cantrips and conditional effects |
+| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -568,6 +568,26 @@ only, so reversing the move can restore it. Rebuilding at a different
 level clears this allowance. Old sheets may keep an incomplete
 allocation. Sheets with only final scores use manual editing instead of
 receiving background bonuses a second time.
+
+## Blessed Warrior and Druidic Warrior (2024)
+
+SRD 5.2.1, Paladin and Ranger, level 2 (pp. 54 and 59). A new build at or
+above class level 2 or a guided step to 2 requires a Fighting Style choice.
+Instead of a style feat, Blessed Warrior grants two distinct Cleric cantrips
+as Paladin spells (Charisma); Druidic Warrior grants two distinct Druid
+cantrips as Ranger spells (Wisdom). On a later level in the same class,
+keep both or exchange one on the same list. This does not exchange the style.
+
+The granting class owns its style and cantrip tags in its existing features
+list. No migration or additional preparation slots are needed. Older sheets
+can supply missing choices when editing or advancing the class; unrelated
+edits can defer them. Cast from the corresponding class tab. These cantrips
+are excluded from new Pact of the Tome choices. The guided client rechecks
+changes during advancement and edit approval; Firestore restricts the feature
+list as a whole, not individual tag semantics. No changes to SRD 5.1 styles.
+
+Signed-in emulator coverage: `scripts/warrior-builder-e2e.mjs`,
+`scripts/warrior-style-e2e.mjs` and `scripts/ranger-hunter-e2e.mjs`.
 
 ## Fighter and Champion styles
 
