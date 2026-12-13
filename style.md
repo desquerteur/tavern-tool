@@ -406,3 +406,6 @@ Stack Wizard and Land slot fieldsets in the scrollable Short Rest sheet. Reuse t
 
 ### Sorcerous Restoration
 Place the optional point selector below slot recovery in the same stacked Short Rest fieldset style. Show spent points and reset timing in muted text. Default to zero to preserve the use.
+
+### Pact Magic recovery
+Keep the one-minute rite in its existing Actions resource row. Show recoverable Pact slots or usage status in the muted 12 px note. Use the same compact action button and mobile two-column layout as other counters, with a confirmation before spending the use.

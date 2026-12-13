@@ -199,6 +199,14 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   This can accompany Arcane and Natural Recovery, including on secondary tracks.
   Hunter changes are a separate alternative. Party rests do not choose points;
   conversions remain manual. See `scripts/sorcerous-restoration-e2e.mjs`.
+- Warlocks: under Actions, confirm the one-minute rite after performing it.
+  In 2014, Eldritch Master restores all spent Pact slots at Warlock 20.
+  In 2024, Magical Cunning restores up to half the maximum Pact slots (rounded
+  up) from Warlock 2, and all at Warlock 20 using the same counter. Only a
+  Long Rest renews the use. This is not a rest: it does not refresh shared
+  slots, Mystic Arcanum or other counters, and the campaign's player-rest
+  restriction does not prevent the rite. The checkboxes remain manual
+  corrections. See `scripts/pact-recovery-e2e.mjs`.
 - SRD sources: 5.1 pp. 8–9, 12–13, 16, 20–21, 24–27, 30–33, 40, 43–44, 48, 53;
   5.2.1 pp. 28–32, 36–37, 41–43, 47–48, 50–51, 53–55, 58–59, 63, 65–66, 71–72, 78.
 

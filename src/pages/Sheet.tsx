@@ -1,3 +1,5 @@
+import { pactRecovery, pactRecoveryPatch } from "../rules/pactRecovery";
+import { claimPactRecovery } from "../lib/pactRecoveryPlay";
 import { SpellPreparation, type PreparationClass } from "./SpellPreparation";
 import { checkedDivinePreparation } from "../rules/divinePreparation";
 import { checkedPreparation } from "../rules/wizardPreparation";
@@ -214,6 +216,7 @@ export default function Sheet() {
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
   const recoveryBusy = useRef(false);
+  const [pactBusy, setPactBusy] = useState(false);
   const [claimingRecovery, setClaimingRecovery] = useState(false);
   const [castError, setCastError] = useState("");
   const [search, setSearch] = useState("");
@@ -1028,12 +1031,37 @@ export default function Sheet() {
     await changeCharacterCoins(ownerUid, id, {}, undefined, me, true);
   };
 
+  const rite = hasPact(c) ? pactRecovery(c) : undefined;
+  const performRite = async () => {
+    if (!canEdit || pactBusy || !rite || !rite.amount || rite.used) return;
+    const gain = rite.amount === 1 ? "1 Pact Slot" : `${rite.amount} Pact Slots`;
+    if (!window.confirm(`${rite.key}: Hast du das einminütige Ritual beendet?
+${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauchen?`)) return;
+    setPactBusy(true);
+    try {
+      if (isDemo) patch(pactRecoveryPatch(c, rite));
+      else if (ownerUid && user && id) {
+        await claimPactRecovery(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, rite);
+      } else throw new Error("Öffne den Charakterbogen erneut.");
+      showToast({ label: rite.key, detail: `${gain} zurückgewonnen` });
+    } catch (e) {
+      showToast({ label: "Pact Slots nicht erneuert", detail: (e as Error).message });
+    } finally {
+      setPactBusy(false);
+    }
+  };
+
   // Ticking a box marks a slot or use as spent; unticking gives it back.
   const toggleSlot = (key: string, index: number) => {
+    if (pactBusy && key === "pact") return;
     const used = c.slotsUsed?.[key] ?? 0;
-    patch({ slotsUsed: { ...c.slotsUsed, [key]: used + (index < used ? -1 : 1) } });
+    const next = used + (index < used ? -1 : 1);
+    // A correction in a stale tab must not undo recovery in another slot pool.
+    if (isDemo || !ownerUid) patch({ slotsUsed: { ...c.slotsUsed, [key]: next } });
+    else patch({ [`slotsUsed.${key}`]: next });
   };
   const toggleUse = (u: LimitedUse, index: number) => {
+    if (pactBusy && u.key === rite?.key) return;
     const used = spentCount(u, usesUsed[u.key]);
     patchUses({ [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) });
   };
@@ -1178,7 +1206,7 @@ export default function Sheet() {
       p.spellCasts = { ...spellCasts, [name]: (spellCasts[name] ?? 0) + 1 };
       if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : freeCast]: 1 };
       patch(p);
-    } else if (row && recall) {
+    } else if (row && (recall || hasPact(c))) {
       recoveryBusy.current = true;
       setClaimingRecovery(true);
       setCastError("");
@@ -1186,7 +1214,7 @@ export default function Sheet() {
         const ref = characterRef(ownerUid, id);
         previousConcentration = await runTransaction(ref.firestore, async tx => {
           const current = (await tx.get(ref)).data() as Sheet | undefined;
-          if (!current || !sameCastingSource(c, current) || !canRecall(R, current, row.spellLevel)) throw new Error("Charakter geändert. Bitte erneut versuchen.");
+          if (!current || !sameCastingSource(c, current) || (recall && !canRecall(R, current, row.spellLevel))) throw new Error("Charakter geändert. Bitte erneut versuchen.");
           const slot = sheetClasses(current, R).slots.find(slot => slot.key === row.key && slot.spellLevel === row.spellLevel);
           const used = current.slotsUsed?.[row.key] ?? 0;
           if (!slot || used >= slot.total || used < 0 || !Number.isInteger(used)) throw new Error("Dieser Slot ist nicht mehr verfügbar.");
@@ -1198,7 +1226,7 @@ export default function Sheet() {
       } catch (e) {
         const message = (e as Error).message || "Zauber konnte nicht gespeichert werden.";
         if (castFor) setCastError(message);
-        else showToast({ label: RECALL, detail: message });
+        else showToast({ label: recall ? RECALL : name, detail: message });
         return;
       } finally {
         recoveryBusy.current = false;
@@ -1575,11 +1603,15 @@ export default function Sheet() {
           <h4 className="sh-sub">Begrenzte Nutzungen</h4>
           {uses.map((u) => {
             const used = spentCount(u, usesUsed[u.key]);
+            const isRite = u.key === "Magical Cunning" || u.key === "Eldritch Master";
+            const recovery = rite?.key === u.key ? rite : undefined;
             return (
               <div key={u.key} className="sh-use">
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
                   <small>{u.note} · {resetLabel(u.reset)}</small>
+                  {recovery && <small>1 Minute · {recovery.used ? "Verbraucht" : recovery.amount
+                    ? `Pact Slots: ${recovery.spent} verbraucht · +${recovery.amount} zurück` : "Keine Pact Slots verbraucht"}</small>}
                 </div>
                 {u.max <= 8 ? boxes(u.max, used, (i) => toggleUse(u, i), u.name) : (
                   <span className="sh-count">
@@ -1594,7 +1626,9 @@ export default function Sheet() {
                       }} /> : u.max - used}/{u.max}
                   </span>
                 )}
-                {canEdit && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
+                {canEdit && recovery && <button className="sh-mini" aria-label={`${recovery.key} einsetzen`}
+                  disabled={pactBusy || recovery.used || !recovery.amount} onClick={() => void performRite()}>Einsetzen</button>}
+                {canEdit && !isRite && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
               </div>
             );
           })}
