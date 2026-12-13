@@ -1,6 +1,7 @@
 import {
   addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, updateDoc, type Transaction,
 } from "firebase/firestore";
+import { stampInitiates } from "./initiateStamp";
 import { assertCampaignClasses, settingsOf, type CampaignDoc } from "./campaigns";
 import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
@@ -58,7 +59,7 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
     const requested = (fields.pendingEdit as PendingEdit | undefined)?.changes ?? {};
     // Builder edits to a source of training also depend on the other sources
     // and on Expertise, even if those fields are not written by this edit.
-    const training = ["features", "skillProficiencies", "humanOriginFeat", "background", "species", "expertise"] as const;
+    const training = ["laterInitiates", "features", "skillProficiencies", "humanOriginFeat", "background", "species", "expertise"] as const;
     if (training.some(key => Object.hasOwn(fields, key) || Object.hasOwn(requested, key))
       && training.some(key => !sameValue(current[key], expected[key]))) throw new BuilderConflict();
     if ((Object.hasOwn(fields, "spells") || Object.hasOwn(requested, "spells"))
@@ -66,6 +67,7 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
     if (current.campaignId && Object.hasOwn(fields, "className")) {
       assertCampaignClasses({ ...current, ...fields }, await currentCampaign(tx, current.campaignId));
     }
+    stampInitiates(tx, target, current, fields);
     tx.update(target, {
       ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v === undefined ? deleteField() : clean(v)])),
       updatedAt: Date.now(),
@@ -122,6 +124,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
         throw new Error("Der eigene Hintergrund passt nicht zu den aktuellen Kampagnenregeln.");
       }
     }
+    stampInitiates(tx, target, current, applied);
     tx.update(target, {
       ...Object.fromEntries(Object.entries(applied).map(([key, value]) => [key, value === undefined ? deleteField() : value])),
       pendingEdit: deleteField(), updatedAt: Date.now(),
@@ -155,7 +158,7 @@ export const FIELD_LABELS: Record<string, string> = {
   savantSpells: "Evocation Savant · Spellbook",
   weaponMasteries: "Weapon Mastery", items: "Inventar", coins: "Geldbeutel",
   backgroundSkills: "Hintergrund-Skills", customBackground: "Eigener Hintergrund",
-  name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", humanOriginFeat: "Versatile (Human)", magicInitiate: "Magic Initiate", species: "Spezies", background: "Hintergrund",
+  name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", humanOriginFeat: "Versatile (Human)", laterInitiates: "Magic Initiate (Feat / Lessons)", magicInitiate: "Magic Initiate", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",
   maxHp: "Max. HP", currentHp: "HP", ac: "AC", speed: "Speed", skillProficiencies: "Skills", savingThrows: "Saving Throws",

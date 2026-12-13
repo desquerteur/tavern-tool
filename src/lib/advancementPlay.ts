@@ -10,6 +10,7 @@ import { doc, runTransaction, type DocumentReference } from "firebase/firestore"
 import { checkClassStep, checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "./advancement";
 import { checkInvocationAdvance } from "../rules/invocations";
 import { checkLoreEdit } from "./lorePlay";
+import { stampInitiates } from "./initiateStamp";
 import { checkInitiateEdit } from "./magicInitiatePlay";
 import { rollDoc, type RollRecord } from "./rolls";
 import type { HpMethod } from "./levelup";
@@ -66,6 +67,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
       const record = (await tx.get(ref)).data() as RollRecord | undefined;
       if (lockedHpValue(record, lock) !== rolled) throw new Error(staleAdvancement);
     }
+    stampInitiates(tx, target, current, patch);
     tx.update(target, { ...patch, updatedAt: Date.now() });
   });
 }

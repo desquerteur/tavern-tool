@@ -28,7 +28,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 /** Spell Recall may finish after another tab has changed preparation or grants. */
 export function sameCastingSource(a: Character, b: Character) {
   return ["className", "level", "ruleset", "campaignId", "progression", "features", "background",
-    "subclass", "spells", "preparedSpells", "magicInitiate", "humanOriginFeat", "loreSpells", "savantSpells",
+    "subclass", "spells", "preparedSpells", "magicInitiate", "humanOriginFeat", "laterInitiates", "loreSpells", "savantSpells",
     "landTerrain", "landBonusCantrip", "sporesPackId"].every(key => sameValue(Reflect.get(a, key), Reflect.get(b, key)));
 }
 
@@ -40,6 +40,9 @@ export function checkAdvancement(current: Character, expected: Character, patch:
   }
   if (patch.loreSpells || patch.landBonusCantrip) keys.add("spells");
   if (patch.magicInitiate) keys.add("background");
+  if ("laterInitiates" in patch) {
+    for (const key of ["background", "species", "humanOriginFeat", "features"]) keys.add(key);
+  }
   for (const key of keys) {
     if (!sameValue(Reflect.get(current, key), Reflect.get(expected, key))) throw new Error(staleAdvancement);
   }

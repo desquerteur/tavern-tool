@@ -103,10 +103,10 @@ service cloud.firestore {
       let delta = next.diff(before.get('usesUsed', {}));
       let cleric = 'progression' in before ? 'Channel Divinity:Cleric' : 'Channel Divinity';
       let paladin = 'progression' in before ? 'Channel Divinity:Paladin' : 'Channel Divinity';
-      return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'lr:circle-slots', 'lr:circle-spell'])
+      return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
         && delta.removedKeys().hasOnly([
-          'Magic Initiate', 'Versatile: Magic Initiate', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
+          'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
           'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Lay on Hands', 'Paladins Smite',
           'Faithful Steed', 'Favored Enemy', 'Tireless', 'Natures Veil', 'Stroke of Luck',
@@ -417,8 +417,7 @@ service cloud.firestore {
 
       // A level-up in a DM-controlled campaign: up to the campaign level, released by the DM ("Gruppe aufsteigen"
       // sets pendingLevelUp, which this write must clear), or freely with XP progression.
-      function levelAllowed() {
-        let camp = campaign(resource.data.campaignId);
+      function levelAllowed(camp) {
         return (resource.data.get('pendingLevelUp', false) == true && request.resource.data.get('pendingLevelUp', false) != true)
           || camp.get('settings', {}).get('progression', 'milestone') == 'xp'
           || request.resource.data.get('level', 0) <= camp.get('level', 20);
@@ -429,7 +428,7 @@ service cloud.firestore {
         let before = resource.data.get('subclass', null);
         let after = request.resource.data.get('subclass', null);
         return (before == null || before == '') && after is string && after.size() > 0 && after.size() <= 80
-          && !changed().hasAny(['level', 'abilities', 'spells', 'expertise', 'weaponMasteries']);
+          && !changed().hasAny(['level', 'laterInitiates', 'abilities', 'spells', 'expertise', 'weaponMasteries']);
       }
       function initiateBackground(d) {
         return edition(d) == '5e-2024' && d.get('background', '') in ['Acolyte', 'Sage'];
@@ -442,12 +441,9 @@ service cloud.firestore {
       }
       function validInitiatePicks(m, list) {
         let pools = initiateOptions(list);
-        return m is map
-          && m.keys().hasOnly(['ability', 'cantrip1', 'cantrip2', 'spell'])
+        return m.keys().hasOnly('ability,cantrip1,cantrip2,spell'.split(','))
           && m.ability in ['int', 'wis', 'cha'] && m.cantrip1 != m.cantrip2
-          && m.cantrip1 is string && m.cantrip1.matches(pools[0])
-          && m.cantrip2 is string && m.cantrip2.matches(pools[0])
-          && m.spell is string && m.spell.matches(pools[1]);
+          && m.cantrip1.matches(pools[0]) && m.cantrip2.matches(pools[0]) && m.spell.matches(pools[1]);
       }
       // Versatile is separate from the background grant and from class proficiencies.
       function validSkilled(d, h, bg) {
@@ -483,8 +479,8 @@ service cloud.firestore {
               : 'cantrip2' in fields && m.cantrip2.matches(pools[0])));
       }
       // Both callers require a released +1 level and immutable species and background.
-      function humanReplacement(d) {
-        let old = resource.data.humanOriginFeat;
+      function humanReplacement(before,d) {
+        let old = before.humanOriginFeat;
         let next = d.humanOriginFeat;
         return d.species == 'Human' && edition(d) == '5e-2024'
           && old.feat == 'Magic Initiate' && next.diff(old).affectedKeys().hasOnly(['picks'])
@@ -500,13 +496,78 @@ service cloud.firestore {
                 && initiateReplacement(before.magicInitiate, after.magicInitiate, backgroundList(after.background))
               : validInitiate(after)));
       }
-      function initiateClaim(before, after, keys, versatile) {
-        let spell = versatile ? before.humanOriginFeat.picks.spell : before.magicInitiate.spell;
+      function asiAt(name, l) {
+        return l in [4,8,12,16,19] || (name == 'Fighter' && l in [6,14]) || (name == 'Rogue' && l == 10);
+      }
+      function lessonTag() { return 'Lessons of the First Ones: Magic Initiate (Eldritch Invocation)'; }
+      // Only the advancing track can change features. Rebuilds can only touch the starter.
+      // Count repeated markers and reject reusing one class level for two different lists.
+      function featCount(tags) {
+        return tags.size() - tags.removeAll(['Magic Initiate (Feat)']).size();
+      }
+      function grantMarkers(m, name, l, feats, b, advance) {
+        let levels = ['Cleric' in m && m.Cleric.className == name ? m.Cleric.level : -1,
+          'Druid' in m && m.Druid.className == name ? m.Druid.level : -1,
+          'Wizard' in m && m.Wizard.className == name ? m.Wizard.level : -1].removeAll([-1]);
+        let n = levels.removeAll([0]).size();
+        return levels.toSet().size() == levels.size()
+          && (!(0 in levels) || (name == 'Warlock' && l >= 2 && feats.size() - feats.removeAll([lessonTag()]).size() == 1))
+          && (n == 0 || featCount(feats) >= n)
+          // Bare legacy markers stay inert. Each new ASI needs a fresh marker.
+          && (!advance || featCount(feats) == (name == b.className ? featCount(b.get('features',[]))
+            : l == 1 ? 0 : featCount(b.progression.secondary[name].features)) + (l in levels ? 1 : 0));
+      }
+      function laterGrant(list, old, m, name, l, feats, action) {
+        let g = m.get(list,{});
+        let prior = old.get(list,{});
+        return !(list in m)
+            ? (!(list in old) || (prior.className != name ? action != 'multi'
+              : prior.level == 0 ? l < 2 || !(lessonTag() in feats) : prior.level > l))
+          : list in old && (action == 'multi' || (prior.className == name && prior.level <= l))
+            ? g == prior || action in ['multi','advance'] && g.diff(prior).affectedKeys().hasOnly(['picks'])
+              && initiateReplacement(prior.picks,g.picks,list)
+            : g.keys().hasOnly(['className','level','picks']) && g.className == name
+              && name in 'Barbarian,Bard,Cleric,Druid,Fighter,Monk,Paladin,Ranger,Rogue,Sorcerer,Warlock,Wizard'.split(',')
+              && g.level is int && g.level <= l
+              && (g.level == 0 ? name == 'Warlock' && l >= 2
+                : (action == 'create' || (action in ['multi','advance'] && g.level == l)) && asiAt(name,g.level))
+              && validInitiatePicks(g.picks,list);
+      }
+      function laterState(b,d,keys,create) {
+        let old = b.get('laterInitiates',{});
+        let m = d.get('laterInitiates',{});
+        let multi = 'progression' in d;
+        let name = multi && 'progression' in keys ? d.progression.last : d.className;
+        let l = multi ? d.progression.levels[name] : d.level;
+        let feats = (name == d.className ? d : d.progression.secondary[name]).get('features',[]);
+        let advance = !create && d.level == b.level + 1 && d.className == b.className;
+        let action = create ? 'create' : multi ? 'multi' : advance ? 'advance' : 'edit';
+        let bg = d.get('background','');
+        return edition(d) == '5e-2024' && (multi ? advance || !('laterInitiates' in keys)
+            : d.level is int && d.level >= 1 && d.level <= 20)
+          && m.keys().hasOnly(['Cleric','Druid','Wizard'])
+          // Before the first ASI only Warlock can have a grant. A multiclass level
+          // preserves the background, Versatile list and all other tracks.
+          && ((multi && advance && l < 4 && name != 'Warlock')
+            || ((!(bg in ['Sage','Acolyte']) || !(backgroundList(bg) in m))
+              && !(d.get('humanOriginFeat',{}).get('list','') in m)
+              && grantMarkers(m,name,l,feats,b,advance)))
+          && (!('Cleric' in m || 'Cleric' in old) || laterGrant('Cleric',old,m,name,l,feats,action))
+          && (!('Druid' in m || 'Druid' in old) || laterGrant('Druid',old,m,name,l,feats,action))
+          && (!('Wizard' in m || 'Wizard' in old) || laterGrant('Wizard',old,m,name,l,feats,action));
+      }
+      function grantSpell(before,key) {
+        return key == 'Magic Initiate' ? before.magicInitiate.spell
+          : key == 'Versatile: Magic Initiate' ? before.humanOriginFeat.picks.spell
+          : before.laterInitiates[key.split(': ')[1]].picks.spell;
+      }
+      function initiateClaim(before, after, keys, key) {
+        let spell = grantSpell(before,key);
         let casts = after.get('spellCasts', {});
         let oldCasts = before.get('spellCasts', {});
         return keys.hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
-          && (versatile ? before.humanOriginFeat.feat == 'Magic Initiate' && validHuman(before)
-            : validInitiate(before))
+          && (key == 'Versatile: Magic Initiate' ? before.humanOriginFeat.feat == 'Magic Initiate' && validHuman(before)
+            : key == 'Magic Initiate' ? validInitiate(before) : edition(before) == '5e-2024')
           && casts.diff(oldCasts).affectedKeys().hasOnly([spell])
           && casts.get(spell, 0) == oldCasts.get(spell, 0) + 1
           && (!('concentration' in keys) || after.get('concentration', '') == spell);
@@ -518,16 +579,18 @@ service cloud.firestore {
           && restedUses(before, after) && after.get('slotsUsed', null) == {}
           && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
       }
-      // Exactly one source may claim a cast. A rest clears both, even if they grant the same spell.
+      // Exactly one source may claim a cast. A rest clears all, even if they grant the same spell.
       function initiateUseOk(uid, before, after, keys) {
         let old = before.get('usesUsed', {});
         let next = after.get('usesUsed', {});
         let delta = next.diff(old).affectedKeys();
-        let versatile = 'Versatile: Magic Initiate' in delta;
-        let key = versatile ? 'Versatile: Magic Initiate' : 'Magic Initiate';
+        let key = 'Magic Initiate: Cleric' in delta ? 'Magic Initiate: Cleric'
+          : 'Magic Initiate: Druid' in delta ? 'Magic Initiate: Druid'
+          : 'Magic Initiate: Wizard' in delta ? 'Magic Initiate: Wizard'
+          : 'Versatile: Magic Initiate' in delta ? 'Versatile: Magic Initiate' : 'Magic Initiate';
         return !(key in delta)
           || (next.get(key, 0) == 1 && old.get(key, 0) == 0 && delta.size() == 1
-            && initiateClaim(before, after, keys, versatile))
+            && initiateClaim(before, after, keys, key))
           || (next.get(key, 0) == 0 && old.get(key, 0) in [0,1] && initiateReset(before, after)
             && (request.auth.uid != uid || maySelfRest(uid, before.get('campaignId', null))));
       }
@@ -543,14 +606,9 @@ service cloud.firestore {
       }
       // ... and the ones a level-up (level + 1) may change as well.
       function levelUpKeys() {
-        return 'level,subclass,sporesPackId,abilities,spells,savantSpells,expertise,features,maxHp,weaponMasteries'.split(',');
+        return 'level,subclass,sporesPackId,laterInitiates,abilities,spells,savantSpells,expertise,features,maxHp,weaponMasteries'.split(',');
       }
       // The owner's character sits in a campaign whose DM controls mechanical edits.
-      function editLocked(uid) {
-        return resource.data.get('campaignId', null) is string
-          && campaignExists(resource.data.campaignId)
-          && lockedBy(uid, campaign(resource.data.campaignId));
-      }
       // One campaign read instead of three keeps combined level-ups within the 1000-expression budget.
       function lockedBy(uid, camp) {
         return uid in camp.members && camp.ownerId != uid && camp.get('settings', {}).get('freeEdit', false) != true;
@@ -683,12 +741,13 @@ service cloud.firestore {
       // A progression has exactly one entry point; later writes preserve that invariant by
       // changing only one counter and its corresponding choices. Never trust a client total.
       function meetsEntry(names, a) {
-        let strong = a.get('str',0) is int && a.get('str',0) >= 13;
-        let agile = a.get('dex',0) is int && a.get('dex',0) >= 13;
+        let str = a.get('str',0);
+        let dex = a.get('dex',0);
+        let strong = str is int && str >= 13;
+        let agile = dex is int && dex >= 13;
         return names.hasOnly('Barbarian,Bard,Cleric,Druid,Fighter,Monk,Paladin,Ranger,Rogue,Sorcerer,Warlock,Wizard'.split(','))
-          && (strong || !names.hasAny(['Barbarian','Paladin']))
+          && (strong || !names.hasAny(agile ? ['Barbarian','Paladin'] : ['Barbarian','Paladin','Fighter']))
           && (agile || !names.hasAny(['Monk','Ranger','Rogue']))
-          && (strong || agile || !('Fighter' in names))
           && (!('Wizard' in names) || (a['int'] is int && a['int'] >= 13))
           && (!names.hasAny(['Cleric','Druid','Monk','Ranger']) || (a.wis is int && a.wis >= 13))
           && (!names.hasAny(['Bard','Sorcerer','Warlock','Paladin']) || (a.cha is int && a.cha >= 13));
@@ -701,7 +760,7 @@ service cloud.firestore {
       function multiCampaign(uid, camp, d) {
         let s = camp.get('settings', {});
         return uid in camp.members && (request.auth.uid == uid || request.auth.uid == camp.ownerId)
-          && edition(d) == edition(s) && tableAllows(s, d.progression.order)
+          && d.get('ruleset','5e-2024') == s.get('ruleset','5e-2024') && tableAllows(s, d.progression.order)
           && (request.auth.uid == camp.ownerId || s.get('freeEdit', false) == true
             || resource.data.get('pendingLevelUp', false) == true
             || (s.get('progression', 'milestone') == 'xp'
@@ -737,13 +796,9 @@ service cloud.firestore {
       function validSubclass(name, l, version, sub) {
         let old = version == '5e-2014';
         let unlock = !old ? 3 : name in ['Cleric','Sorcerer','Warlock'] ? 1 : name in ['Wizard','Druid'] ? 2 : 3;
-        return l >= unlock && (name == 'Ranger' ? sub == 'Hunter' : sub == {
-          'Barbarian':'Path of the Berserker','Bard':'College of Lore','Cleric':'Life Domain',
-          'Druid':'Circle of the Land','Fighter':'Champion','Paladin':'Oath of Devotion',
-          'Rogue':'Thief','Monk': old ? 'Way of the Open Hand' : 'Warrior of the Open Hand',
-          'Sorcerer': old ? 'Draconic Bloodline' : 'Draconic Sorcery',
-          'Warlock': old ? 'The Fiend' : 'Fiend Patron','Wizard': old ? 'School of Evocation' : 'Evoker'
-        }[name]);
+        return l >= unlock && (name + ':' + sub) in (old
+          ? 'Barbarian:Path of the Berserker,Bard:College of Lore,Cleric:Life Domain,Druid:Circle of the Land,Fighter:Champion,Paladin:Oath of Devotion,Ranger:Hunter,Rogue:Thief,Monk:Way of the Open Hand,Sorcerer:Draconic Bloodline,Warlock:The Fiend,Wizard:School of Evocation'
+          : 'Barbarian:Path of the Berserker,Bard:College of Lore,Cleric:Life Domain,Druid:Circle of the Land,Fighter:Champion,Paladin:Oath of Devotion,Ranger:Hunter,Rogue:Thief,Monk:Warrior of the Open Hand,Sorcerer:Draconic Sorcery,Warlock:Fiend Patron,Wizard:Evoker').split(',');
       }
       function multiLore(old, row, version, l) {
         let initial = !('loreSpells' in old);
@@ -777,8 +832,8 @@ service cloud.firestore {
       // directly rather than evaluating every later-tier transition.
       function revisedEntry(name, row) {
         return row.keys().hasOnly('features,spells,expertise,preparedSpells,weaponMasteries,skill,instrument'.split(','))
-          && (!('weaponMasteries' in row) || masteryList(row.weaponMasteries,
-            masteryLimit(name, 1, '5e-2024'), name));
+          && (!('weaponMasteries' in row) || (name in 'Barbarian,Fighter,Paladin,Ranger,Rogue'.split(',')
+            && masteryList(row.weaponMasteries, name == 'Fighter' ? 3 : 2, name)));
       }
       function classPicks(name, l, version, old, row) {
         let delta = row.diff(old);
@@ -939,42 +994,53 @@ service cloud.firestore {
         return b.level is int && b.level >= 1 && d.level is int && d.level == b.level + 1 && d.level <= 20
           && d.get('pendingLevelUp',false) == false && d.get('pendingEdit',null) == null
           && keys.hasOnly((starter
-            ? 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,abilities,subclass,features,spells,preparedSpells,expertise,savantSpells,loreSpells,hunterChoices,landTerrain,landBonusCantrip,weaponMasteries'
-            : 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,abilities').split(','))
+            ? 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,laterInitiates,abilities,subclass,features,spells,preparedSpells,expertise,savantSpells,loreSpells,hunterChoices,landTerrain,landBonusCantrip,weaponMasteries'
+            : 'progression,level,maxHp,currentHp,ac,updatedAt,pendingLevelUp,magicInitiate,humanOriginFeat,laterInitiates,abilities').split(','))
           && (cid == null ? request.auth.uid == uid : multiCampaign(uid, campaign(cid), d))
           && multiStep(b,p,name,l)
-          && (!('abilities' in keys) || l in [4,8,12,16,19] || (name == 'Fighter' && l in [6,14])
-            || (name == 'Rogue' && l == 10))
-          && (!('magicInitiate' in keys) || ('magicInitiate' in b
-            ? initiateReplacement(b.magicInitiate,d.magicInitiate,backgroundList(d.background))
-            : validInitiate(d)))
-          && (!('humanOriginFeat' in keys) || humanReplacement(d))
+          && (!('abilities' in keys) || asiAt(name,l))
+          && ('laterInitiates' in keys || 'laterInitiates' in d ||
+            ((!('magicInitiate' in keys) || ('magicInitiate' in b
+              ? initiateReplacement(b.magicInitiate,d.magicInitiate,backgroundList(d.background))
+              : validInitiate(d))) && (!('humanOriginFeat' in keys) || humanReplacement(b,d))))
           && (starter || secondaryPicks(name,row,previous,version,l))
-          // Expand the full class validation tree once, for the advancing track only.
           && (!starter && l == 1 && version == '5e-2024'
             ? revisedEntry(name, row)
             : classPicks(name,l,version,previous,row));
       }
+      function originSwaps(b,d,keys) {
+        return (!('magicInitiate' in keys) || ('magicInitiate' in b
+            ? initiateReplacement(b.magicInitiate,d.magicInitiate,backgroundList(d.background))
+            : validInitiate(d)))
+          && (!('humanOriginFeat' in keys) || humanReplacement(b,d));
+      }
 
-      allow create: if isOwner(uid) && request.resource.data.get('pendingLevelUp',false) == false
-        && request.resource.data.get('pendingHitDiceRecovery',0) == 0
-        && !('classes' in request.resource.data)
-        && request.resource.data.get('pendingEdit',null) == null
-        && ('progression' in request.resource.data ? multiCopy(uid,request.resource.data) : singleCreate(uid));
-      function singleCreate(uid) {
-        return itemsShape(request.resource.data) && validMasteries(request.resource.data) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
-        && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
-        && (!('magicInitiate' in request.resource.data) || validInitiate(request.resource.data))
-        && (!('humanOriginFeat' in request.resource.data) || validHuman(request.resource.data))
-        && request.resource.data.get('usesUsed', {}).get('Magic Initiate', 0) == 0
-        && request.resource.data.get('usesUsed', {}).get('Versatile: Magic Initiate', 0) == 0
-        && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
-        && !('hunterRestAt' in request.resource.data)
-        && ((!('hunterChoices' in request.resource.data) && hunterLevel(request.resource.data) < 3)
-          || hunterProgress({}, request.resource.data))
-        && (request.resource.data.get('campaignId', null) == null
-        || (campaignExists(request.resource.data.campaignId)
-            && uid in campaign(request.resource.data.campaignId).members && editionMatches(request.resource.data, request.resource.data.campaignId)));
+      function characterCreate(uid,d) {
+        return request.auth.uid == uid && d.get('pendingLevelUp',false) == false
+          && d.get('pendingHitDiceRecovery',0) == 0 && !('classes' in d)
+          && d.get('pendingEdit',null) == null
+          && ('progression' in d ? multiCopy(uid,d) : singleCreate(uid,d));
+      }
+      function singleCreate(uid,d) {
+        let uses = d.get('usesUsed',{});
+        let cid = d.get('campaignId', null);
+        return (!('items' in d) || itemsShape(d))
+          && (!('weaponMasteries' in d) || validMasteries(d))
+          && (!('savantSpells' in d) || validSavantState(d))
+          && (!('landTerrain' in d || 'landBonusCantrip' in d) || validLandState(d))
+          && (!('loreSpells' in d) || validLoreCreate(d,uid))
+          && (!('sporesPackId' in d) || (sporesShape(d) && validSporesAssignment(uid,d)))
+          && (!('magicInitiate' in d) || validInitiate(d))
+          && (!('humanOriginFeat' in d) || validHuman(d))
+          && (!('usesUsed' in d) || (uses.get('Magic Initiate',0) == 0 && uses.get('Versatile: Magic Initiate',0) == 0
+            && !uses.keys().hasAny(['Magic Initiate: Cleric','Magic Initiate: Druid','Magic Initiate: Wizard'])))
+          && d.get('landRestCampaign',null) == null && !('landRestAt' in d) && !('hunterRestAt' in d)
+          && ((!('hunterChoices' in d) && (d.get('className','') != 'Ranger' || hunterLevel(d) < 3))
+            || hunterProgress({},d))
+          && (cid == null || createAt(uid,d,campaign(cid)));
+      }
+      function createAt(uid,d,camp) {
+        return uid in camp.members && edition(d) == edition(camp.get('settings',{}));
       }
       allow delete: if isOwner(uid);
       allow read: if isOwner(uid)
@@ -982,12 +1048,7 @@ service cloud.firestore {
         || (signedIn() && resource.data.campaignId is string
           && isCampaignMember(resource.data.campaignId)
           && uid in campaign(resource.data.campaignId).members);
-      allow update: if 'progression' in request.resource.data && signedIn()
-        && progressionWrite(uid, resource.data, request.resource.data, changed());
-      function progressionWrite(uid, b, d, keys) {
-        return 'progression' in keys && (d.level == b.level
-          ? secondaryPreparation(uid, b, d, keys) : multiAdvance(uid, b, d, d.progression, keys));
-      }
+
       // Self-rest is a narrow alternative to a normal edit, with no mechanical keys
       // other than the revised terrain. DM-only rests issue a separate one-use choice.
       allow update: if 'landRestAt' in request.resource.data && isOwner(uid) && changed().hasAny(['landRestAt'])
@@ -1000,14 +1061,27 @@ service cloud.firestore {
         && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Ordinary owner and DM writes share the same progression, inventory,
       // edition and class invariants. Compile that validation tree only once.
-      allow update: if signedIn() && ordinaryUpdate(uid, changed(), request.resource.data);
+      allow create, update: if signedIn() && characterWrite(uid, request.resource.data, request.method == 'create');
+      function characterWrite(uid,d,create) {
+        let keys = create ? d.keys().toSet() : changed();
+        return (create ? characterCreate(uid,d) : 'progression' in keys
+            ? 'progression' in d && (d.level == resource.data.level
+              ? secondaryPreparation(uid,resource.data,d,keys) : multiAdvance(uid,resource.data,d,d.progression,keys))
+            : ordinaryUpdate(uid,keys,d))
+          && ((!('laterInitiates' in keys) && (!('laterInitiates' in d)
+              || !keys.hasAny(['features','className','level','background','humanOriginFeat'])))
+            || (create && 'progression' in d)
+            || (create ? laterState({},d,keys,true)
+              : getAfter(/databases/$(database)/documents/users/$(uid)/characters/$(charId)/history/initiates).data.checkedAt == request.time));
+      }
       function ordinaryUpdate(uid, keys, d) {
         return stableProgression(keys, d)
           && ((request.auth.uid == uid && ownerEdit(uid, keys, d)) || dmEdit(uid, keys, d))
           && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, d))
           && (!('items' in keys) || itemsShape(d)) && edition(d) == edition(resource.data)
-          && hunterUpdateOk(keys) && loreStateUpdateOk(keys, resource.data, d) && savantUpdateOk(keys)
-          && masteryUpdateOk(keys) && initiateChoiceOk(resource.data, d, keys)
+          && hunterUpdateOk(keys)
+          && loreStateUpdateOk(keys,resource.data,d) && savantUpdateOk(keys)
+          && masteryUpdateOk(keys) && initiateChoiceOk(resource.data,d,keys)
           && (!('usesUsed' in keys) || initiateUseOk(uid, resource.data, d, keys));
       }
       function humanRebuild(keys, d) {
@@ -1025,19 +1099,29 @@ service cloud.firestore {
               && !keys.hasAny(['landTerrain','landBonusCantrip','landRestCampaign','landRestAt']))
             || ownerLandUpdateOk(keys))
           && (!('sporesPackId' in d) || sporesUpdateOk(uid))
-          && (editLocked(uid)
+          && (!(resource.data.get('campaignId', null) is string) || !campaignExists(resource.data.campaignId)
+            ? humanRebuild(keys,d) : atTable(uid,keys,d,campaign(resource.data.campaignId)));
+      }
+      function atTable(uid,keys,d,camp) {
+        return lockedBy(uid,camp)
             ? !keys.hasAny(lockedKeys())
               && (!('humanOriginFeat' in keys) || (d.level is int && d.level <= 20
-                && 'level' in keys && humanReplacement(d)))
+                && 'level' in keys && humanReplacement(resource.data,d)))
               && (!keys.hasAny(levelUpKeys())
-                || (d.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
+                || (d.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed(camp))
                 || firstSubclassOnly())
-            : humanRebuild(keys, d));
+            : humanRebuild(keys, d);
+      }
+      function dmFor(uid,camp) {
+        return request.auth.uid == camp.ownerId && uid in camp.members;
       }
       function dmEdit(uid, keys, d) {
         let cid = resource.data.get('campaignId', null);
-        return cid is string && isCampaignDM(cid) && uid in campaign(cid).members
-          && !keys.hasAny(['ownerId', 'campaignId']) && humanRebuild(keys, d) && landStateUpdateOk() && sporesUpdateOk(uid)
+        return cid is string && dmFor(uid,campaign(cid))
+          && !keys.hasAny(['ownerId', 'campaignId']) && humanRebuild(keys, d)
+          && ((!d.keys().hasAny(['landTerrain','landBonusCantrip','landRestCampaign','landRestAt'])
+              && !keys.hasAny(['landTerrain','landBonusCantrip','landRestCampaign','landRestAt'])) || landStateUpdateOk())
+          && (!('sporesPackId' in d) || sporesUpdateOk(uid))
           && (!('landRestAt' in keys) || (revisedLand(d) && d.get('landRestAt', null) == request.time));
       }
 
@@ -1049,7 +1133,21 @@ service cloud.firestore {
         }
         function dmOfChar() { return charCampaign() is string && isCampaignDM(charCampaign()); }
         allow read: if isOwner(uid) || dmOfChar();
-        allow create: if (isOwner(uid) || dmOfChar())
+        // A timestamp-only transaction check has a separate expression budget. It
+        // has no 'at' field, so it is not returned by the ordered activity feed.
+        allow create, update: if hid == 'initiates' && signedIn()
+          && request.resource.data.keys().hasOnly(['checkedAt'])
+          && request.resource.data.checkedAt == request.time
+          && verifyInitiates(/databases/$(database)/documents/users/$(uid)/characters/$(charId));
+        function verifyInitiates(path) {
+          let b = get(path).data;
+          let d = getAfter(path).data;
+          let keys = d.diff(b).affectedKeys();
+          return keys.hasAny(['level','features','background','humanOriginFeat','laterInitiates','className'])
+            && (!('progression' in keys) || originSwaps(b,d,keys))
+            && laterState(b,d,keys,false);
+        }
+        allow create: if hid != 'initiates' && (isOwner(uid) || dmOfChar())
           && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
         allow delete: if (isOwner(uid)
             && (!exists(/databases/$(database)/documents/users/$(uid)/characters/$(charId)) || accountDeleting()))

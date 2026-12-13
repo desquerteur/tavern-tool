@@ -61,7 +61,7 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
       ...(picks.skill && { skill: picks.skill }), ...(picks.instrument && { instrument: picks.instrument }),
     };
     const result: Partial<Character> = { level: step.level, progression: nextProgression(root, target, policy, selected) };
-    for (const key of ["abilities", "currentHp", "maxHp", "ac", "pendingLevelUp", "magicInitiate", "humanOriginFeat"] as const) {
+    for (const key of ["abilities", "currentHp", "maxHp", "ac", "pendingLevelUp", "magicInitiate", "humanOriginFeat", "laterInitiates"] as const) {
       if (patch[key] !== undefined) Object.assign(result, { [key]: patch[key] });
     }
     return result;

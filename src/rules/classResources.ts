@@ -4,7 +4,7 @@ import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
-import { HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
+import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
 type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
   usesUsed?: Record<string, number>;
@@ -125,6 +125,7 @@ export function longRestUses(c: ResourceSheet) {
     delete next[LAND_RECOVERY];
     delete next[MAGIC_INITIATE];
     delete next[HUMAN_INITIATE];
+    for (const list of INITIATE_LISTS) delete next[MAGIC_INITIATE + ": " + list];
   }
   return next;
 }

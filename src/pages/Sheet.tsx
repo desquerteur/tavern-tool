@@ -17,7 +17,7 @@ import { invocationEffects, invocationDraft, invocationProblem } from "../rules/
 import { CustomBackgroundSummary } from "../components/CustomBackground";
 import { validCustomSheet } from "../rules/customBackground";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
-import { initiateList, initiateSources, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
+import { initiateList, initiateSources, validInitiate, type MagicInitiate, type InitiateSource } from "../rules/magicInitiate";
 import { claimMagicInitiate } from "../lib/magicInitiatePlay";
 import { bardSecrets } from "../rules/bardSecrets";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
@@ -110,8 +110,8 @@ interface Toast {
   criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
 }
 interface CastLog { key: number; spell: string; level: string; time: string }
-type SpellSource = "class" | "feat" | "human" | "arcanum";
-const isInitiate = (source: SpellSource) => source === "feat" || source === "human";
+type SpellSource = "class" | InitiateSource | "arcanum";
+const isInitiate = (source: SpellSource): source is InitiateSource => source !== "class" && source !== "arcanum";
 
 /** Normalised spell info for SRD and homebrew spells. */
 interface SpellInfo {
@@ -1160,7 +1160,7 @@ export default function Sheet() {
         const ref = characterRef(ownerUid, id);
         previousConcentration = (mystic ? await claimArcanum(ref, c, R, name) : spend === "recovery"
           ? await claimNaturalRecovery(ref, name, lvl, !!s?.concentration)
-          : await claimMagicInitiate(ref, name, !!s?.concentration, source === "human" ? "human" : "feat")) ?? "";
+          : await claimMagicInitiate(ref, name, !!s?.concentration, isInitiate(source) ? source : "feat")) ?? "";
       } catch (e) {
         const message = (e as Error).message || `${freeCast} konnte nicht gespeichert werden.`;
         if (mystic) showToast({ label: freeCast, detail: message });
@@ -1592,7 +1592,7 @@ export default function Sheet() {
     const dmg = si ? damageExpr(si, feat) : undefined;
     const n = spellCasts[s] ?? 0;
     return (
-      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : feat ? "magic-initiate" : warrior ? "warrior-style" : undefined}>
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : source === "feat" ? "magic-initiate" : feat ? "initiate-" + source : warrior ? "warrior-style" : undefined}>
         <button className="sh-cast" aria-label={mystic ? `Mystic Arcanum: ${s} wirken` : undefined}
           disabled={mystic ? !mayCastArcanum(s) : !canCast(s, source)}
           onClick={() => mystic ? void castWith(s, undefined, "arcanum") : cast(s, source)}>
@@ -1687,7 +1687,7 @@ export default function Sheet() {
       )}
       {origins.map(g => (
         <section key={g.source} aria-label={g.key}>
-          <h4 className="sh-sub">{g.key} ({g.list})</h4>
+          <h4 className="sh-sub">{g.source === g.list ? (c.laterInitiates?.[g.list]?.level === 0 ? "Lessons" : "Feat") + " · Magic Initiate" : g.key} ({g.list})</h4>
           <p className="muted">{ABILITY_NAMES[g.picks.ability]} · Spell Attack {fmtMod(g.atk)} · Save DC {g.dc}
             {" · "}{mayInitiateCast(g.picks.spell, g.source) ? "1× ohne Slot verfügbar" : "Slot-freie Nutzung verbraucht"}</p>
           {g.spells.map(s => spellRow(s, g.source))}

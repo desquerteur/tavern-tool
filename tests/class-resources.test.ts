@@ -71,7 +71,8 @@ test("legacy Sorcerous Restoration is automatic; revised use is optional", () =>
 });
 
 test("special rest rule allowlist matches all revised resource keys", () => {
-  const keys = new Set(["lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate"]);
+  const keys = new Set(["lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate",
+    "Magic Initiate: Cleric", "Magic Initiate: Druid", "Magic Initiate: Wizard"]);
   for (const cls of ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"]) {
     for (const species of ["Orc", "Dragonborn", "Goliath"]) {
       for (const key of Object.keys(caps(cls, 20, false, species))) keys.add(key);

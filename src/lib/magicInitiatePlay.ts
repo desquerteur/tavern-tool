@@ -1,19 +1,20 @@
 import { FieldPath, increment, runTransaction, type DocumentReference } from "firebase/firestore";
-import { initiateSources, validHumanSwap, validInitiateTransition } from "../rules/magicInitiate";
+import { checkLaterInitiates, initiateSources, validHumanSwap, validInitiateTransition, type InitiateSource } from "../rules/magicInitiate";
 import type { SheetCharacter } from "../pages/sheetData";
 import type { Character } from "./types";
 
 /** Called inside the advancement transaction, after checking the original sheet. */
 export function checkInitiateEdit(current: Character, patch: Partial<Character>) {
   const after = { ...current, ...patch };
-  if ((patch.magicInitiate && !validInitiateTransition(current, after))
+  checkLaterInitiates(current, after, "advance");
+  if (("magicInitiate" in patch && !validInitiateTransition(current, after))
     || ("humanOriginFeat" in patch && !validHumanSwap(current, after))) {
     throw new Error("Die Auswahl für Magic Initiate ist nicht gültig.");
   }
 }
 
 /** Read the live choice and spend the slot-free cast only once across tabs and party/individual rests. */
-export function claimMagicInitiate(target: DocumentReference, name: string, concentration: boolean, source: "feat" | "human" = "feat") {
+export function claimMagicInitiate(target: DocumentReference, name: string, concentration: boolean, source: InitiateSource = "feat") {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SheetCharacter | undefined;
     const grant = current && initiateSources(current).find(g => g.source === source);

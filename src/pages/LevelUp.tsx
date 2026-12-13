@@ -20,8 +20,9 @@ import { InvocationChoice } from "../components/InvocationChoice";
 import {
   invocationCountFor, invocationDraft, invocationProblem, otherPreparedForTome, withInvocations, type InvocationDraft,
 } from "../rules/invocations";
+import { LaterInitiateChoice, type InitiateDraft } from "../components/LaterInitiateChoice";
 import { MagicInitiateReplacement } from "../components/MagicInitiateChoice";
-import { initiateSources, MAGIC_INITIATE, sameInitiate, type MagicInitiate } from "../rules/magicInitiate";
+import { INITIATE_LISTS, initiateList, validInitiate, type InitiateSource, initiateSources, MAGIC_INITIATE, sameInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
 import { applySavantPicks, savantPicks, validSavantTransition, type SavantSpells } from "../rules/evocationSavant";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
@@ -151,7 +152,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [newSpells, setNewSpells] = useState<string[]>([]);
   const [savantDraft, setSavantDraft] = useState<SavantSpells>({});
-  const [initiateDrafts, setInitiateDrafts] = useState<Partial<Record<"feat" | "human", MagicInitiate>>>({});
+  const [initiateDrafts, setInitiateDrafts] = useState<Partial<Record<InitiateSource, MagicInitiate>>>({});
+  const [asiMagic, setAsiMagic] = useState<InitiateDraft>({});
+  const [lessonMagic, setLessonMagic] = useState<InitiateDraft>({});
   const [loreDraft, setLoreDraft] = useState<string[]>();
   const [swapOut, setSwapOut] = useState<string>();
   const [cantripOut, setCantripOut] = useState<string>();
@@ -233,9 +236,19 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const asiStep = mode === "level" && (R.asiLevels(c.className).includes(next) || R.epicBoonLevel(c.className) === next);
   const nextTracks = advance?.step.next ?? [{ className: c.className, level: next }];
   const featOk = (f: Feat) => eligibleFeat(R, nextTracks, allFeatures, c.abilities, f);
-  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general", ...(f.name === "Grappler" && { ability13: ["str"] }) })).filter(featOk) : FEATS.filter(f => f.name !== MAGIC_INITIATE && featOk(f));
+  const lessonName = "Lessons of the First Ones: Magic Initiate";
+  const keepsLesson = !invocationStep || invocations.picks.includes(lessonName);
+  const oldList = INITIATE_LISTS.find(l => root.laterInitiates?.[l]?.level === 0);
+  const later = { ...root.laterInitiates };
+  if (oldList && !keepsLesson) delete later[oldList];
+  const humanList = root.humanOriginFeat?.feat === MAGIC_INITIATE ? root.humanOriginFeat.list : undefined;
+  const lists = INITIATE_LISTS.filter(l => l !== initiateList(root) && l !== humanList && !root.laterInitiates?.[l]);
+  const featOptions = R.id === "5e-2014" ? R.feats.map((f): Feat => ({ name: f.name, summary: f.summary, category: "general", ...(f.name === "Grappler" && { ability13: ["str"] }) })).filter(featOk) : FEATS.filter(f => (f.name !== MAGIC_INITIATE || lists.length > 0) && featOk(f));
   const importedFeats = p.allowImported ? p.imported.filter((e) => fitsRuleset(e.source, R.id) && e.type === "feat" && !ownsChoice(allFeatures, e.name) && (R.id === "5e-2014" || !FEATS.some(f => f.name === e.name)) && !R.feats.some(f => f.name === e.name)) : [];
   const pickedFeat = featOptions.find((f) => f.name === asi.feat);
+  const takingMagic = asiStep && asi.kind === "feat" && pickedFeat?.name === MAGIC_INITIATE;
+  const lessonLists = lists.filter(l => !takingMagic || l !== asiMagic.list);
+  const takingLesson = invocationStep && keepsLesson && !oldList && !previousInvocations.picks.includes(lessonName);
   const takingSkilled = R.id === "5e-2024" && asiStep && asi.kind === "feat" && pickedFeat?.name === "Skilled";
   const training = takingSkilled ? skilledOptions(R, root) : undefined;
   const skilledDone = !training || validSkilled(skilledDraft, training);
@@ -331,17 +344,27 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const prepared = (preparedDraft ?? c.preparedSpells ?? spells.filter(s => levelOf(s) > 0))
     .filter(s => book.includes(s)).slice(0, preparationLimit);
   // Spell Change belongs to each grant, not the class gaining the level.
-  const grants = mode === "level" ? initiateSources(root) : [];
-  const initiatePatch: Pick<Partial<Character>, "magicInitiate" | "humanOriginFeat"> = {};
+  const grants = mode === "level" ? initiateSources({ ...root, laterInitiates: later }) : [];
+  const initiatePatch: Pick<Partial<Character>, "magicInitiate" | "humanOriginFeat" | "laterInitiates"> = {};
   const initiateChanges: string[] = [];
   for (const { source, picks, list } of grants) {
     const draft = initiateDrafts[source];
     if (!draft || sameInitiate(picks, draft)) continue;
     if (source === "human") initiatePatch.humanOriginFeat = { feat: MAGIC_INITIATE, list, picks: draft };
-    else initiatePatch.magicInitiate = draft;
+    else if (source === "feat") initiatePatch.magicInitiate = draft;
+    else later[list] = { ...later[list]!, picks: draft };
     const field = picks.cantrip1 !== draft.cantrip1 ? "cantrip1" : picks.cantrip2 !== draft.cantrip2 ? "cantrip2" : "spell";
     initiateChanges.push(`${source === "human" ? "Versatile · " : ""}Magic Initiate (${list}): ${picks[field]} → ${draft[field]}`);
   }
+  function addInitiate({ list, picks }: InitiateDraft, lesson: boolean) {
+    if (!list || !(lesson ? lessonLists : lists).includes(list) || !validInitiate(list, picks)) return false;
+    later[list] = { className: c.className, level: lesson ? 0 : next, picks };
+    initiateChanges.push(`${lesson ? "Lessons" : "Feat"} · Magic Initiate (${list}, ${picks.ability.toUpperCase()}): ${picks.cantrip1}, ${picks.cantrip2}, ${picks.spell}`);
+    return true;
+  }
+  const asiMagicDone = !takingMagic || addInitiate(asiMagic, false);
+  const lessonMagicDone = !takingLesson || addInitiate(lessonMagic, true);
+  if (JSON.stringify(root.laterInitiates ?? {}) !== JSON.stringify(later)) initiatePatch.laterInitiates = later;
   const spellsStep = mode === "level" && isCaster && (cantripTarget > 0 || leveledTarget > 0 || canSwapCantrip || canSwap || needsLore || mayReplaceLore || savantChoices.length > 0);
 
   // Recheck the draft against the final spell list, including any changes made after going back.
@@ -352,6 +375,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     [...allFeatures, ...selectedFeat], warriorDraft, true) : undefined;
   const invocationInput = invocationStep ? {
     rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
+    noInitiateList: !lessonLists.length && !oldList && !previousInvocations.picks.includes(lessonName),
     ...lessonInput(R, root, takingSkilled ? skilledDraft : []),
     otherFeatures: [...allFeatures, ...selectedFeat],
     otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, ...initiatePatch })],
@@ -377,7 +401,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       case "subclass": return !!subclass;
       case "asi":
         if (asi.kind === "asi") return asi.split === "2" ? !!asi.a : !!asi.a && !!asi.b && asi.a !== asi.b;
-        return p.featsAllowed && skilledDone && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
+        return p.featsAllowed && asiMagicDone && skilledDone && !!asi.feat && (pickedFeat ? !pickedFeat.asi || !!asi.featAbility : importedFeats.some(f => f.name === asi.feat));
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
           && (!allowOrder || c.level > 0 || !!order)
@@ -387,7 +411,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           && expertisePicks.length >= Math.min(expertiseNeed, expertiseOptions.length)
           && !metaError
           && !repeatedMastery && masteryAdded.length >= masteryNeed;
-      case "invocations": return !invocationError && !arcanumError;
+      case "invocations": return lessonMagicDone && !invocationError && !arcanumError;
       case "spells":
         return (!prepareWizard || prepared.length === Math.min(preparationLimit, book.length))
           && loreDone && savantDone && addedCantrips >= cantripTarget && addedKnown >= leveledTarget && (!swapOut || !!swapIn)
@@ -683,6 +707,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
               </div>
             </>
           )}
+          {takingMagic && <LaterInitiateChoice kind="asi" options={lists} value={asiMagic} onChange={setAsiMagic} />}
           {training && <SkilledChoice options={training} picks={skilledDraft} onChange={setSkilledDraft} />}
         </div>
       )}
@@ -939,6 +964,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
           <MysticArcanum rules={R} level={next} value={arcana} previous={oldArcanum} onChange={setArcanumEdit} />}
         {step === "invocations" && invocationInput &&
           <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />}
+        {step === "invocations" && takingLesson &&
+          <LaterInitiateChoice kind="lesson" options={lessonLists} value={lessonMagic} onChange={setLessonMagic} />}
         {step === "summary" && renderSummary()}
       </div>
       <div className="lu-bar">

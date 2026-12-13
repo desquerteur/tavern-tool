@@ -274,7 +274,7 @@ previous choices and one optional exchange, including levels without a new slot.
 | Edition | Guided choices | Sheet automation |
 | --- | --- | --- |
 | SRD 5.1 pp. 46–50 | 32 invocations; Pact Boon separately at Warlock 3; Book of Ancient Secrets needs Tome | Blast, Spear, Beguiling Influence skills, Tome cantrips, ritual-only book grants, Chain ritual |
-| SRD 5.2.1 pp. 70–75, 87 | 28 invocations; pacts cost slots; four repeatable options require distinct eligible targets | Selected cantrip bonus/range, Alert and Skilled via Lessons, Tome prepared spells, Chain's slot-free Find Familiar |
+| SRD 5.2.1 pp. 70–75, 87 | 28 invocations; pacts cost slots; four repeatable options require distinct eligible targets | Selected cantrip bonus/range, Alert, Skilled and Magic Initiate via Lessons, Tome prepared spells, Chain's slot-free Find Familiar |
 
 The sheet rolls Eldritch Blast per beam. Each beam needs its own attack roll. Effects
 belong to the selected spell source, not a similarly named spell of another class.
@@ -293,8 +293,8 @@ can remain inactive or be completed on a Warlock advancement. The single-class
 Builder also supports editing and reselecting the choices.
 
 The sheet assumes the book is carried. Changing its contents after a rest, copying
-extra rituals, familiars in combat, push distances, pact weapon effects, Magic
-Initiate and Savage Attacker via Lessons and other conditional effects remain table-managed.
+extra rituals, familiars in combat, push distances, pact weapon effects,
+Savage Attacker via Lessons and other conditional effects remain table-managed.
 The 2014 selector treats duplicate invocations as one option rather than stacking them.
 Run `tests/invocations.test.ts` and `tests/lessons.test.ts` with the TypeScript hooks,
 then `scripts/invocations-e2e.mjs`, `scripts/invocations-builder-e2e.mjs`,
@@ -448,8 +448,27 @@ restrictions apply. The 2014 rules are unchanged.
   and spent free cast stay with the grant. Resetting one choice does not
   cancel the other. The summary identifies both sources before saving.
 
-Other Magic Initiate acquisition paths (Lessons, later feats) and retrofitting
-multiclass sheets are not automated. Browser checks: `scripts/human-origin-e2e.mjs`,
+### Additional Magic Initiate grants (SRD 5.2.1, pp. 70–75, 87)
+
+At a feat step in guided advancement, choose any unused list. A Warlock
+can also take Magic Initiate once through Lessons of the First Ones from
+Warlock level 2, including in the Builder. Each of Cleric, Druid and Wizard
+can be taken only once across all sources. A later grant belongs to the
+acquiring class and level or invocation, not the class currently advancing.
+Replacing the invocation removes only its spells. Free uses for later grants
+are keyed by list and are not refunded on a swap or rebuild. Legacy bare
+feature names do not supply automatic spells. Retrofitting multiclass sheets
+and assigning historical feats in high-level creation remain manual.
+
+A structural edit with later grants writes a timestamp-only check to the
+reserved `history/initiates` document in the same Firestore transaction. Its
+rule validates the before/after grants separately from class progression,
+keeping each evaluation within the expression budget. Neither write can
+succeed independently. It has no activity timestamp (`at`), so history
+queries omit it and the existing subcollection cleanup still removes it.
+Casts and rests do not require this additional write.
+
+Browser checks: `scripts/later-initiate-e2e.mjs`, `scripts/human-origin-e2e.mjs`,
 `scripts/human-spells-e2e.mjs`, `scripts/human-swap-e2e.mjs` and `scripts/magic-initiate-e2e.mjs`.
 
 ## Skilled at level-up (2024)

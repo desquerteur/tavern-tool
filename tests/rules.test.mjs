@@ -974,6 +974,103 @@ describe("2024 Human Versatile", () => {
     skillProficiencies: ["Athletics", "Intimidation", "Survival"], humanOriginFeat, ...extra,
   });
 
+  const feat = "Magic Initiate (Feat)";
+  const lesson = "Lessons of the First Ones: Magic Initiate (Eldritch Invocation)";
+  const grantAt = (className, level, picks) => ({ className, level, picks });
+  const learned = grantAt("Warlock", 0, druid);
+  const study = grantAt("Warlock", 4, cleric);
+  const warlock = { className: "Warlock", level: 4, features: [lesson, feat],
+    laterInitiates: { Druid: learned, Cleric: study } };
+
+  const checked = data => {
+    const target = at("p1",ref);
+    return writeBatch(target.firestore).update(target,data)
+      .set(doc(target,"history","initiates"), {checkedAt:serverTimestamp()}).commit();
+  };
+  test("later Initiate: create checks source markers, attained class levels, unique lists and picks", async () => {
+    const sheet = build(alert, warlock);
+    for (const patch of [
+      { ruleset: "5e-2014" }, { level: 3 }, { features: [lesson] }, { features: [feat] },
+      { className: "Fighter" }, { background: "Acolyte" }, { humanOriginFeat: origin },
+      { usesUsed: { "Magic Initiate: Druid": 1 } }, { laterInitiates: { Ranger: learned } },
+      { laterInitiates: { Wizard: learned } }, { laterInitiates: { Druid: {} } },
+      { laterInitiates: { Druid: { ...learned, extra: true } } },
+      { laterInitiates: { Druid: { ...learned, level: 2 } } },
+      { laterInitiates: { Druid: { ...learned, picks: { ...druid, spell: "Bless" } } } },
+      { laterInitiates: { Druid: learned, Wizard: { ...learned, picks: wizard } } },
+      { features: [feat, feat], laterInitiates: { Cleric: study, Wizard: { ...study, picks: wizard } } },
+    ]) await assertFails(set("p1", ref, { ...sheet, ...patch }));
+    await assertSucceeds(set("p1", ref, sheet));
+    await assertFails(checked({ features: [feat] }));
+    await assertFails(checked({ laterInitiates: { Druid: learned }, features: [lesson] }));
+    await assertFails(checked({ background: "Acolyte" }));
+    await assertFails(checked({ humanOriginFeat: origin }));
+    await assertFails(checked({ "laterInitiates.Druid.picks.spell": "Healing Word" }));
+    await assertSucceeds(checked({ level: 2, features: [lesson], laterInitiates: { Druid: learned } }));
+    await assertSucceeds(checked({ features: [], laterInitiates: deleteField() }));
+    await assertSucceeds(checked({ features: [lesson], laterInitiates: { Druid: learned } }));
+  });
+
+  test("later Initiate: an old bare marker cannot pay for a new grant", async () => {
+    await assertSucceeds(set("p1", ref, build(alert, { className: "Warlock", features: [feat] })));
+    const step = { level: 4, laterInitiates: { Cleric: study } };
+    await assertFails(checked(step));
+    await assertFails(checked({ ...step, features: [feat,feat,feat] }));
+    await assertSucceeds(checked({ ...step, features: [feat,feat] }));
+  });
+
+  test("later Initiate: locked ASI and Lesson together, one legal replacement each, no silent removal", async () => {
+    await assertSucceeds(set("p1", ref, build(alert, { className: "Warlock", campaignId: "c1", features: [] })));
+    await assertFails(checked(warlock));
+    await assertSucceeds(update("dm", ref, { pendingLevelUp: true }));
+    const advance = { ...warlock, pendingLevelUp: false };
+    await assertFails(checked({ ...advance, features: [feat] }));
+    await assertFails(checked({ ...advance, features: [lesson] }));
+    await assertFails(update("p1", ref, advance));
+    await assertFails(set("p1", ref + "/history/initiates", { checkedAt: serverTimestamp() }));
+    await assertSucceeds(checked(advance));
+    await assertFails(update("p1", ref, { features: [] }));
+    await assertSucceeds(update("dm", ref, { pendingLevelUp: true }));
+    const next = { level: 5, pendingLevelUp: false };
+    for (const patch of [
+      { laterInitiates: deleteField() }, { features: [] },
+      { "laterInitiates.Druid.level": 4 }, { "laterInitiates.Cleric.className": "Fighter" },
+      { "laterInitiates.Druid.picks.ability": "int" }, { "laterInitiates.Druid.picks.spell": "Shield" },
+      { "laterInitiates.Druid.picks.cantrip2": "Druidcraft" },
+      { "laterInitiates.Druid.picks.spell": "Healing Word", "laterInitiates.Druid.picks.cantrip2": "Message" },
+      { "laterInitiates.Wizard": { ...study, picks: wizard }, features: [lesson, feat, feat] },
+    ]) await assertFails(checked({ ...next, ...patch }));
+    await assertSucceeds(checked({ ...next, "laterInitiates.Druid.picks.spell": "Healing Word",
+      "laterInitiates.Cleric.picks.cantrip1": "Mending" }));
+    await assertSucceeds(update("dm", ref, { pendingLevelUp: true }));
+    await assertSucceeds(checked({ level: 6, pendingLevelUp: false, features: [feat],
+      "laterInitiates.Druid": deleteField() }));
+  });
+
+  test("later Initiate: independent counters for identical spells, all-or-none party and solo resets", async () => {
+    const a = "Magic Initiate: Druid", b = "Magic Initiate: Cleric";
+    const spell = "Healing Word";
+    const reset = { usesUsed: {}, slotsUsed: {}, spellCasts: {}, concentration: "" };
+    const claim = { usesUsed: { [a]: 1 }, spellCasts: { [spell]: 1 } };
+    const same = { Druid: { ...learned, picks: { ...druid, spell } }, Cleric: { ...study, picks: { ...cleric, spell } } };
+    await assertFails(update("p1", CH1, claim));
+    await assertSucceeds(set("p1", ref, build(alert, { ...warlock, laterInitiates: same })));
+    for (const patch of [
+      { usesUsed: { [a]: 2 } }, { usesUsed: { [a]: 1, [b]: 1 } }, { usesUsed: { "Magic Initiate: Wizard": 1 } },
+      { spellCasts: { Bless: 1 } }, { concentration: "Bless" }, { spellCasts: { [spell]: 2 } },
+    ]) await assertFails(update("p1", ref, { ...claim, ...patch }));
+    await assertSucceeds(update("p1", ref, claim));
+    await assertSucceeds(update("p1", ref, reset));
+    await assertSucceeds(update("p1", ref, { campaignId: "c1" }));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: false } } }));
+    await assertSucceeds(update("p1", ref, claim));
+    await assertSucceeds(update("p1", ref, { usesUsed: { [a]: 1, [b]: 1 }, spellCasts: { [spell]: 2 } }));
+    await assertFails(update("p1", ref, reset));
+    await assertFails(update("dm", ref, { ...reset, usesUsed: { [b]: 1 } }));
+    await assertSucceeds(update("dm", ref, reset));
+    await assertSucceeds(update("p1", ref, claim));
+  });
+
   test("requires a 2024 Human and an exact, available Origin choice", async () => {
     for (const [i, data] of [
       build(alert, { ruleset: "5e-2014" }), build(alert, { species: "Elf" }),

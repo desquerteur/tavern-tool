@@ -8,7 +8,7 @@ import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
 import { metaKnown, metaProblem } from "../rules/metamagic";
 import { invocationDraft, invocationProblem, otherPreparedForTome } from "../rules/invocations";
 import { validCustomSheet } from "../rules/customBackground";
-import { initiateList, validInitiateTransition } from "../rules/magicInitiate";
+import { checkLaterInitiates, initiateList, validInitiateTransition } from "../rules/magicInitiate";
 import { hasEvocationSavant, validSavantTransition } from "../rules/evocationSavant";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, sameLoreSpells, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
@@ -67,6 +67,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  if (current.laterInitiates || after.laterInitiates || "features" in fields) checkLaterInitiates(current, after, "review");
   if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
     || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();
   if (rules && ["features", "className", "level", "background", "skillProficiencies", "humanOriginFeat", "species", "expertise"].some(k => k in fields)) {
@@ -95,7 +96,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     const unchanged = current.className === "Sorcerer" && current.level === after.level && sameValue(picks, metaKnown(current.features));
     if (!unchanged && metaProblem(rules.id, after.level, picks)) throw invalidEdit();
   }
-  if (after.className === "Warlock" && ["features", "className", "level", "spells", "background", "magicInitiate", "humanOriginFeat"]
+  if (after.className === "Warlock" && ["features", "className", "level", "spells", "background", "laterInitiates", "magicInitiate", "humanOriginFeat"]
     .some(k => Object.hasOwn(fields, k))) {
     if (!rules || !Array.isArray(after.features) || !Array.isArray(after.spells)
       || [...after.features, ...after.spells].some(s => typeof s !== "string")) throw invalidEdit();
@@ -105,7 +106,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     if (!sameArcana && arcanumProblem(rules, after.level, arcana)) throw invalidEdit();
     const draft = invocationDraft(after.features);
     const feats = (c: Character) => (c.features ?? []).filter(f => f.endsWith(" (Feat)"));
-    const untouched = sameValue(current.humanOriginFeat, after.humanOriginFeat) && sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
+    const untouched = sameValue(current.laterInitiates, after.laterInitiates) && sameValue(current.humanOriginFeat, after.humanOriginFeat) && sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
       && sameValue(draft, invocationDraft(current.features ?? [])) && sameValue(current.spells, after.spells)
       && (rules.id === "5e-2014" || (after.background === current.background && sameValue(after.magicInitiate, current.magicInitiate)));
     const old = invocationDraft(current.className === "Warlock" ? current.features : []);

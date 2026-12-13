@@ -11,8 +11,9 @@ import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type Hun
 import { availableTraining, isSkill, LESSON_SKILLED, retainedSkilled, skilledGrants } from "../rules/skilled";
 import { HumanOriginChoice } from "../components/HumanOriginChoice";
 import { backgroundTool as fixedBackgroundTool, classTools, completeOrigin, humanOriginProblem, type OriginDraft } from "../rules/humanOrigin";
+import { LaterInitiateChoice, type InitiateDraft } from "../components/LaterInitiateChoice";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
-import { initiateList, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
+import { INITIATE_LISTS, INITIATE_FEAT, retainedInitiates, checkLaterInitiates, initiateList, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, revisedLand, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { SavantSpellChoice } from "../components/SavantSpellChoice";
@@ -191,6 +192,7 @@ export default function Builder() {
   const [spells, setSpells] = useState<string[]>([]);
   const [metaEdit, setMetaEdit] = useState<string[]>();
   const [arcanumEdit, setArcanumEdit] = useState<string[]>();
+  const [lessonMagic, setLessonMagic] = useState<InitiateDraft>({});
   const [invocationEdit, setInvocationEdit] = useState<InvocationDraft>();
   const [subclass, setSubclass] = useState("");
   const [sporesPackId, setSporesPackId] = useState<string>();
@@ -321,7 +323,7 @@ export default function Builder() {
         setClassSkills(own.filter((s) => !extras.includes(s)));
         setSpeciesSkills(extras);
         setSpells(c.spells);
-        setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
+        setLessonMagic({}); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
         setSubclass(c.subclass ?? "");
         setSporesPackId(c.sporesPackId);
         setLandTerrain(c.landTerrain);
@@ -640,7 +642,11 @@ export default function Builder() {
     : background?.skills.includes(duplicate) || duplicate === backgroundTool ? "background"
     : classSkills.includes(duplicate) || fixedTools.includes(duplicate) ? "class" : "species";
   const skilledIssue = conflictStep ? `${STEP_LABELS[conflictStep]}: ${duplicate} ist bereits durch Skilled abgedeckt.` : undefined;
-  const humanIssue = !human || (optionalHuman && !humanDraft) ? undefined
+  const later = retainedInitiates(existing, className, level);
+  const humanList = humanOriginFeat?.feat === "Magic Initiate" ? humanOriginFeat.list : undefined;
+  const conflictList = INITIATE_LISTS.find(l => later[l] && (l === originList || l === humanList));
+  const humanIssue = conflictList ? `Magic Initiate: ${conflictList} ist bereits durch ein Feat vergeben.`
+    : !human || (optionalHuman && !humanDraft) ? undefined
     : humanDraft?.feat === "Magic Initiate" && !humanOriginFeat ? "Vervollständige Magic Initiate für Versatile."
     : humanOriginProblem(humanOriginFeat, backgroundName, otherFeats, otherSkills, otherTools);
   const humanSpells = humanOriginFeat?.feat === "Magic Initiate" ? humanOriginFeat.picks : undefined;
@@ -661,12 +667,29 @@ export default function Builder() {
   // Dropping below the 2014 Pact Boon level must also remove the now-hidden book choices.
   const invocations = invocationEdit ?? (R.id === "5e-2014" && level < 3
     ? { ...invocationDraft([]), picks: savedInvocations.picks } : savedInvocations);
+  const lessonName = "Lessons of the First Ones: Magic Initiate";
+  const takesLesson = revised && hasInvocations && invocations.picks.includes(lessonName);
+  const originalList = INITIATE_LISTS.find(l => oldWarlock?.laterInitiates?.[l]?.level === 0);
+  const chooseLesson = takesLesson && !originalList && !savedInvocations.picks.includes(lessonName);
+  const lessonLists = INITIATE_LISTS.filter(l => !later[l] && l !== originList && l !== humanList);
+  let lessonIssue: string | undefined;
+  if (takesLesson && originalList) {
+    later[originalList] = oldWarlock!.laterInitiates![originalList]!;
+    if (!lessonLists.includes(originalList)) lessonIssue = `Magic Initiate: ${originalList} ist schon vergeben. Ändere die Herkunft oder die Invocation.`;
+  } else if (chooseLesson) {
+    const { list, picks } = lessonMagic;
+    if (list && lessonLists.includes(list) && validInitiate(list, picks)) {
+      later[list] = { className, level: 0, picks };
+    } else lessonIssue = "Vervollständige Magic Initiate für Lessons of the First Ones.";
+  }
+  const laterSpells = Object.values(later).flatMap(({ picks }) => [picks.cantrip1, picks.cantrip2, picks.spell]);
   const invocationInput = {
+    noInitiateList: !lessonLists.length && !takesLesson,
     trainingOptions: availableTraining(backgroundName, [...trained, ...otherTools,
       ...(humanOriginFeat?.feat === "Skilled" ? humanOriginFeat.tools : [])]),
     allowBareTraining: savedInvocations.picks.includes(LESSON_SKILLED) && !savedInvocations.training?.length,
     rules: R, level, spells: chosenSpells, background: background?.name, otherFeatures: humanOriginFeat ? [...extras, humanOriginFeat.feat + " (Feat)"] : extras,
-    otherPrepared: [...(humanSpells ? [humanSpells.cantrip1, humanSpells.cantrip2, humanSpells.spell] : []),
+    otherPrepared: [...laterSpells, ...(humanSpells ? [humanSpells.cantrip1, humanSpells.cantrip2, humanSpells.spell] : []),
       ...(validInitiate(originList, initiatePicks) ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [])],
   };
   // An unrelated edit must not force a migration of older, incomplete or free-text choices.
@@ -674,8 +697,8 @@ export default function Builder() {
     && (R.id === "5e-2014" || (oldWarlock.background === background?.name && !Object.keys(initiateDraft).length))
     && oldWarlock.spells.length === chosenSpells.length && chosenSpells.every(n => oldWarlock.spells.includes(n));
   const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
-  const invocationError = unchangedWarlock ? lessonProblem(invocationInput, invocations) : invocationIssue;
-  const invocationSummary = [invocations.boon, ...invocations.picks, ...(invocations.training ?? []), ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
+  const invocationError = lessonIssue ?? (unchangedWarlock ? lessonProblem(invocationInput, invocations) : invocationIssue);
+  const invocationSummary = [invocations.boon, ...invocations.picks, ...Object.values(later).filter(g => !g.level).map(g => [g.picks.cantrip1, g.picks.cantrip2, g.picks.spell].join(", ")), ...(invocations.training ?? []), ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
   const savantWho = { ruleset: R.id, className, subclass: chosenSubclass, level };
   const existingEvoker = existing && hasEvocationSavant(existing);
   const oldSavant = hasEvocationSavant(savantWho) ? existing?.savantSpells : undefined;
@@ -912,6 +935,7 @@ export default function Builder() {
       backgroundSkills: usingCustom ? customSkills : undefined,
       customBackground: usingCustom ? details : undefined,
       humanOriginFeat,
+      laterInitiates: Object.keys(later).length || existing?.laterInitiates ? later : undefined,
       magicInitiate: validInitiate(originList, initiatePicks) ? initiatePicks : undefined,
       level,
       abilities,
@@ -948,6 +972,17 @@ export default function Builder() {
     };
     const byName = user.displayName ?? undefined;
     try {
+      // Rebuilt feature lists may omit earned feats, or include lost levels.
+      const earned = Object.values(later).filter(g => g.level > 0).length;
+      if (earned || existing?.laterInitiates) {
+        const bare = sameClass && level >= existing.level ? Math.max(0,
+          existing.features.filter(f => f === INITIATE_FEAT).length - earned) : 0;
+        const count = earned + bare;
+        if (character.features.filter(f => f === INITIATE_FEAT).length !== count) {
+          character.features = [...character.features.filter(f => f !== INITIATE_FEAT), ...Array<string>(count).fill(INITIATE_FEAT)];
+        }
+      }
+      checkLaterInitiates(existing, character, "review");
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
         await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : []), ...(character.loreSpells ? ["loreSpells"] : []), ...(savant ? ["savantSpells"] : [])],
@@ -1449,6 +1484,7 @@ export default function Builder() {
           setName={setCustomName} setSkills={setCustomSkills} setDetails={setDetails} />}
         {human && background && !browse && <HumanOriginChoice value={humanDraft} onChange={setHumanDraft}
           background={backgroundName} features={otherFeats} skills={otherSkills} tools={otherTools} problem={humanIssue} optional={optionalHuman} />}
+        {conflictList && !human && <p className="bld-hint" role="alert">{humanIssue}</p>}
         {originList && !browse && <MagicInitiateChoice list={originList} value={initiatePicks} onChange={setInitiateDraft} disabled={!!savedInitiate} />}
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
@@ -1493,7 +1529,7 @@ export default function Builder() {
       </>)}
 
       {step === "equipment" && (<>
-        {humanIssue && <p className="bld-hint" role="alert">Hintergrund · Versatile: {humanIssue}</p>}
+        {humanIssue && <p className="bld-hint" role="alert">Hintergrund: {humanIssue}</p>}
         <div className="bld-intro">
           <h2>Ausrüstung</h2>
           <p className="muted">{existing ? "Ein bestehender Charakter behält sein Inventar." : R.id === "5e-2014"
@@ -1662,6 +1698,8 @@ export default function Builder() {
             <button onClick={() => setInvocationEdit(invocations)}>Invocations bearbeiten</button>
           </div>
         ) : <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />)}
+        {chooseLesson && <LaterInitiateChoice kind="lesson" options={lessonLists} value={lessonMagic} onChange={setLessonMagic} />}
+        {lessonIssue && <p className="bld-hint" role="alert">{lessonIssue}</p>}
         {hasInvocations && oldWarlock && invocationEdit && (
           <button onClick={() => setInvocationEdit(undefined)}>Gespeicherte Invocations wiederherstellen</button>
         )}

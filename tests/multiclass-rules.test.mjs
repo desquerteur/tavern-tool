@@ -2,7 +2,7 @@
 import { before, after, beforeEach, test } from "node:test";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertFails as deny, assertSucceeds as allow } from "@firebase/rules-unit-testing";
-import { deleteField, serverTimestamp, doc, setDoc, setLogLevel, updateDoc } from "firebase/firestore";
+import { writeBatch, deleteField, serverTimestamp, doc, setDoc, setLogLevel, updateDoc } from "firebase/firestore";
 
 setLogLevel("silent");
 let env;
@@ -320,6 +320,50 @@ test("dual Initiate: locked Ranger entry and secondary Hunter keep table, track 
   await deny(patch({ ...advance, progression: progression(3, { ...hunter, skill: "Nature" }) }));
   await deny(patch({ ...advance, humanOriginFeat: { ...versatile, picks: { ...versatile.picks, spell: "Bane" } } }));
   await allow(patch(advance));
+});
+
+const checked = data => {
+  const target = ref("player");
+  return writeBatch(target.firestore).update(target, data)
+    .set(doc(target,"history","initiates"), { checkedAt: serverTimestamp() }).commit();
+};
+test("later Initiate: only the advancing track grants a Lesson or ASI", async () => {
+  const marker = "Lessons of the First Ones: Magic Initiate (Eldritch Invocation)";
+  const feat = "Magic Initiate (Feat)";
+  const cleric = { className: "Warlock", level: 0, picks: versatile.picks };
+  const study = { className: "Warlock", level: 4, picks: sage };
+  const next = (level, features, changes = {}) => ({ level: 2 + level, progression: {
+    order: ["Fighter", "Warlock"], last: "Warlock", levels: { Fighter: 2, Warlock: level },
+    secondary: { Warlock: { features, spells: [], ...(level >= 3 && { subclass: "Fiend Patron" }) } },
+  }, ...changes });
+  await deny(checked(next(1, [marker], { laterInitiates: { Cleric: cleric } })));
+  await allow(patch(next(1, [])));
+  await deny(checked(next(2, [marker, feat], { laterInitiates: { Wizard: study } })));
+  await deny(checked(next(2, [], { laterInitiates: { Cleric: cleric } })));
+  await deny(patch(next(2, [marker], { laterInitiates: { Cleric: cleric } })));
+  await allow(checked(next(2, [marker], { laterInitiates: { Cleric: cleric } })));
+  await deny(checked(next(3, [])));
+  await allow(checked(next(3, [marker])));
+  await deny(checked(next(4, [marker, feat], { laterInitiates: { Cleric: cleric, Wizard: { ...study, className: "Fighter" } } })));
+  await allow(checked(next(4, [marker, feat], { laterInitiates: { Cleric: cleric, Wizard: study } })));
+  await deny(checked(next(5, [marker], { laterInitiates: { Cleric: cleric } })));
+  await allow(checked(next(5, [feat], { laterInitiates: { Wizard: study } })));
+});
+
+test("triple Initiate: locked Ranger entry and Hunter advancement fit the expression budget", async () => {
+  const grant = { className: "Fighter", level: 4,
+    picks: { ability: "wis", cantrip1: "Druidcraft", cantrip2: "Guidance", spell: "Entangle" } };
+  const laterInitiates = { Druid: grant };
+  await seed({ ...dual, level: 4, subclass: "Champion", features: ["Magic Initiate (Feat)"], laterInitiates });
+  const ranger = { features: ["Favored Enemy"], spells: ["Alarm", "Goodberry"],
+    weaponMasteries: ["club", "dagger"], skill: "Animal Handling" };
+  const step = (level, row) => ({ level: level + 4, progression: { order: ["Fighter", "Ranger"],
+    last: "Ranger", levels: { Fighter: 4, Ranger: level }, secondary: { Ranger: row } } });
+  const replaced = { Druid: { ...grant, picks: { ...grant.picks, cantrip2: "Message" } } };
+  await allow(checked({ ...step(1, ranger), ...swaps, laterInitiates: replaced }));
+  await allow(checked(step(2, ranger)));
+  const hunter = { ...ranger, subclass: "Hunter", hunterChoices: { prey: "Horde Breaker" } };
+  await allow(checked({ ...step(3, hunter), magicInitiate: sage, humanOriginFeat: versatile, laterInitiates }));
 });
 
 test("mixed dice recovery respects campaign self-rest policy; DM can issue a choice", async () => {

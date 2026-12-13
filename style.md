@@ -380,3 +380,11 @@ Nest the three existing training selects under the invocation list, separate
 from the Book of Shadows. Keep the saved training visible as text during
 advancement. If Expertise depends on it, show the locked skill beside the
 invocation. Stale Builder selections remain visible with a reselect hint.
+
+### Magic Initiate from a feat or Lessons
+
+Use the existing single-column Magic Initiate fieldset and 44px selects.
+Label the source above the list selector; follow with the spell controls.
+Show each grant in its own sheet section with the ability, attack bonus,
+save DC and free-cast status. Keep independent exchanges in the Features
+step and repeat the list and selected spells in the review.

@@ -6,7 +6,7 @@ import { availableTraining, LESSON_KIND, LESSON_SKILLED, lessonInput, validSkill
 import { warriorCantrips } from "./warriorStyle";
 import { projectClass } from "./multiclass";
 import { subclassSpellBenefits } from "./subclassSpells";
-import { initiateList, validInitiate } from "./magicInitiate";
+import { INITIATE_LISTS, initiateList, validInitiate } from "./magicInitiate";
 import { invocationCount } from "../data/feats";
 
 export interface InvocationDraft { training?: string[]; picks: string[]; boon?: string; cantrips: string[]; rituals: string[] }
@@ -20,6 +20,7 @@ export interface InvocationInput {
   otherPrepared?: readonly string[];
   trainingOptions?: ReturnType<typeof availableTraining>;
   trainingLock?: string;
+  noInitiateList?: boolean;
   allowBareTraining?: boolean;
 }
 export const BOONS = ["Pact of the Blade", "Pact of the Chain", "Pact of the Tome"];
@@ -95,6 +96,12 @@ export function otherPreparedForTome(rules: RulesEngine, root: Character): strin
     const { cantrip1, cantrip2, spell } = root.humanOriginFeat.picks;
     add([cantrip1, cantrip2, spell]);
   }
+  for (const list of INITIATE_LISTS) {
+    const grant = root.laterInitiates?.[list];
+    if (!validInitiate(list, grant?.picks) || !grant) continue;
+    const { cantrip1, cantrip2, spell } = grant.picks;
+    add([cantrip1, cantrip2, spell]);
+  }
   if (validInitiate(initiateList(root), root.magicInitiate)) {
     const { cantrip1, cantrip2, spell } = root.magicInitiate;
     add([cantrip1, cantrip2, spell]);
@@ -145,7 +152,7 @@ function targetsFor(name: string, input: InvocationInput, draft: InvocationDraft
     const origin = input.rules.getBackground(input.background ?? "")?.feat;
     const feats = read(input.otherFeatures ?? [], "Feat");
     return origins.filter(f =>
-      f === "Magic Initiate" || f === "Skilled" || (origin !== f && !feats.includes(f)));
+      f === "Magic Initiate" ? !input.noInitiateList : f === "Skilled" || (origin !== f && !feats.includes(f)));
   }
   if (!blast.includes(name)) return undefined;
   const spells = input.spells.filter(s => input.rules.getSpell(s)?.classes.includes("Warlock"));
