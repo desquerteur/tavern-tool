@@ -1,3 +1,4 @@
+import { classTools, humanOriginProblem } from "../rules/humanOrigin";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
@@ -25,7 +26,7 @@ function isMap(value: unknown): value is Record<string, unknown> {
 }
 
 /** Builder payloads use JSON values. Map order is not meaningful in Firestore; array order is. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((value, i) => sameValue(value, b[i]));
@@ -34,7 +35,7 @@ function sameValue(a: unknown, b: unknown): boolean {
     && Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
-const deletableKeys = ["backgroundSkills", "customBackground", "subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
+const deletableKeys = ["humanOriginFeat", "backgroundSkills", "customBackground", "subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
 const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
@@ -64,6 +65,8 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
+    || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();
   if (rules && ("features" in fields || "className" in fields || "level" in fields || "subclass" in fields)) checkFighterStyles(rules.id, current, after, "review");
   if (rules && ("features" in fields || "className" in fields)) checkOrders(rules, current, after);
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
@@ -84,7 +87,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     const unchanged = current.className === "Sorcerer" && current.level === after.level && sameValue(picks, metaKnown(current.features));
     if (!unchanged && metaProblem(rules.id, after.level, picks)) throw invalidEdit();
   }
-  if (after.className === "Warlock" && ["features", "className", "level", "spells", "background", "magicInitiate"]
+  if (after.className === "Warlock" && ["features", "className", "level", "spells", "background", "magicInitiate", "humanOriginFeat"]
     .some(k => Object.hasOwn(fields, k))) {
     if (!rules || !Array.isArray(after.features) || !Array.isArray(after.spells)
       || [...after.features, ...after.spells].some(s => typeof s !== "string")) throw invalidEdit();
@@ -94,11 +97,11 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     if (!sameArcana && arcanumProblem(rules, after.level, arcana)) throw invalidEdit();
     const draft = invocationDraft(after.features);
     const feats = (c: Character) => (c.features ?? []).filter(f => f.endsWith(" (Feat)"));
-    const untouched = sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
+    const untouched = sameValue(current.humanOriginFeat, after.humanOriginFeat) && sameValue(feats(current), feats(after)) && current.className === "Warlock" && after.level === current.level
       && sameValue(draft, invocationDraft(current.features ?? [])) && sameValue(current.spells, after.spells)
       && (rules.id === "5e-2014" || (after.background === current.background && sameValue(after.magicInitiate, current.magicInitiate)));
     if (!untouched && invocationProblem({ rules, level: after.level, spells: after.spells,
-      background: after.background, otherFeatures: after.features, otherPrepared: otherPreparedForTome(rules, after) }, draft)) throw invalidEdit();
+      background: after.background, otherFeatures: after.humanOriginFeat ? [...after.features, after.humanOriginFeat.feat + " (Feat)"] : after.features, otherPrepared: otherPreparedForTome(rules, after) }, draft)) throw invalidEdit();
   }
   // Clear choices invalidated by a rebuild, even if they were selected after the request.
   if (current.landTerrain && !landTerrains(after.ruleset, after.className, after.level, after.subclass).length) {

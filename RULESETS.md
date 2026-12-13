@@ -15,7 +15,7 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Origins, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | Human Versatile and high-level grant choices |
+| Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, feats, ASIs, revised Orders, Fighter and Champion styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles | Extra skills and some feat spells |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
@@ -419,9 +419,24 @@ under both sources: each row uses that source's own attack modifier and save DC,
 does not consume class spell picks, spellbook entries, or preparation slots. Guided level-up
 can replace one feat spell with a different spell from its list of the same level.
 
-This implementation covers only the fixed SRD background grants, not additional acquisitions
-(such as a Human's bonus Origin feat or as a feat at a later level), multiple lists or repeatability.
-The 2014 rules are unchanged.
+### Human Versatile (SRD 5.2.1, pp. 83, 86–87)
+
+New 2024 Humans choose an extra Origin feat in the background step. This grant
+is separate from Skillful and the background. Existing single-class Humans can
+add it when editing; unrelated edits do not force a migration. Campaign edit
+restrictions apply. The 2014 rules are unchanged.
+
+- Alert adds proficiency to initiative once. Initiative trading and Savage
+  Attacker rerolls remain table decisions.
+- Skilled records three distinct skills or tools. Skills contribute to checks
+  and Expertise eligibility. Keep track of variable tool training separately.
+- Magic Initiate offers Cleric, Druid and Wizard, excluding the background list.
+  Each grant uses its own ability and free cast even when both grant the same
+  spell. Only the background grant currently offers the guided level-up swap.
+
+Other acquisition paths (Lessons, later feats) and retrofitting multiclass
+sheets are not automated. Browser checks: `scripts/human-origin-e2e.mjs`,
+`scripts/human-spells-e2e.mjs` and `scripts/magic-initiate-e2e.mjs`.
 
 ## Verification
 

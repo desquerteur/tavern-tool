@@ -28,7 +28,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 /** Spell Recall may finish after another tab has changed preparation or grants. */
 export function sameCastingSource(a: Character, b: Character) {
   return ["className", "level", "ruleset", "campaignId", "progression", "features", "background",
-    "subclass", "spells", "preparedSpells", "magicInitiate", "loreSpells", "savantSpells",
+    "subclass", "spells", "preparedSpells", "magicInitiate", "humanOriginFeat", "loreSpells", "savantSpells",
     "landTerrain", "landBonusCantrip", "sporesPackId"].every(key => sameValue(Reflect.get(a, key), Reflect.get(b, key)));
 }
 

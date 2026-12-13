@@ -83,6 +83,10 @@ export function otherPreparedForTome(rules: RulesEngine, root: Character): strin
   if (rules.id === "5e-2014") return [];
   const found = new Set<string>();
   const add = (names: Iterable<string>) => { for (const n of names) found.add(n); };
+  if (root.humanOriginFeat?.feat === "Magic Initiate") {
+    const { cantrip1, cantrip2, spell } = root.humanOriginFeat.picks;
+    add([cantrip1, cantrip2, spell]);
+  }
   if (validInitiate(initiateList(root), root.magicInitiate)) {
     const { cantrip1, cantrip2, spell } = root.magicInitiate;
     add([cantrip1, cantrip2, spell]);
@@ -188,6 +192,7 @@ export function checkInvocationAdvance(rules: RulesEngine, current: Character, p
   const path = after.progression ? projectClass(after, "Warlock") : after;
   const previous = current.className === "Warlock" ? current.features : current.progression?.secondary.Warlock?.features;
   const otherFeatures = [...(after.features ?? []), ...Object.values(after.progression?.secondary ?? {}).flatMap(t => t.features)];
+  if (after.humanOriginFeat) otherFeatures.push(after.humanOriginFeat.feat + " (Feat)");
   const issue = invocationProblem({ rules, level: path.level, spells: path.spells ?? [], previous,
     background: after.background, otherFeatures, otherPrepared: otherPreparedForTome(rules, after) },
     invocationDraft(path.features ?? []));

@@ -86,7 +86,7 @@ export const SPECIES = [
   { name: "Gnome", speed: 30, traits: ["Gnomish Cunning", "Gnomish Lineage"] },
   { name: "Goliath", speed: 35, traits: ["Giant Ancestry", "Powerful Build"] },
   { name: "Halfling", speed: 30, traits: ["Brave", "Luck"] },
-  { name: "Human", speed: 30, traits: ["Resourceful", "Skillful"] },
+  { name: "Human", speed: 30, traits: ["Resourceful", "Skillful", "Versatile"] },
   { name: "Orc", speed: 30, traits: ["Adrenaline Rush", "Relentless Endurance"] },
   { name: "Tiefling", speed: 30, traits: ["Fiendish Legacy", "Otherworldly Presence"] },
 ];

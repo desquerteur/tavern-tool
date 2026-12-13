@@ -1,4 +1,5 @@
 import type { HunterChoices } from "../rules/rangerHunter";
+import type { HumanOrigin } from "../rules/humanOrigin";
 import type { MagicInitiate } from "../rules/magicInitiate";
 import type { Timestamp } from "firebase/firestore";
 import type { InventoryItem } from "../rules/items";
@@ -62,6 +63,7 @@ export interface Character {
   weaponMasteries?: string[];
   /** Background-granted 2024 Magic Initiate picks, independent of class spells. */
   magicInitiate?: MagicInitiate;
+  humanOriginFeat?: HumanOrigin;
   species: string;        // SRD 5.2 "species" (race)
   background: string;
   backgroundSkills?: string[];
@@ -122,7 +124,7 @@ export interface HistoryEntry {
 }
 
 /** Character fields that only change through the builder (firestore.rules lockedKeys + levelUpKeys). */
-export const LOCKED_KEYS = ["ruleset", "className", "species", "background", "backgroundSkills", "customBackground", "savingThrows", "skillProficiencies",
+export const LOCKED_KEYS = ["ruleset", "humanOriginFeat", "className", "species", "background", "backgroundSkills", "customBackground", "savingThrows", "skillProficiencies",
   "abilityMethod", "abilityBase", "abilityBonus", "abilitySlots", "abilityRolls", "rollScope"] as const;
 export const LEVEL_UP_KEYS = ["level", "subclass", "sporesPackId", "abilities", "spells", "savantSpells", "expertise", "features", "maxHp", "weaponMasteries"] as const;
 export const MECHANICAL_KEYS: string[] = [...LOCKED_KEYS, ...LEVEL_UP_KEYS, "landTerrain", "landBonusCantrip", "loreSpells", "hunterChoices", "magicInitiate"];

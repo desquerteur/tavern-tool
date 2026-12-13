@@ -135,3 +135,16 @@ test("Magic Initiate pending edits preserve overlap and cannot overwrite a fresh
     background: "Soldier", magicInitiate: undefined,
   });
 });
+
+test("Versatile approval checks the current species, background, skills and feats", () => {
+  const req = makeRequest({ humanOriginFeat: { feat: "Alert" } });
+  const sheet = makeSheet(req, { species: "Human" });
+  assert.deepEqual(pendingEditFields(sheet, req, "player", rules2024), req.changes);
+  for (const changed of [{ species: "Elf" }, { background: "Criminal" }, { features: ["Alert (Feat)"] }]) {
+    assert.throws(() => pendingEditFields({ ...sheet, ...changed }, req, "player", rules2024), /ungültige/);
+  }
+  const train = makeRequest({ humanOriginFeat: { feat: "Skilled", skills: ["Nature"], tools: ["Flute", "Dice"] } });
+  const human = makeSheet(train, { species: "Human" });
+  assert.deepEqual(pendingEditFields(human, train, "player", rules2024), train.changes);
+  assert.throws(() => pendingEditFields({ ...human, skillProficiencies: ["Nature"] }, train, "player", rules2024), /ungültige/);
+});

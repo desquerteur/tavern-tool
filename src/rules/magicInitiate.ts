@@ -1,9 +1,10 @@
 import { SPELLS } from "../data/spells";
 import type { Character } from "../lib/types";
 
+export const HUMAN_INITIATE = "Versatile: Magic Initiate";
 export const MAGIC_INITIATE = "Magic Initiate";
 export const INITIATE_ABILITIES = ["int", "wis", "cha"] as const;
-export type InitiateList = "Cleric" | "Wizard";
+export type InitiateList = "Cleric" | "Druid" | "Wizard";
 export interface MagicInitiate {
   ability: typeof INITIATE_ABILITIES[number];
   cantrip1: string;
@@ -29,6 +30,20 @@ export function validInitiate(list: InitiateList | undefined, choice: Partial<Ma
     && !!choice.cantrip1 && !!choice.cantrip2 && choice.cantrip1 !== choice.cantrip2
     && initiateOptions(list, 0).includes(choice.cantrip1) && initiateOptions(list, 0).includes(choice.cantrip2)
     && !!choice.spell && initiateOptions(list, 1).includes(choice.spell);
+}
+
+export function initiateSources(c: Pick<Character, "background" | "species" | "ruleset" | "humanOriginFeat" | "magicInitiate">) {
+  const sources = [];
+  const background = initiateList(c);
+  if (background && validInitiate(background, c.magicInitiate)) {
+    sources.push({ source: "feat" as const, key: MAGIC_INITIATE, list: background, picks: c.magicInitiate });
+  }
+  const h = c.humanOriginFeat;
+  if (c.ruleset !== "5e-2014" && c.species === "Human" && h?.feat === MAGIC_INITIATE
+    && ["Cleric", "Druid", "Wizard"].includes(h.list) && h.list !== background && validInitiate(h.list, h.picks)) {
+    sources.push({ source: "human" as const, key: HUMAN_INITIATE, list: h.list, picks: h.picks });
+  }
+  return sources;
 }
 
 export function sameInitiate(a?: MagicInitiate, b?: MagicInitiate) {

@@ -6,6 +6,8 @@ import { backgroundError, customAllowed, emptyDetails } from "../rules/customBac
 import { CUSTOM_BACKGROUND } from "../rules/2014/data";
 import { HunterChoice } from "../components/HunterChoice";
 import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
+import { HumanOriginChoice } from "../components/HumanOriginChoice";
+import { classTools, completeOrigin, humanOriginProblem, type OriginDraft } from "../rules/humanOrigin";
 import { MagicInitiateChoice } from "../components/MagicInitiateChoice";
 import { initiateList, validInitiate, type MagicInitiate } from "../rules/magicInitiate";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
@@ -51,7 +53,7 @@ import { DEFAULT_RULESET, RULESETS, fitsRuleset, normalizeRuleset, loadRules, us
 import { add as addCoins, normalize as normalizeCoins, splitEquipment } from "../lib/coins";
 import { useItemCatalog } from "../lib/itemCatalog";
 import { characterArmorClass } from "../rules/items";
-import { backgroundPackages, classPackages, resolveEquipment, type EquipSelection } from "../rules/startingEquipment";
+import { backgroundPackages, chosenSlots, classPackages, resolveEquipment, type EquipSelection } from "../rules/startingEquipment";
 import { chosenMasteries, masteryCount, masteryWeapon } from "../rules/weaponMastery";
 import { openPicks, StartingEquipmentChoice } from "../components/StartingEquipmentChoice";
 import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
@@ -167,6 +169,7 @@ export default function Builder() {
   const [className, setClassName] = useState(() => (preview ? params.get("cls") ?? "" : ""));
   const [fighterDraft, setFighterDraft] = useState<FighterPicks>({});
   const [orderDraft, setOrderDraft] = useState<string>();
+  const [humanDraft, setHumanDraft] = useState<OriginDraft>();
   const [speciesName, setSpeciesName] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
   const [backgroundName, setBackgroundName] = useState("");
@@ -288,6 +291,7 @@ export default function Builder() {
         setClassName(c.className);
         setOrderDraft(undefined); setFighterDraft({});
         setSpeciesName(c.species);
+        setHumanDraft(c.humanOriginFeat);
         setCustom(custom);
         setBackgroundName(custom ? "" : c.background);
         setCustomName(custom ? c.background : "");
@@ -580,7 +584,11 @@ export default function Builder() {
     ...(background?.skills ?? []), ...classSkills, ...(srdSpecies?.skills ?? []), ...(speciesSkills.length ? speciesSkills : []),
   ])];
   const expertiseMax = R.expertiseCount(className, level);
-  const expertiseOptions = className === "Wizard" ? proficient.filter((s) => SCHOLAR_SKILLS.includes(s)) : proficient;
+  const human = revised && speciesName === "Human";
+  const optionalHuman = existing?.species === "Human" && !existing.humanOriginFeat;
+  const humanOriginFeat = human ? completeOrigin(humanDraft) : undefined;
+  const trained = humanOriginFeat?.feat === "Skilled" ? [...new Set([...proficient, ...humanOriginFeat.skills])] : proficient;
+  const expertiseOptions = className === "Wizard" ? trained.filter((s) => SCHOLAR_SKILLS.includes(s)) : trained;
   const chosenExpertise = expertise.filter((s) => expertiseOptions.includes(s)).slice(0, expertiseMax);
 
   // --- spells: only the class list up to the highest castable level (+ homebrew if allowed) ---
@@ -608,6 +616,16 @@ export default function Builder() {
     && !(level < oldCaster.level && (f.endsWith(" (Feat)") || f.endsWith(" (Fighting Style)")))
     && !f.endsWith(` (${oldCaster.species})`)
     && (oldCaster.subclass === chosenSubclass || !f.endsWith(" (Unterklasse)"))) ?? [];
+  const keepFeatures = sameOrigin && (!(warlock || sorcerer) || sameProgression)
+    && (existing.background === backgroundName || (R.id === "5e-2014" && sameProgression));
+  const otherFeats = sameProgression || keepFeatures ? existing.features.filter((_, i) => i !== originIndex) : extras;
+  const gaming = bgPkg && chosenSlots(bgPkg, bgEquip).find(({ slot }) => slot.kind === "pick" && slot.pick === "gaming");
+  const gamingTool = gaming && catalog?.items.find(i => i.id === bgEquip.picks[gaming.key])?.name;
+  const otherTools = [...classTools(className), ...(gamingTool ? [gamingTool] : [])];
+  const humanIssue = !human || (optionalHuman && !humanDraft) ? undefined
+    : humanDraft?.feat === "Magic Initiate" && !humanOriginFeat ? "Vervollständige Magic Initiate für Versatile."
+    : humanOriginProblem(humanOriginFeat, backgroundName, otherFeats, proficient, otherTools);
+  const humanSpells = humanOriginFeat?.feat === "Magic Initiate" ? humanOriginFeat.picks : undefined;
   const hasMeta = sorcerer && metaCount(R.id, level) > 0;
   const savedMeta = metaKnown(oldSorcerer?.features);
   const metamagic = hasMeta ? metaEdit ?? savedMeta : [];
@@ -626,12 +644,12 @@ export default function Builder() {
   const invocations = invocationEdit ?? (R.id === "5e-2014" && level < 3
     ? { ...invocationDraft([]), picks: savedInvocations.picks } : savedInvocations);
   const invocationInput = {
-    rules: R, level, spells: chosenSpells, background: background?.name, otherFeatures: extras,
-    otherPrepared: validInitiate(originList, initiatePicks)
-      ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [],
+    rules: R, level, spells: chosenSpells, background: background?.name, otherFeatures: humanOriginFeat ? [...extras, humanOriginFeat.feat + " (Feat)"] : extras,
+    otherPrepared: [...(humanSpells ? [humanSpells.cantrip1, humanSpells.cantrip2, humanSpells.spell] : []),
+      ...(validInitiate(originList, initiatePicks) ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [])],
   };
   // An unrelated edit must not force a migration of older, incomplete or free-text choices.
-  const unchangedWarlock = oldWarlock?.level === level && !invocationEdit
+  const unchangedWarlock = humanDraft === oldWarlock?.humanOriginFeat && oldWarlock?.level === level && !invocationEdit
     && (R.id === "5e-2014" || (oldWarlock.background === background?.name && !Object.keys(initiateDraft).length))
     && oldWarlock.spells.length === chosenSpells.length && chosenSpells.every(n => oldWarlock.spells.includes(n));
   const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
@@ -744,6 +762,7 @@ export default function Builder() {
     if (next === speciesName) return;
     setSpeciesSkills([]);
     setAsiPicks([]);
+    setHumanDraft(undefined);
     setSpeciesName(next);
   }
 
@@ -820,6 +839,7 @@ export default function Builder() {
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
     if (customProblem) { setError(customProblem); return; }
     if (bonusIssue) { setError(bonusIssue); return; }
+    if (humanIssue) { setError(humanIssue); return; }
     if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
     if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
     if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
@@ -840,8 +860,7 @@ export default function Builder() {
     ];
     // 2014 background details live separately. Even a rename or a switch to Acolyte
     // must retain level-up choices (styles, feats, Metamagic, invocations).
-    const baseFeatures = sameOrigin && (!(warlock || sorcerer) || sameProgression)
-      && (existing.background === background.name || (R.id === "5e-2014" && sameProgression))
+    const baseFeatures = keepFeatures
       ? existing.features
       // Only replace the origin grant. A second matching tag can be a separate level-up choice.
       : sameProgression ? [...originFeat, ...existing.features.filter((_, i) => i !== originIndex)]
@@ -867,6 +886,7 @@ export default function Builder() {
       background: background.name, ruleset,
       backgroundSkills: usingCustom ? customSkills : undefined,
       customBackground: usingCustom ? details : undefined,
+      humanOriginFeat,
       magicInitiate: validInitiate(originList, initiatePicks) ? initiatePicks : undefined,
       level,
       abilities,
@@ -1026,12 +1046,13 @@ export default function Builder() {
     arcanumError && "Mystic Arcanum (Zauber)",
     invocationError && "Eldritch Invocations (Zauber)",
     bonusIssue,
+    humanIssue,
     !initiateDone && "Magic Initiate",
     !savantDone && "Evocation Savant",
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !customProblem,
+    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   const last = stepIndex === steps.length - 1;
@@ -1128,7 +1149,7 @@ export default function Builder() {
       </nav>
       {error && <p className="chr-error">{error}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setFighterDraft({}); setSpeciesName(""); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setFighterDraft({}); setSpeciesName(""); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1396,6 +1417,8 @@ export default function Builder() {
         {usingCustom && !browse && <CustomBackground name={customName} skills={customSkills} details={details}
           species={speciesName} granted={granted} allowGM={allowGM} problem={customProblem}
           setName={setCustomName} setSkills={setCustomSkills} setDetails={setDetails} />}
+        {human && background && !browse && <HumanOriginChoice value={humanDraft} onChange={setHumanDraft}
+          background={backgroundName} features={otherFeats} skills={proficient} tools={otherTools} problem={humanIssue} optional={optionalHuman} />}
         {originList && !browse && <MagicInitiateChoice list={originList} value={initiatePicks} onChange={setInitiateDraft} disabled={!!savedInitiate} />}
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
@@ -1440,6 +1463,7 @@ export default function Builder() {
       </>)}
 
       {step === "equipment" && (<>
+        {humanIssue && <p className="bld-hint" role="alert">Hintergrund · Versatile: {humanIssue}</p>}
         <div className="bld-intro">
           <h2>Ausrüstung</h2>
           <p className="muted">{existing ? "Ein bestehender Charakter behält sein Inventar." : R.id === "5e-2014"
@@ -1684,7 +1708,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={(step === "background" && (!!bonusIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={(step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

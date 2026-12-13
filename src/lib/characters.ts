@@ -5,7 +5,7 @@ import { assertCampaignClasses, settingsOf, type CampaignDoc } from "./campaigns
 import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
-import { pendingEditFields, reviewedPendingEdit } from "./pendingEdits";
+import { pendingEditFields, reviewedPendingEdit, sameValue } from "./pendingEdits";
 import type { Character, HistoryEntry, PendingEdit } from "./types";
 
 export const charactersRef = (uid: string) => collection(db, "users", uid, "characters");
@@ -56,9 +56,9 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
       || current.level !== expected.level || current.className !== expected.className
       || current.campaignId !== expected.campaignId) throw new BuilderConflict();
     const requested = (fields.pendingEdit as PendingEdit | undefined)?.changes ?? {};
-    for (const key of ["features", "spells"] as const) {
+    for (const key of ["features", "spells", "humanOriginFeat"] as const) {
       if ((Object.hasOwn(fields, key) || Object.hasOwn(requested, key))
-        && JSON.stringify(current[key]) !== JSON.stringify(expected[key])) throw new BuilderConflict();
+        && !sameValue(current[key], expected[key])) throw new BuilderConflict();
     }
     if (current.campaignId && Object.hasOwn(fields, "className")) {
       assertCampaignClasses({ ...current, ...fields }, await currentCampaign(tx, current.campaignId));
@@ -152,7 +152,7 @@ export const FIELD_LABELS: Record<string, string> = {
   savantSpells: "Evocation Savant · Spellbook",
   weaponMasteries: "Weapon Mastery", items: "Inventar", coins: "Geldbeutel",
   backgroundSkills: "Hintergrund-Skills", customBackground: "Eigener Hintergrund",
-  name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", magicInitiate: "Magic Initiate", species: "Spezies", background: "Hintergrund",
+  name: "Name", className: "Klasse", subclass: "Subklasse", hunterChoices: "Hunter-Entscheidungen", sporesPackId: "TCE-Import", landTerrain: "Circle-Gelände", landBonusCantrip: "Bonus-Cantrip", humanOriginFeat: "Versatile (Human)", magicInitiate: "Magic Initiate", species: "Spezies", background: "Hintergrund",
   level: "Level", abilities: "Attribute", abilityBase: "Attribute (Basis)", abilityBonus: "Attributsboni",
   abilitySlots: "Attributsverteilung", abilityMethod: "Attributmethode", abilityRolls: "Würfe", rollScope: "Würfe",
   maxHp: "Max. HP", currentHp: "HP", ac: "AC", speed: "Speed", skillProficiencies: "Skills", savingThrows: "Saving Throws",

@@ -4,7 +4,7 @@ import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
-import { MAGIC_INITIATE } from "./magicInitiate";
+import { HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
 type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
   usesUsed?: Record<string, number>;
@@ -124,6 +124,7 @@ export function longRestUses(c: ResourceSheet) {
   if (getRuleset(c) === "5e-2024") {
     delete next[LAND_RECOVERY];
     delete next[MAGIC_INITIATE];
+    delete next[HUMAN_INITIATE];
   }
   return next;
 }

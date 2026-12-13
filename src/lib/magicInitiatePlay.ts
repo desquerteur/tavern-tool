@@ -1,5 +1,5 @@
-import { runTransaction, type DocumentReference } from "firebase/firestore";
-import { initiateList, MAGIC_INITIATE, validInitiate, validInitiateTransition } from "../rules/magicInitiate";
+import { FieldPath, increment, runTransaction, type DocumentReference } from "firebase/firestore";
+import { initiateSources, validInitiateTransition } from "../rules/magicInitiate";
 import type { SheetCharacter } from "../pages/sheetData";
 import type { Character } from "./types";
 
@@ -11,19 +11,19 @@ export function checkInitiateEdit(current: Character, patch: Partial<Character>)
 }
 
 /** Read the live choice and spend the slot-free cast only once across tabs and party/individual rests. */
-export function claimMagicInitiate(target: DocumentReference, name: string, concentration: boolean) {
+export function claimMagicInitiate(target: DocumentReference, name: string, concentration: boolean, source: "feat" | "human" = "feat") {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SheetCharacter | undefined;
-    if (!current || !validInitiate(initiateList(current), current.magicInitiate) || current.magicInitiate.spell !== name) {
+    const grant = current && initiateSources(current).find(g => g.source === source);
+    if (!current || !grant || grant.picks.spell !== name) {
       throw new Error("Dieser Zauber ist nicht für Magic Initiate verfügbar.");
     }
-    if (current.usesUsed?.[MAGIC_INITIATE]) throw new Error("Magic Initiate wurde bereits verbraucht.");
-    tx.update(target, {
-      usesUsed: { ...current.usesUsed, [MAGIC_INITIATE]: 1 },
-      spellCasts: { ...current.spellCasts, [name]: (current.spellCasts?.[name] ?? 0) + 1 },
-      ...(concentration && { concentration: name }),
-      updatedAt: Date.now(),
-    });
+    if (current.usesUsed?.[grant.key]) throw new Error("Magic Initiate wurde bereits verbraucht.");
+    // A competing source can use the same spell. Never replace its counter map
+    // with an older snapshot while Firestore is checking transaction preconditions.
+    tx.update(target, new FieldPath("usesUsed", grant.key), 1,
+      new FieldPath("spellCasts", name), increment(1), "updatedAt", Date.now(),
+      ...(concentration ? ["concentration", name] : []));
     return current.concentration;
   });
 }

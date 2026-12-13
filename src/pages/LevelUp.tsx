@@ -206,11 +206,12 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const carriedWeapons = (Array.isArray(c.items) ? c.items : []).flatMap((i) => (i.weapon && (i.base ?? i.srd) ? [i.base ?? i.srd!] : []));
 
   const styleFeature = c.className !== "Fighter" && mode === "level" && newClassFeatures.some((f) => f.name === "Fighting Style" || f.name === "Additional Fighting Style");
-  const allFeatures = advance?.features ?? features;
+  const humanFeatures = root.humanOriginFeat ? [root.humanOriginFeat.feat + " (Feat)"] : [];
+  const allFeatures = [...(advance?.features ?? features), ...humanFeatures];
   const styleOptions = styleChoices(R.id, c.className, allFeatures);
 
   const expertiseNeed = mode === "level" ? Math.max(0, R.expertiseCount(c.className, next) - (c.expertise?.length ?? 0)) : 0;
-  const skilled = advance?.skills ?? c.skillProficiencies ?? [];
+  const skilled = advance?.skills ?? [...(c.skillProficiencies ?? []), ...(root.humanOriginFeat?.feat === "Skilled" ? root.humanOriginFeat.skills : [])];
   const expertiseOptions = [...skilled, ...(entry.skill ? [entry.skill] : [])].filter((s) =>
     !(advance?.expertise ?? c.expertise ?? []).includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
   const hasMeta = mode === "level" && c.className === "Sorcerer" && metaCount(R.id, next) > 0;
@@ -328,7 +329,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     [...allFeatures, ...selectedFeat], fighterDraft, mode === "level") : undefined;
   const invocationInput = invocationStep ? {
     rules: R, level: next, spells: finalSpells, previous: features, background: root.background,
-    otherFeatures: [...(advance?.features ?? features), ...selectedFeat],
+    otherFeatures: [...allFeatures, ...selectedFeat],
     otherPrepared: [...gains.prepared, ...otherPreparedForTome(R, { ...root, magicInitiate: changedInitiate ?? root.magicInitiate })],
   } : undefined;
   const invocationError = invocationInput && invocationProblem(invocationInput, invocations);

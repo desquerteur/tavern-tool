@@ -342,3 +342,10 @@ Use the same preparation sheet and live count. In revised single-exchange
 mode, lock the other original rows after one is deselected; allow undo by
 selecting it again. In fill-only mode keep all original choices checked
 and disabled. Explain the current mode above the count, without new colors.
+
+### Versatile (2024 Human)
+
+Place the additional Origin feat below the selected background. Reuse the
+Magic Initiate fieldset, stacked labels, muted help, 44px selects and inline
+validation. Group Skilled options by skill/tool. Keep the two spell sources
+in separate sheet sections with labeled save DCs and remaining free casts.

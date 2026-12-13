@@ -45,7 +45,7 @@ test("revised breakpoints and missing edition default", () => {
 
 test("partial and complete recharges leave unrelated and long-only counters untouched", () => {
   const usesUsed = Object.freeze({ "Second Wind": 3, "Action Surge": 2, Indomitable: 2, "Adrenaline Rush": 3,
-    "Magic Initiate": 1, "lr:circle-slots": 1, "lr:circle-spell": 1, "custom.points": 7 });
+    "Magic Initiate": 1, "Versatile: Magic Initiate": 1, "lr:circle-slots": 1, "lr:circle-spell": 1, "custom.points": 7 });
   const c = { ...sheet("Fighter", 17, false, "Orc"), usesUsed };
   assert.deepEqual(shortRestUses(c), { "Second Wind": 2, "Action Surge": 0, "Adrenaline Rush": 0 });
   assert.deepEqual(longRestUses(c), { "custom.points": 7 });
@@ -71,7 +71,7 @@ test("legacy Sorcerous Restoration is automatic; revised use is optional", () =>
 });
 
 test("special rest rule allowlist matches all revised resource keys", () => {
-  const keys = new Set(["lr:circle-slots", "lr:circle-spell", "Magic Initiate"]);
+  const keys = new Set(["lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate"]);
   for (const cls of ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"]) {
     for (const species of ["Orc", "Dragonborn", "Goliath"]) {
       for (const key of Object.keys(caps(cls, 20, false, species))) keys.add(key);

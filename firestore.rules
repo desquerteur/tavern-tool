@@ -104,10 +104,10 @@ service cloud.firestore {
       let delta = next.diff(before.get('usesUsed', {}));
       let cleric = 'progression' in before ? 'Channel Divinity:Cleric' : 'Channel Divinity';
       let paladin = 'progression' in before ? 'Channel Divinity:Paladin' : 'Channel Divinity';
-      return !next.keys().hasAny(['Magic Initiate', 'lr:circle-slots', 'lr:circle-spell'])
+      return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
         && delta.removedKeys().hasOnly([
-          'Magic Initiate', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
+          'Magic Initiate', 'Versatile: Magic Initiate', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
           'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Lay on Hands', 'Paladins Smite',
           'Faithful Steed', 'Favored Enemy', 'Tireless', 'Natures Veil', 'Stroke of Luck',
@@ -119,8 +119,15 @@ service cloud.firestore {
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
     // Regenerate with node scripts/gen-initiate-rules.mjs after changing the SRD data.
-    function initiateOptions(background) {
-      return background == 'Acolyte'
+    function skilledOptions(skills, tools, background) {
+      return skills.hasOnly(["Acrobatics","Animal Handling","Arcana","Athletics","Deception","History","Insight","Intimidation","Investigation","Medicine","Nature","Perception","Performance","Persuasion","Religion","Sleight of Hand","Stealth","Survival"])
+        && tools.hasOnly(["Alchemist’s Supplies","Brewer’s Supplies","Calligrapher’s Supplies","Carpenter’s Tools","Cartographer’s Tools","Cobbler’s Tools","Cook’s Utensils","Glassblower’s Tools","Jeweler’s Tools","Leatherworker’s Tools","Mason’s Tools","Painter’s Supplies","Potter’s Tools","Smith’s Tools","Tinker’s Tools","Weaver’s Tools","Woodcarver’s Tools","Disguise Kit","Forgery Kit","Dice","Dragonchess","Playing Cards","Three-Dragon Ante","Herbalism Kit","Bagpipes","Drum","Dulcimer","Flute","Horn","Lute","Lyre","Pan Flute","Shawm","Viol","Navigator’s Tools","Poisoner’s Kit","Thieves’ Tools"])
+        && !skills.hasAny({"Acolyte":["Insight","Religion"],"Criminal":["Sleight of Hand","Stealth"],"Sage":["Arcana","History"],"Soldier":["Athletics","Intimidation"]}.get(background, []));
+    }
+    function initiateOptions(list) {
+      return list == 'Druid'
+        ? ["^(Druidcraft|Elementalism|Guidance|Mending|Message|Poison Spray|Produce Flame|Resistance|Shillelagh|Spare the Dying|Starry Wisp)$", "^(Animal Friendship|Charm Person|Create or Destroy Water|Cure Wounds|Detect Magic|Detect Poison and Disease|Entangle|Faerie Fire|Fog Cloud|Goodberry|Healing Word|Ice Knife|Jump|Longstrider|Protection from Evil and Good|Purify Food and Drink|Speak with Animals|Thunderwave)$"]
+        : list == 'Cleric'
         ? ["^(Guidance|Light|Mending|Resistance|Sacred Flame|Spare the Dying|Thaumaturgy)$", "^(Bane|Bless|Command|Create or Destroy Water|Cure Wounds|Detect Evil and Good|Detect Magic|Detect Poison and Disease|Guiding Bolt|Healing Word|Inflict Wounds|Protection from Evil and Good|Purify Food and Drink|Sanctuary|Shield of Faith)$"]
         : ["^(Acid Splash|Chill Touch|Dancing Lights|Elementalism|Fire Bolt|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Ray of Frost|Shocking Grasp|True Strike)$", "^(Alarm|Burning Hands|Charm Person|Chromatic Orb|Color Spray|Comprehend Languages|Detect Magic|Disguise Self|Expeditious Retreat|False Life|Feather Fall|Find Familiar|Floating Disk|Fog Cloud|Grease|Hideous Laughter|Ice Knife|Identify|Illusory Script|Jump|Longstrider|Mage Armor|Magic Missile|Protection from Evil and Good|Ray of Sickness|Shield|Silent Image|Sleep|Thunderwave|Unseen Servant)$"];
     }
@@ -236,9 +243,9 @@ service cloud.firestore {
     }
     // Checked only when choices exist and they or what they depend on change (the edition itself cannot change).
     // The cheap 'in' test first keeps other characters' combined level-ups within the 1000-expression budget.
-    function masteryUpdateOk() {
+    function masteryUpdateOk(keys) {
       return !('weaponMasteries' in request.resource.data)
-        || !changed().hasAny(['weaponMasteries', 'className', 'level']) || validMasteries(request.resource.data);
+        || !keys.hasAny(['weaponMasteries', 'className', 'level']) || validMasteries(request.resource.data);
     }
     // Outside a level-up the owner may complete missing kinds (additions only), or change them as part of a
     // declared Long Rest in the same write: Barbarian and Fighter one kind, Paladin, Ranger and Rogue all.
@@ -268,7 +275,7 @@ service cloud.firestore {
       function wizardExchange(old, next) {
         let removed = old.removeAll(next);
         let added = next.removeAll(old);
-        let cantrip = initiateOptions('Sage')[0];
+        let cantrip = initiateOptions('Wizard')[0];
         return old is list && next is list && old.size() == next.size()
           && old.toSet().size() == old.size() && next.toSet().size() == next.size()
           && removed.size() == 1 && added.size() == 1
@@ -425,49 +432,73 @@ service cloud.firestore {
         return edition(d) == '5e-2024' && d.get('background', '') in ['Acolyte', 'Sage'];
       }
       function validInitiate(d) {
-        let m = d.magicInitiate;
-        let pools = initiateOptions(d.get('background', ''));
-        return initiateBackground(d) && m is map
+        return initiateBackground(d) && validInitiatePicks(d.magicInitiate, backgroundList(d.background));
+      }
+      function backgroundList(background) {
+        return background == 'Acolyte' ? 'Cleric' : 'Wizard';
+      }
+      function validInitiatePicks(m, list) {
+        let pools = initiateOptions(list);
+        return m is map
           && m.keys().hasOnly(['ability', 'cantrip1', 'cantrip2', 'spell'])
           && m.ability in ['int', 'wis', 'cha'] && m.cantrip1 != m.cantrip2
           && m.cantrip1 is string && m.cantrip1.matches(pools[0])
           && m.cantrip2 is string && m.cantrip2.matches(pools[0])
           && m.spell is string && m.spell.matches(pools[1]);
       }
+      // Versatile is separate from the background grant and from class proficiencies.
+      function validSkilled(d, h, bg) {
+        let skills = h.skills;
+        let tools = h.tools;
+        return h.keys().hasOnly(['feat', 'skills', 'tools']) && skills is list && tools is list
+          && skills.size() + tools.size() == 3 && skills.toSet().size() + tools.toSet().size() == 3
+          && skilledOptions(skills, tools, bg) && !skills.hasAny(d.get('skillProficiencies', []))
+          && (!(bg in ['Acolyte','Sage']) || !("Calligrapher’s Supplies" in tools))
+          && (d.get('className','') != 'Druid' || !('Herbalism Kit' in tools))
+          && (!(bg == 'Criminal' || d.get('className','') == 'Rogue') || !("Thieves’ Tools" in tools));
+      }
+      function validHuman(d) {
+        let h = d.humanOriginFeat;
+        let bg = d.get('background', '');
+        return d.species == 'Human' && edition(d) == '5e-2024' && h is map
+          && (h.feat == 'Skilled' ? validSkilled(d, h, bg)
+            : h.feat == 'Magic Initiate'
+              ? h.keys().hasOnly(['feat', 'list', 'picks']) && h.list in ['Cleric','Druid','Wizard']
+                && (!(bg in ['Acolyte','Sage']) || h.list != backgroundList(bg))
+                && validInitiatePicks(h.picks, h.list)
+              : h.keys().hasOnly(['feat']) && ((h.feat == 'Alert' && bg != 'Criminal')
+                || (h.feat == 'Savage Attacker' && bg != 'Soldier')));
+      }
       // On the same background the existing picks were validated already; check only the replacement.
       function initiateReplacement(before, after) {
         let m = after.magicInitiate;
         let old = before.magicInitiate;
         let fields = m.diff(old).affectedKeys();
-        let pools = initiateOptions(after.background);
+        let pools = initiateOptions(backgroundList(after.background));
         return after.level == before.level + 1 && after.level <= 20 && fields.size() == 1
           && (fields.hasOnly(['spell']) ? m.spell is string && m.spell.matches(pools[1])
             : (m.cantrip1 != m.cantrip2 && (fields.hasOnly(['cantrip1'])
               ? m.cantrip1 is string && m.cantrip1.matches(pools[0])
               : fields.hasOnly(['cantrip2']) && m.cantrip2 is string && m.cantrip2.matches(pools[0]))));
       }
-      function initiateChoiceOk(before, after) {
-        return (!('magicInitiate' in before) && !('magicInitiate' in after))
-          || !changed().hasAny(['magicInitiate', 'background'])
+      function initiateChoiceOk(before, after, keys) {
+        return !keys.hasAny(['magicInitiate', 'background'])
           || (!('magicInitiate' in after)
             ? (!('magicInitiate' in before) || !initiateBackground(after))
             : ('magicInitiate' in before && before.background == after.background
               ? initiateReplacement(before, after)
               : validInitiate(after)));
       }
-      function initiateSpent(d) {
-        return d.get('usesUsed', {}).get('Magic Initiate', 0);
-      }
-      function initiateClaim(before, after) {
-        let spell = before.magicInitiate.spell;
+      function initiateClaim(before, after, keys, versatile) {
+        let spell = versatile ? before.humanOriginFeat.picks.spell : before.magicInitiate.spell;
         let casts = after.get('spellCasts', {});
         let oldCasts = before.get('spellCasts', {});
-        return changed().hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
-          && validInitiate(before)
-          && after.usesUsed.diff(before.get('usesUsed', {})).affectedKeys().hasOnly(['Magic Initiate'])
+        return keys.hasOnly(['usesUsed', 'spellCasts', 'concentration', 'updatedAt'])
+          && (versatile ? before.humanOriginFeat.feat == 'Magic Initiate' && validHuman(before)
+            : validInitiate(before))
           && casts.diff(oldCasts).affectedKeys().hasOnly([spell])
           && casts.get(spell, 0) == oldCasts.get(spell, 0) + 1
-          && (!changed().hasAny(['concentration']) || after.get('concentration', '') == spell);
+          && (!('concentration' in keys) || after.get('concentration', '') == spell);
       }
       // Self-rest is a client-declared game action, not proof that real time elapsed.
       function initiateReset(before, after) {
@@ -476,11 +507,18 @@ service cloud.firestore {
           && restedUses(before, after) && after.get('slotsUsed', null) == {}
           && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
       }
-      function initiateUseOk(uid, before, after, dm) {
-        return !changed().hasAny(['usesUsed']) || initiateSpent(after) == initiateSpent(before)
-          || (initiateSpent(after) == 1 && initiateSpent(before) == 0 && initiateClaim(before, after))
-          || (initiateSpent(after) == 0 && initiateSpent(before) == 1 && initiateReset(before, after)
-            && (dm || maySelfRest(uid, before.get('campaignId', null))));
+      // Exactly one source may claim a cast. A rest clears both, even if they grant the same spell.
+      function initiateUseOk(uid, before, after, keys) {
+        let old = before.get('usesUsed', {});
+        let next = after.get('usesUsed', {});
+        let delta = next.diff(old).affectedKeys();
+        let versatile = 'Versatile: Magic Initiate' in delta;
+        let key = versatile ? 'Versatile: Magic Initiate' : 'Magic Initiate';
+        return !(key in delta)
+          || (next.get(key, 0) == 1 && old.get(key, 0) == 0 && delta.size() == 1
+            && initiateClaim(before, after, keys, versatile))
+          || (next.get(key, 0) == 0 && old.get(key, 0) in [0,1] && initiateReset(before, after)
+            && (request.auth.uid != uid || maySelfRest(uid, before.get('campaignId', null))));
       }
 
       // Structured inventory (SRD presets and custom items, src/rules/items.ts): a list of at most 100 maps.
@@ -490,7 +528,7 @@ service cloud.firestore {
       }
       // Character fields that only change through the builder (mechanics) ...
       function lockedKeys() {
-        return ['className', 'species', 'background', 'backgroundSkills', 'customBackground', 'savingThrows', 'skillProficiencies',
+        return ['className', 'species', 'background', 'backgroundSkills', 'customBackground', 'humanOriginFeat', 'savingThrows', 'skillProficiencies',
                 'abilityMethod', 'abilityBase', 'abilityBonus', 'abilitySlots', 'abilityRolls', 'rollScope'];
       }
       // ... and the ones a level-up (level + 1) may change as well.
@@ -548,21 +586,21 @@ service cloud.firestore {
           && !(pair[0] in d.get('spells', [])) && !(pair[1] in d.get('spells', []))
           && loreSpellFits(edition(d), pair[0], bardLevel) && loreSpellFits(edition(d), pair[1], bardLevel);
       }
-      function loreStateUpdateOk() {
-        return !('loreSpells' in request.resource.data) || !changed().hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
+      function loreStateUpdateOk(keys) {
+        return !('loreSpells' in request.resource.data) || !keys.hasAny(['loreSpells', 'className', 'subclass', 'level', 'spells'])
           || validLoreState(request.resource.data, !('loreSpells' in resource.data));
       }
       // A missing feature can be completed once, even in a locked campaign. A stored 2024
       // pair can change by one spell only on a level-up; 2014 choices cannot be rebuilt in place.
-      function loreTransitionOk() {
-        return (!('loreSpells' in resource.data) && !('loreSpells' in request.resource.data)) || loreChangedPairOk();
+      function loreTransitionOk(keys) {
+        return !('loreSpells' in keys) || loreChangedPairOk();
       }
       function loreChangedPairOk() {
         let before = resource.data;
         let after = request.resource.data;
         let old = before.get('loreSpells', []);
         let next = after.get('loreSpells', []);
-        return !changed().hasAny(['loreSpells']) || (!loreBard(after) && !('loreSpells' in after))
+        return (!loreBard(after) && !('loreSpells' in after))
           || (loreBard(after) && (
             !('loreSpells' in before)
             || (edition(after) == '5e-2024' && loreBard(before) && after.level == before.level + 1
@@ -612,11 +650,11 @@ service cloud.firestore {
           && (!('15' in c) || (d.level >= 15 && savantPickFits(c, '15', 8)))
           && (!('17' in c) || (d.level >= 17 && savantPickFits(c, '17', 9)));
       }
-      function savantUpdateOk() {
+      function savantUpdateOk(keys) {
         let before = resource.data;
         let after = request.resource.data;
         return (after.get('className', '') != 'Wizard' && !('savantSpells' in after))
-          || !changed().hasAny(['savantSpells', 'className', 'subclass', 'level', 'spells'])
+          || !keys.hasAny(['savantSpells', 'className', 'subclass', 'level', 'spells'])
           || (!savantEvoker(after) ? !('savantSpells' in after)
             : savantEvoker(before) ? savantExistingUpdate(before, after)
             : savantInitialUpdate(after));
@@ -907,7 +945,7 @@ service cloud.firestore {
           && multiStep(b,p,name,l)
           && (!('abilities' in keys) || l in [4,8,12,16,19] || (name == 'Fighter' && l in [6,14])
             || (name == 'Rogue' && l == 10))
-          && (!('magicInitiate' in keys) || initiateChoiceOk(b,d))
+          && (!('magicInitiate' in keys) || initiateChoiceOk(b,d,keys))
           && (starter || (!keys.hasAny(['subclass','features','spells','preparedSpells','expertise','savantSpells',
                 'loreSpells','hunterChoices','landTerrain','landBonusCantrip','weaponMasteries'])
               && secondaryPicks(p,previous,edition(d),l)))
@@ -924,7 +962,9 @@ service cloud.firestore {
         return itemsShape(request.resource.data) && validMasteries(request.resource.data) && validSavantState(request.resource.data) && validLandState(request.resource.data) && validLoreCreate(request.resource.data, uid)
         && sporesShape(request.resource.data) && validSporesAssignment(uid, request.resource.data)
         && (!('magicInitiate' in request.resource.data) || validInitiate(request.resource.data))
-        && initiateSpent(request.resource.data) == 0
+        && (!('humanOriginFeat' in request.resource.data) || validHuman(request.resource.data))
+        && request.resource.data.get('usesUsed', {}).get('Magic Initiate', 0) == 0
+        && request.resource.data.get('usesUsed', {}).get('Versatile: Magic Initiate', 0) == 0
         && request.resource.data.get('landRestCampaign', null) == null && !('landRestAt' in request.resource.data)
         && !('hunterRestAt' in request.resource.data)
         && ((!('hunterChoices' in request.resource.data) && hunterLevel(request.resource.data) < 3)
@@ -961,8 +1001,12 @@ service cloud.firestore {
           && ((request.auth.uid == uid && ownerEdit(uid, keys, d)) || dmEdit(uid, keys, d))
           && (!('pendingHitDiceRecovery' in keys) || recoveryOk(uid, d))
           && (!('items' in keys) || itemsShape(d)) && edition(d) == edition(resource.data)
-          && hunterUpdateOk() && loreTransitionOk() && loreStateUpdateOk() && savantUpdateOk()
-          && masteryUpdateOk() && initiateChoiceOk(resource.data, d);
+          && hunterUpdateOk() && loreTransitionOk(keys) && loreStateUpdateOk(keys) && savantUpdateOk(keys)
+          && masteryUpdateOk(keys) && initiateChoiceOk(resource.data, d, keys)
+          && (!('humanOriginFeat' in d)
+            || !keys.hasAny(['humanOriginFeat','species','background','className','skillProficiencies'])
+            || validHuman(d))
+          && (!('usesUsed' in keys) || initiateUseOk(uid, resource.data, d, keys));
       }
       // Outside free editing, play, a single level and DM proposals remain available.
       function ownerEdit(uid, keys, d) {
@@ -978,14 +1022,12 @@ service cloud.firestore {
           || (!keys.hasAny(lockedKeys())
               && (!keys.hasAny(levelUpKeys())
                   || (request.resource.data.get('level', 0) == resource.data.get('level', 0) + 1 && levelAllowed())
-                  || firstSubclassOnly())))
-        && (!('usesUsed' in keys) || initiateUseOk(uid, resource.data, d, false));
+                  || firstSubclassOnly())));
       }
       function dmEdit(uid, keys, d) {
         let cid = resource.data.get('campaignId', null);
         return cid is string && isCampaignDM(cid) && uid in campaign(cid).members
           && !keys.hasAny(['ownerId', 'campaignId']) && landStateUpdateOk() && sporesUpdateOk(uid)
-          && initiateUseOk(request.auth.uid, resource.data, d, true)
           && (!('landRestAt' in keys) || (revisedLand(d) && d.get('landRestAt', null) == request.time));
       }
 

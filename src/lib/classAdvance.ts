@@ -35,7 +35,7 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
     return sub && sub !== rules.subclassOf(className);
   }))) throw new Error("Multiclassing unterstützt nur SRD-Unterklassen.");
   const current = step.entry ? emptyClass(root, target) : projectClass(root, target);
-  const skills = [...new Set([...(root.skillProficiencies ?? []), ...paths.flatMap(p => p.skill ? [p.skill] : [])])];
+  const skills = [...new Set([...(root.skillProficiencies ?? []), ...(root.humanOriginFeat?.feat === "Skilled" ? root.humanOriginFeat.skills : []), ...paths.flatMap(p => p.skill ? [p.skill] : [])])];
   const expertise = [...(root.expertise ?? []), ...paths.flatMap(p => p.expertise ?? [])];
   const features = [...(root.features ?? []), ...paths.flatMap(p => p.features)];
   const allowed = step.training?.skill === "any" ? Object.keys(SKILLS)

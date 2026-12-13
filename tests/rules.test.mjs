@@ -770,7 +770,7 @@ describe("revised Wizard cantrip exchange on a locked sheet", () => {
     setDoc(doc(ctx.firestore(), CH1), character("p1", {
       campaignId: "c1", className: "Wizard", ruleset: "5e-2024", spells, preparedSpells: ["Shield"],
       currentHp: 4, slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, concentration: "Light",
-      usesUsed: { "Arcane Recovery": 1, "Magic Initiate": 1, custom: 2 }, ...extra,
+      usesUsed: { "Arcane Recovery": 1, "Magic Initiate": 1, "Versatile: Magic Initiate": 1, custom: 2 }, ...extra,
     })));
 
   test("one Wizard cantrip, never a rebuild or another spell source", async () => {
@@ -784,6 +784,7 @@ describe("revised Wizard cantrip exchange on a locked sheet", () => {
     ]) await assertFails(update("p1", CH1, { ...rest, spells: bad }));
     for (const extra of [
       { preparedSpells: [] }, { maxHp: 99 }, { features: ["extra"] }, { usesUsed: {} },
+      { usesUsed: { custom: 2, "Versatile: Magic Initiate": 1 } },
       { usesUsed: { custom: 2, "Arcane Recovery": 1 } }, { slotsUsed: { 1: 1 } },
       { spellCasts: { Shield: 1 } }, { concentration: "Light" }, { pendingHitDiceRecovery: 1 },
     ]) await assertFails(update("p1", CH1, { ...rest, ...extra }));
@@ -957,6 +958,124 @@ describe("Ranger Hunter choice transitions", () => {
   });
 });
 
+describe("2024 Human Versatile", () => {
+  const ref = "users/p1/characters/versatile";
+  const alert = { feat: "Alert" };
+  const savage = { feat: "Savage Attacker" };
+  const skilled = { feat: "Skilled", skills: ["Arcana", "Perception"], tools: ["Flute"] };
+  const wizard = { ability: "int", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" };
+  const cleric = { ability: "cha", cantrip1: "Guidance", cantrip2: "Light", spell: "Bless" };
+  const druid = { ability: "wis", cantrip1: "Druidcraft", cantrip2: "Guidance", spell: "Entangle" };
+  const initiate = (list, picks) => ({ feat: "Magic Initiate", list, picks });
+  const origin = initiate("Druid", druid);
+  const grant = "Versatile: Magic Initiate";
+  const build = (humanOriginFeat, extra = {}) => character("p1", {
+    ruleset: "5e-2024", species: "Human", className: "Fighter", background: "Soldier",
+    skillProficiencies: ["Athletics", "Intimidation", "Survival"], humanOriginFeat, ...extra,
+  });
+
+  test("requires a 2024 Human and an exact, available Origin choice", async () => {
+    for (const [i, data] of [
+      build(alert, { ruleset: "5e-2014" }), build(alert, { species: "Elf" }),
+      build(alert, { background: "Criminal" }), build(savage), build({ feat: "Tough" }),
+      build(null), build({ ...alert, bonus: true }), build({ ...origin, bonus: true }),
+      build(initiate("Wizard", wizard), { background: "Sage" }),
+      build(initiate("Cleric", cleric), { background: "Acolyte" }),
+      build(initiate("Bard", wizard)), build(initiate("Druid", wizard)),
+      build(initiate("Druid", { ...druid, spell: "Shield" })),
+      build(initiate("Druid", { ...druid, cantrip2: "Druidcraft" })),
+      build(initiate("Druid", { ...druid, extra: true })),
+      build(alert, { background: "Druid", magicInitiate: druid }),
+      build(origin, { usesUsed: { [grant]: 1 } }),
+    ].entries()) await assertFails(set("p1", ref + "-bad-" + i, data));
+    for (const [i, feat] of [alert, skilled, origin, initiate("Wizard", wizard), initiate("Cleric", cleric)].entries()) {
+      await assertSucceeds(set("p1", ref + i, build(feat)));
+    }
+    await assertSucceeds(set("p1", ref, build(savage, { background: "Criminal" })));
+  });
+
+  test("Skilled grants exactly three new proficiencies, kept separate on rebuild", async () => {
+    await assertSucceeds(set("p1", ref, build(skilled)));
+    for (const patch of [
+      { skills: ["Nature"] }, { skills: ["Nature", "Nature"] }, { skills: ["Nature", "Survival"] },
+      { skills: ["Nature", "Invented"] }, { skills: ["Nature", 3] }, { tools: [42] },
+      { tools: ["Fake"] }, { skills: [], tools: ["Dice", "Dice", "Flute"] }, { extra: [] },
+    ]) await assertFails(update("p1", ref, { humanOriginFeat: { ...skilled, ...patch } }));
+    await assertFails(update("p1", ref, { skillProficiencies: ["Perception"] }));
+    await assertFails(update("p1", ref, { background: "Sage" }));
+    await assertFails(update("p1", ref, { species: "Elf" }));
+    await assertSucceeds(update("p1", ref, { humanOriginFeat: { ...skilled, tools: ["Thieves’ Tools"] } }));
+    await assertFails(update("p1", ref, { className: "Rogue" }));
+    await assertFails(update("p1", ref, { className: "Druid", humanOriginFeat: { ...skilled, tools: ["Herbalism Kit"] } }));
+    await assertSucceeds(update("p1", ref, { humanOriginFeat: alert }));
+    await assertFails(update("p1", ref, { background: "Criminal" }));
+    await assertSucceeds(update("p1", ref, { species: "Elf", humanOriginFeat: deleteField() }));
+  });
+
+  test("legacy sheets remain playable; only the DM can apply a locked rebuild", async () => {
+    await assertSucceeds(update("dm", CH1, { species: "Human", background: "Sage", className: "Wizard" }));
+    await assertSucceeds(update("p1", CH1, { currentHp: 8 }));
+    await assertFails(update("p1", CH1, { humanOriginFeat: alert }));
+    await assertSucceeds(update("p1", CH1, { pendingEdit: { changes: { humanOriginFeat: origin } } }));
+    await assertFails(update("dm", CH1, { humanOriginFeat: initiate("Wizard", wizard) }));
+    await assertSucceeds(update("dm", CH1, { humanOriginFeat: origin, pendingEdit: deleteField(), pendingLevelUp: true }));
+    await assertFails(update("p1", CH1, { humanOriginFeat: deleteField() }));
+    await assertFails(update("p1", CH1, { level: 4, pendingLevelUp: false, humanOriginFeat: alert }));
+    await assertSucceeds(update("p1", CH1, { level: 4, pendingLevelUp: false }));
+  });
+
+  test("concurrent grants for the same spell keep independent claims and a shared cast count", async () => {
+    const { claimMagicInitiate } = await import("../src/lib/magicInitiatePlay.ts");
+    const spell = "Healing Word";
+    await assertSucceeds(set("p1", ref, build(initiate("Druid", { ...druid, spell }), {
+      background: "Acolyte", magicInitiate: { ...cleric, spell }, campaignId: "c1",
+    })));
+    const results = await Promise.allSettled(["human", "human", "feat"].map(source =>
+      claimMagicInitiate(at("p1", ref), spell, false, source)));
+    assert.equal(results.filter(x => x.status === "fulfilled").length, 2,
+      results.map(r => r.status === "fulfilled" ? "ok" : r.reason.message).join("; "));
+    const sheet = (await read("p1", ref)).data();
+    assert.deepEqual(sheet.usesUsed, { [grant]: 1, "Magic Initiate": 1 });
+    assert.deepEqual(sheet.spellCasts, { [spell]: 2 });
+  });
+
+  test("a stored zero does not prevent Long Rest or mask a background claim", async () => {
+    const reset = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "" };
+    await assertSucceeds(set("p1", ref, build(origin, { background: "Acolyte", magicInitiate: cleric, campaignId: "c1",
+      usesUsed: { [grant]: 0, "Magic Initiate": 0 } })));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: false } } }));
+    await assertSucceeds(update("p1", ref, { usesUsed: { [grant]: 0, "Magic Initiate": 1 }, spellCasts: { Bless: 1 } }));
+    await assertFails(update("p1", ref, reset));
+    await assertSucceeds(update("dm", ref, reset));
+    await assertSucceeds(set("p1", ref + "-solo", build(origin, { usesUsed: { [grant]: 0 } })));
+    await assertSucceeds(update("p1", ref + "-solo", reset));
+  });
+
+  test("tracks each free cast separately and requires a complete authorized rest", async () => {
+    const human = { [grant]: 1 };
+    const both = { ...human, "Magic Initiate": 1 };
+    const claim = { usesUsed: human, spellCasts: { Entangle: 1 }, concentration: "Entangle" };
+    const reset = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "" };
+    await assertFails(update("p1", CH1, claim));
+    await assertSucceeds(set("p1", ref, build(origin, { background: "Acolyte", magicInitiate: cleric, campaignId: "c1" })));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: false } } }));
+    for (const patch of [
+      { usesUsed: both }, { usesUsed: { [grant]: 2 } }, { usesUsed: { ...human, other: 1 } },
+      { spellCasts: { Bless: 1 } }, { spellCasts: { Entangle: 2 } }, { concentration: "Bless" },
+    ]) await assertFails(update("p1", ref, { ...claim, ...patch }));
+    await assertSucceeds(update("p1", ref, claim));
+    await assertFails(update("p1", ref, { usesUsed: {}, spellCasts: {} }));
+    await assertSucceeds(update("p1", ref, { usesUsed: both, spellCasts: { Entangle: 1, Bless: 1 } }));
+    await assertFails(update("p1", ref, reset));
+    await assertFails(update("dm", ref, { ...reset, usesUsed: human }));
+    await assertFails(update("dm", ref, { ...reset, usesUsed: { "Magic Initiate": 1 } }));
+    await assertSucceeds(update("dm", ref, reset));
+    await assertSucceeds(update("p1", ref, claim));
+    await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: true } } }));
+    await assertSucceeds(update("p1", ref, reset));
+  });
+});
+
 describe("2024 background Magic Initiate", () => {
   const cleric = { ability: "cha", cantrip1: "Sacred Flame", cantrip2: "Light", spell: "Bless" };
   const wizard = { ability: "wis", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" };
@@ -997,6 +1116,7 @@ describe("2024 background Magic Initiate", () => {
     const pair = { first: "Magic Missile", second: "Thunderwave" };
     await assertSucceeds(update("dm", CH1, {
       ruleset: "5e-2024", className: "Wizard", background: "Sage", level: 4, subclass: "Evoker",
+      species: "Human", humanOriginFeat: { feat: "Magic Initiate", list: "Cleric", picks: cleric },
       savantSpells: pair, pendingLevelUp: true, spellCasts: {}, ...choice(wizard),
     })).catch(e => assert.fail("DM assignment: " + e.message));
     await assertSucceeds(update("p1", CH1, {
