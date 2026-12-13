@@ -199,6 +199,12 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   This can accompany Arcane and Natural Recovery, including on secondary tracks.
   Hunter changes are a separate alternative. Party rests do not choose points;
   conversions remain manual. See `scripts/sorcerous-restoration-e2e.mjs`.
+- Contact Patron (SRD 5.2.1, Warlock 9): Contact Other Plane is always
+  prepared outside the ordinary spell quota. The patron-only option on the
+  Warlock spell tab uses the existing Contact Patron counter once per Long
+  Rest, spends no slot and automatically succeeds on the save. Ordinary
+  and ritual casts do not receive that benefit or spend the use. See
+  `scripts/contact-patron-e2e.mjs`.
 - Warlocks: under Actions, confirm the one-minute rite after performing it.
   In 2014, Eldritch Master restores all spent Pact slots at Warlock 20.
   In 2024, Magical Cunning restores up to half the maximum Pact slots (rounded

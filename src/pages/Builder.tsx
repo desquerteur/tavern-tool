@@ -30,7 +30,7 @@ import { invocationCountFor, invocationDraft, invocationProblem, lessonProblem, 
 import { bardSecrets } from "../rules/bardSecrets";
 import { LoreSpellChoice } from "../components/LoreSpellChoice";
 import { hasLoreSpells, LORE_LEVEL, loreFeature, loreSpellOptions, validLoreSpells } from "../rules/bardLore";
-import { subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
+import { PATRON_SPELL, subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
 import { selectedSpores, sporesImports, SPORES_BOOK, SPORES_BOOK_URL, SPORES_CIRCLE, SPORES_LABEL } from "../rules/druidSpores";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -693,9 +693,14 @@ export default function Builder() {
       ...(validInitiate(originList, initiatePicks) ? [initiatePicks.cantrip1, initiatePicks.cantrip2, initiatePicks.spell] : [])],
   };
   // An unrelated edit must not force a migration of older, incomplete or free-text choices.
+  // A pre-grant Warlock may have counted Contact Other Plane. Keep the stored list
+  // on unrelated edits so the DM review sees no spell or invocation migration.
+  const priorPicks = oldWarlock?.spells.filter(n => !gains.fixed.has(n));
   const unchangedWarlock = humanDraft === oldWarlock?.humanOriginFeat && oldWarlock?.level === level && !invocationEdit
     && (R.id === "5e-2014" || (oldWarlock.background === background?.name && !Object.keys(initiateDraft).length))
-    && oldWarlock.spells.length === chosenSpells.length && chosenSpells.every(n => oldWarlock.spells.includes(n));
+    && priorPicks?.length === chosenSpells.length && chosenSpells.every(n => priorPicks.includes(n));
+  const keepPatronList = unchangedWarlock && sameProgression && gains.fixed.has(PATRON_SPELL)
+    && oldWarlock.spells.includes(PATRON_SPELL) && normalizeRuleset(oldWarlock.ruleset) === R.id;
   const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
   const invocationError = lessonIssue ?? (unchangedWarlock ? lessonProblem(invocationInput, invocations) : invocationIssue);
   const invocationSummary = [invocations.boon, ...invocations.picks, ...Object.values(later).filter(g => !g.level).map(g => [g.picks.cantrip1, g.picks.cantrip2, g.picks.spell].join(", ")), ...(invocations.training ?? []), ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
@@ -946,7 +951,7 @@ export default function Builder() {
       speed: species.speed,
       skillProficiencies: proficient,
       savingThrows: cls.saves,
-      spells: isCaster ? chosenSpells : [],
+      spells: keepPatronList ? oldWarlock.spells : isCaster ? chosenSpells : [],
       // Coins go into the purse, not the item list. An edit keeps the existing purse (plus legacy coin items).
       equipment: splitEquipment(equipment).items,
       // Starting equipment as structured items (new characters only; an edit never touches the inventory).

@@ -42,6 +42,7 @@ async function checkSaved(id, name) {
   assert.equal(Number(fields.level.integerValue), 1);
   assert.deepEqual(strings("spells").sort(), [...regular].sort(), "Tome spells must not consume class picks");
   assert.deepEqual(strings("features").filter(f => /\((Eldritch Invocation|Pact Boon|Tome Cantrip|Tome Ritual)\)$/.test(f)), expected);
+  return fields;
 }
 
 const browser = await chromium.launch({ channel: "chrome", args: ["--mute-audio"] });
@@ -147,8 +148,30 @@ try {
   await p.locator("#bld-name").fill("Renamed Warlock");
   await save.click();
   await p.waitForURL(base + "/sheet/" + id);
-  await checkSaved(id, "Renamed Warlock");
+  const fields = await checkSaved(id, "Renamed Warlock");
   await reopen(id);
+
+  // Simulate a pre-grant Warlock who counted Contact Other Plane and has incomplete invocations.
+  const path = `${store}/users/${user.localId}/characters/old-patron`;
+  fields.level = { integerValue: "9" };
+  fields.subclass = { stringValue: "Fiend Patron" };
+  fields.spells.arrayValue.values.push({ stringValue: "Contact Other Plane" });
+  const seed = await fetch(path, { method: "PATCH", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" },
+    body: JSON.stringify({ fields }) });
+  assert.equal(seed.status, 200);
+  await p.goto(base + "/builder/old-patron");
+  await step("Zauber");
+  await button(p, "Invocations bearbeiten").waitFor();
+  await step("Fertig");
+  await p.locator("#bld-name").fill("Kept Patron");
+  await save.click();
+  await p.waitForURL(base + "/sheet/old-patron");
+  const saved = await fetch(path, { headers: { Authorization: "Bearer " + user.idToken } });
+  assert.equal(saved.status, 200);
+  const updated = (await saved.json()).fields;
+  assert.equal(updated.name.stringValue, "Kept Patron");
+  assert.deepEqual(updated.spells, fields.spells);
+  assert.deepEqual(updated.features, fields.features);
   assert.deepEqual(errors, []);
   console.log("PASS 390 2024 Warlock creation, Tome guards, saved class and book spells, sheet reload and rename");
 } catch (error) {

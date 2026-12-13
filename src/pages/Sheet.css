@@ -250,7 +250,8 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-pick-main > span { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
 .sh-pick-main small { flex-basis: 100%; font-size: 12px; color: var(--muted); font-weight: 400; }
 .sh-slotpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-.sh-slotpick button { flex-direction: column; gap: 0; min-height: 60px; }
+.sh-slotpick button { flex-direction: column; gap: 0; min-height: 60px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.sh-slotpick .sh-patron { grid-column: 1 / -1; }
 .sh-slotpick small { font-size: 11px; color: var(--muted); }
 .sh-higher { margin: 0; font-size: 13px; color: var(--muted); }
 .sh-detail { display: flex; flex-direction: column; gap: 10px; }

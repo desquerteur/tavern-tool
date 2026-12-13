@@ -2,7 +2,14 @@
 // The 2014 Fiend expands its class spell list, whereas the revised patron prepares spells.
 import { landSpells, landTerrains, LEGACY_LAND_CANTRIPS, type LandCantrip, type LandTerrain } from "./druidLand";
 import { SPORES_CIRCLE, sporesSpellNames, type SporesImport } from "./druidSpores";
-import type { RulesEngine } from "./types";
+import type { RulesEngine, Ruleset } from "./types";
+
+export const CONTACT_PATRON = "Contact Patron";
+export const PATRON_SPELL = "Contact Other Plane";
+
+export function hasContactPatron(edition: Ruleset, className: string, level: number) {
+  return edition === "5e-2024" && className === "Warlock" && level >= 9;
+}
 
 type Unlocks = Record<number, readonly string[]>;
 const LEGACY: Record<string, Unlocks> = {
@@ -53,7 +60,8 @@ export function subclassSpellBenefits(rules: RulesEngine, className: string, lev
     ? landSpells(rules.id, level, terrain) : [];
   const bonusCantrip = circle && bonus && LEGACY_LAND_CANTRIPS.includes(bonus) ? [bonus] : [];
   const fixed = valid ? unlocked((legacy ? LEGACY : REVISED)[className], level) : [];
-  // SRD 5.2.1: Favored Enemy, Paladin’s Smite and Faithful Steed are class grants.
+  // SRD 5.2.1: these class grants do not depend on the chosen subclass.
+  if (hasContactPatron(rules.id, className, level)) fixed.push(PATRON_SPELL);
   if (!legacy && className === "Ranger" && level >= 1) fixed.push("Hunter's Mark");
   if (!legacy && className === "Paladin") {
     if (level >= 2) fixed.push("Divine Smite");

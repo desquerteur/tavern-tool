@@ -409,3 +409,6 @@ Place the optional point selector below slot recovery in the same stacked Short 
 
 ### Pact Magic recovery
 Keep the one-minute rite in its existing Actions resource row. Show recoverable Pact slots or usage status in the muted 12 px note. Use the same compact action button and mobile two-column layout as other counters, with a confirmation before spending the use.
+
+### Contact Patron
+Show availability on the Warlock spell row using the existing small text. Keep the patron-only action inside the slot picker alongside the separate ritual and paid casts, with the automatic save described inside the button. The Actions row uses a read-only status and a compact shortcut to this same picker. The patron action spans the entire grid row. Slot buttons wrap long labels and the cast sheet scrolls above 88vh, including in landscape.
