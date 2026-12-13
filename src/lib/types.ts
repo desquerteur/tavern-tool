@@ -84,7 +84,7 @@ export interface Character {
   features: string[];
   notes: string;
   expertise?: string[];   // skills with double proficiency
-  slotsUsed?: Record<string, number>; // used spell slots per slot level "1".."9" or "pact"
+  slotsUsed?: Record<string, number>; // spent "1".."9" or "pact"; wildResurgence: 1 grants an extra level 1 slot until Long Rest
   campaignId?: string;
   updatedAt?: number;
   // How the ability scores came about (kept so an edit cannot re-roll or switch method).

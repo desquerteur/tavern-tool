@@ -206,6 +206,13 @@ corrects usage. Counters track uses, not targeting, costs, feature effects or sp
   free option. Paid casts remain separate. The Actions shortcut opens the
   same picker. Spell effects other than concentration remain manual.
   See `scripts/granted-casts-e2e.mjs`.
+- Wild Resurgence (SRD 5.2.1, Druid 5): with no Wild Shape left, spend
+  a spell slot (including Pact Magic) to regain one use. Players check
+  the once-per-own-turn timing. In the other direction, spend one use
+  once per Long Rest for an additional level 1 slot, even at full slots.
+  The sheet records this temporary capacity in `slotsUsed.wildResurgence`,
+  separate from expended slots. Short Rests retain it, Long Rests clear it.
+  Neither exchange casts a spell. See `scripts/wild-resurgence-e2e.mjs`.
 - Wild Companion (SRD 5.2.1, Druid 2): the separate Find Familiar action
   consumes one Wild Shape use or one available spell slot, including Pact
   Magic. Spell Recall applies to eligible slots. This is a Magic action

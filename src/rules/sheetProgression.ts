@@ -2,6 +2,7 @@ import type { Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
 import { hitDiceRecovery, multiclassResources } from "./multiclassRecovery";
+import { withResurgenceSlot } from "./resurgenceSlots";
 import { longRestUses, shortRestUses } from "./classResources";
 
 type PlaySheet = Character & { hitDiceUsed?: number; usesUsed?: Record<string, number> };
@@ -12,7 +13,7 @@ export function sheetClasses(c: PlaySheet, rules: RulesEngine) {
   const primary = paths[0];
   const secondary = paths.slice(1);
   const title = tracks.map(t => t.className + " " + t.level).join(" / ");
-  const slots = c.progression ? spellPools(rules, tracks) : rules.spellSlots(c.className, c.level);
+  const slots = withResurgenceSlot(c, c.progression ? spellPools(rules, tracks) : rules.spellSlots(c.className, c.level));
   const dice = c.progression ? hitDiceRecovery(rules, tracks, c.hitDiceSpent ?? c.hitDiceUsed, c.pendingHitDiceRecovery) : undefined;
   const diceLabel = dice ? Object.entries(dice.pools).map(([size, n]) =>
     (n - dice.spent[Number(size)]) + "/" + n + " d" + size).join(" · ") : undefined;

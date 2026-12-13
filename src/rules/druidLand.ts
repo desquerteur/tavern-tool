@@ -2,6 +2,7 @@
 import type { Character } from "../lib/types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
 import { getRules, normalizeRuleset } from "./index";
+import { withResurgenceSlot } from "./resurgenceSlots";
 import { FULL_SLOTS, slotRows } from "./common";
 
 const LEGACY = {
@@ -85,7 +86,7 @@ function recoveryOptions(c: RecoverySheet, budget: number, counter: string) {
   if (!budget || (c.usesUsed?.[counter] ?? 0) !== 0) return [];
   const slots = c.progression ? spellPools(getRules(c.ruleset), classLevels(c)).filter(r => r.key !== "pact")
     : slotRows(FULL_SLOTS[c.level - 1]);
-  return slots.flatMap(({ key, spellLevel, total }) => {
+  return withResurgenceSlot(c, slots).flatMap(({ key, spellLevel, total }) => {
     const used = c.slotsUsed?.[key] ?? 0;
     return spellLevel <= 5 && spellLevel <= budget && Number.isInteger(used) && used > 0 && used <= total
       ? [{ key, spellLevel, used }] : [];

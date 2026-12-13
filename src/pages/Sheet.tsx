@@ -32,6 +32,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { wildResurgence } from "../rules/wildResurgence";
+import { claimResurgence, resurgencePatch } from "../lib/wildResurgencePlay";
 import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
@@ -220,6 +222,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [resurgenceFor, setResurgenceFor] = useState<string>();
   const [companionFor, setCompanionFor] = useState<string>();
   const recoveryBusy = useRef(false);
   const [pactBusy, setPactBusy] = useState(false);
@@ -1179,6 +1182,26 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     const l = Math.max(1, levelOf(name));
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
+  const resurgence = wildResurgence(c);
+  const exchangeShape = async (choice: string) => {
+    if (!resurgence || !canEdit || recoveryBusy.current || resurgenceFor !== id) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo || !ownerUid) patch(resurgencePatch(c, choice));
+      else await claimResurgence(characterRef(ownerUid, id), c, choice);
+      setResurgenceFor(undefined);
+      showToast({ label: "Wild Resurgence", detail: choice === "gain"
+        ? "1 Wild Shape verbraucht · +1 Slot Grad 1 bis zur Langen Rast"
+        : (choice === "pact" ? "Pact Slot" : "Slot Grad " + choice) + " verbraucht · +1 Wild Shape" });
+    } catch (e) {
+      setCastError((e as Error).message || "Tausch fehlgeschlagen.");
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   // A distinct action, never a prepared spell, Chain cast or ritual.
   const companion = wildCompanion(c);
   const summonCompanion = async (row?: SlotRow) => {
@@ -1705,6 +1728,14 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         </div>
         {canEdit && <button className="sh-mini" disabled={claimingRecovery || (!companion.remaining && !slots.some(r => free(r) > 0))}
           onClick={() => { setCastError(""); setCompanionFor(id); }}>Wild Companion</button>}
+      </div>}
+      {resurgence && <div className="sh-use">
+        <div className="sh-use-name">
+          <strong>Wild Shape ↔ Zauberslot</strong>
+          <small>{resurgence.granted ? "Zusätzlicher Slot Grad 1 gewährt" : "Zusätzlicher Slot Grad 1 verfügbar"} · Lange Rast</small>
+        </div>
+        {canEdit && <button className="sh-mini" disabled={claimingRecovery}
+          onClick={() => { setCastError(""); setResurgenceFor(id); }}>Wild Resurgence</button>}
       </div>}
       <MetamagicPlay key={id} sheet={c} edition={R.id} spend={canEdit ? spendMetamagic : undefined} />
       {(masteryMax > 0 || activeMasteries.length > 0) && (
@@ -2607,6 +2638,36 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
               || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
               {landDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {resurgence && resurgenceFor === id && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setResurgenceFor(undefined); }}>
+          <div className="sh-sheet tall" role="dialog" aria-label="Wild Resurgence" onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Wild Resurgence</h3>
+              <button className="sh-x" aria-label="Schließen" disabled={claimingRecovery} onClick={() => setResurgenceFor(undefined)}>×</button>
+            </div>
+            <p>Wild Shape: <strong>{resurgence.remaining}/{resurgence.max} übrig</strong> · Keine Aktion nötig</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-slotpick">
+              <button className="sh-patron" aria-label="Grad-1-Slot erhalten" disabled={claimingRecovery || resurgence.granted || !resurgence.remaining}
+                onClick={() => void exchangeShape("gain")}>
+                <strong>1 Wild Shape → +1 Slot Grad 1</strong>
+                <small>{resurgence.granted ? "Bereits genutzt · Lange Rast nötig" : "Einmal pro Langer Rast"}</small>
+              </button>
+            </div>
+            <p className="muted">Nur wenn Wild Shape aufgebraucht ist: Tausche einen Slot gegen eine Nutzung. Einmal pro eigenem Zug – du prüfst den Zeitpunkt.</p>
+            <div className="sh-slotpick">
+              {slots.map(r => {
+                const label = (r.key === "pact" ? "Pact · " : "") + "Grad " + r.spellLevel;
+                return <button key={r.key} aria-label={label + " einsetzen"}
+                  disabled={claimingRecovery || resurgence.remaining > 0 || free(r) <= 0}
+                  onClick={() => void exchangeShape(r.key)}>
+                  <strong>{label}</strong><small>{free(r)}/{r.total} frei</small>
+                </button>;
+              })}
+            </div>
           </div>
         </div>
       )}

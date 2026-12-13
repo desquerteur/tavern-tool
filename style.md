@@ -418,3 +418,6 @@ Use the full-width Contact Patron picker layout for free class casts. Show remai
 
 ### Wild Companion
 Keep Find Familiar in its own Actions row. The compact Wild Companion button opens the tall casting sheet. Lead with the Fey duration and material waiver, then a full-width Wild Shape choice and the usual slot grid. Show depleted resources disabled with their remaining counts.
+
+### Wild Resurgence
+Place the exchange directly below Wild Companion. Use the same tall sheet and slot grid. Separate the full-width once-per-rest slot grant from the reverse exchange with a muted timing reminder. Keep both costs visible when unavailable and label Pact Magic separately.
