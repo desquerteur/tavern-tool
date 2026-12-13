@@ -183,6 +183,96 @@ test("a secondary Wizard's Long Rest changes only its cantrip, never other progr
   await deny(patch(rest, "dm"));
 });
 
+const masteryHero = {
+  ...base, level: 7, ruleset: "5e-2024", weaponMasteries: ["flail", "maul", "longbow"],
+  progression: {
+    order: ["Fighter", "Barbarian", "Rogue", "Ranger", "Paladin", "Wizard"], last: "Wizard",
+    levels: { Fighter: 2, Barbarian: 1, Rogue: 1, Ranger: 1, Paladin: 1, Wizard: 1 },
+    secondary: {
+      Barbarian: { features: [], weaponMasteries: ["greataxe", "club"] },
+      Rogue: { features: [], weaponMasteries: ["rapier", "shortbow"] },
+      Ranger: { features: [], weaponMasteries: ["spear", "dart"] },
+      Paladin: { features: [], weaponMasteries: ["lance", "sickle"] }, Wizard: wizard,
+    },
+  },
+  currentHp: 12, maxHp: 32, slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, concentration: "Light",
+  usesUsed: { Rage: 1, custom: 2 },
+};
+const masteryRest = {
+  currentHp: 32, tempHp: 0, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 },
+  deathSaves: { success: 0, fail: 0 }, exhaustion: 0, hitDiceSpent: {}, hitDiceUsed: 0, pendingHitDiceRecovery: 0, updatedAt: 123,
+};
+const rogueKinds = "progression.secondary.Rogue.weaponMasteries";
+const barbKinds = "progression.secondary.Barbarian.weaponMasteries";
+const fighterKinds = "progression.secondary.Fighter.weaponMasteries";
+
+const masteryPatch = (data, user = "player") => {
+  const target = ref(user);
+  return writeBatch(target.firestore).update(target, data)
+    .set(doc(target, "history", "mastery"), { checkedAt: serverTimestamp() }).commit();
+};
+
+test("one owner Long Rest can exchange all five mastery tracks, including kinds released by another", async () => {
+  await seed(masteryHero);
+  await allow(masteryPatch({ ...masteryRest, weaponMasteries: ["flail", "maul", "rapier"],
+    [rogueKinds]: ["dagger", "whip"], [barbKinds]: ["greataxe", "mace"],
+    "progression.secondary.Ranger.weaponMasteries": ["longbow", "club"],
+    "progression.secondary.Paladin.weaponMasteries": ["spear", "dart"] }));
+  // An unrelated legacy overlap must not prevent another track from exchanging a kind.
+  await seed({ ...masteryHero, weaponMasteries: ["flail", "maul", "club"] }, null);
+  await allow(masteryPatch({ ...masteryRest, [rogueKinds]: ["dagger", "whip"] }));
+});
+
+test("secondary mastery exchanges enforce the rest, policy, class lists, counts and track isolation", async () => {
+  const change = { [rogueKinds]: ["dagger", "whip"] };
+  const rest = { ...masteryRest, ...change };
+  await seed(masteryHero);
+  await deny(masteryPatch(change));
+  await deny(patch(rest));
+  await deny(setDoc(ref("player", path + "/history/mastery"), { checkedAt: serverTimestamp() }));
+  await deny(masteryPatch(rest, "other"));
+  await deny(masteryPatch(rest, "dm"));
+  for (const extra of [
+    { [rogueKinds]: ["dagger"] }, { [rogueKinds]: ["dagger", "dagger"] },
+    { [rogueKinds]: ["dagger", "longsword"] }, { [rogueKinds]: ["dagger", "maul"] },
+    { [rogueKinds]: ["dagger", "spear"] }, { [barbKinds]: ["club", "whip"] },
+    { [barbKinds]: ["club", "sling"] }, { [barbKinds]: ["mace", "glaive"] },
+    { weaponMasteries: ["flail", "maul", "whip"] }, { weaponMasteries: ["flail", "glaive", "mace"] },
+    { weaponMasteries: deleteField() }, { "progression.last": "Rogue" }, { "progression.levels.Rogue": 2 },
+    { "progression.secondary.Rogue.features": ["bonus"] }, { "progression.secondary.Wizard.spells": [] },
+    { "progression.secondary.Wizard.weaponMasteries": ["mace"] }, { "progression.secondary.Ranger": deleteField() },
+    { "progression.secondary.Barbarian.weaponMasteries": [] }, { "progression.secondary.Fighter": {} },
+    { className: "Rogue" }, { maxHp: 80 }, { pendingHitDiceRecovery: 8 }, { usesUsed: {} },
+    { slotsUsed: { 1: 1 } }, { concentration: "Light" }, { tempHp: 4 }, { spellCasts: { Shield: 1 } },
+  ]) await deny(masteryPatch({ ...rest, ...extra }));
+  await deny(patch({ ...masteryRest, weaponMasteries: ["flail", "maul", "spear"] }));
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(masteryPatch(rest));
+  await settings({ "settings.rest.playersMayRest": true });
+  await allow(masteryPatch(rest));
+  const later = { ...masteryRest, [rogueKinds]: ["dagger", "shortbow"] };
+  await deny(patch(later)); // A previous check cannot be replayed.
+  await allow(masteryPatch(later));
+  await seed({ ...masteryHero, ruleset: "5e-2014" }, null);
+  await deny(masteryPatch(rest));
+});
+
+test("a non-martial starter cannot fill a secondary track; Fighter uses class level and swaps one", async () => {
+  const fighter = (kinds, level = 1) => ({ ...base, className: "Wizard", level: level + 4,
+    progression: { order: ["Wizard", "Fighter"], levels: { Wizard: 4, Fighter: level }, last: "Fighter",
+      secondary: { Fighter: { features: [], weaponMasteries: kinds } } } });
+  const kinds = ["club", "mace", "dart", "spear"];
+  const rest = { ...masteryRest, usesUsed: {}, [fighterKinds]: ["club", "mace", "dart", "longbow"] };
+  await seed(fighter([]));
+  await deny(patch({ [fighterKinds]: ["club"] }));
+  await deny(patch({ ...rest, [fighterKinds]: ["club"] }));
+  await seed(fighter(kinds));
+  await deny(patch(rest));
+  await seed(fighter(kinds, 4));
+  await deny(patch({ ...rest, [fighterKinds]: ["club", "mace", "flail", "longbow"] }));
+  await allow(patch(rest));
+});
+
 test("secondary preparation is isolated play for the owner and current DM, even at a locked table", async () => {
   const key = "progression.secondary.Wizard.preparedSpells";
   const spells = ["Light", "Shield", "Alarm", "Sleep", "Grease", "Mage Armor"];

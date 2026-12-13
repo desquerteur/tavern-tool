@@ -250,29 +250,84 @@ service cloud.firestore {
       return !('weaponMasteries' in request.resource.data)
         || !keys.hasAny(['weaponMasteries', 'className', 'level']) || validMasteries(request.resource.data);
     }
-    // Outside a level-up the owner may complete missing kinds (additions only), or change them as part of a
-    // declared Long Rest in the same write: Barbarian and Fighter one kind, Paladin, Ranger and Rogue all.
-    // Self-rest follows the campaign's rest policy; it is a game action, not proof that time elapsed.
-    function masteryWrite(uid) {
-      let before = resource.data;
-      let after = request.resource.data;
-      let old = before.get('weaponMasteries', []);
-      let next = after.get('weaponMasteries', []);
-      // Key checks first: a level-up or rebuild leaves this route after one diff.
-      return next is list && old is list
-        && ((changed().hasOnly(['weaponMasteries', 'updatedAt']) && next.hasAll(old) && next.size() > old.size())
-          || (changed().hasOnly(['weaponMasteries', 'updatedAt', 'currentHp', 'tempHp', 'slotsUsed', 'usesUsed',
-                'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
-            && after.get('slotsUsed', null) == {} && restedUses(before, after)
-            && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''
-            && next.size() == old.size()
-            && (!(after.get('className', '') in ['Barbarian', 'Fighter']) || next.toSet().difference(old.toSet()).size() <= 1)
-            && maySelfRest(uid, before.get('campaignId', null))))
-        && edition(after) == edition(before) && validMasteries(after);
-    }
-
     // Isolate rest helpers from the advancement scope for the hosted rules compiler.
     match /characters/{charId} {
+      // Only a newly chosen kind must occur exactly once across the final tracks.
+      // This permits simultaneous exchanges and leaves older overlaps usable.
+      function allMasteries(d) {
+        let rows = d.get('progression', {}).get('secondary', {});
+        return d.get('weaponMasteries', []).concat(rows.get('Fighter', {}).get('weaponMasteries', []))
+          .concat(rows.get('Barbarian', {}).get('weaponMasteries', []))
+          .concat(rows.get('Paladin', {}).get('weaponMasteries', []))
+          .concat(rows.get('Ranger', {}).get('weaponMasteries', []))
+          .concat(rows.get('Rogue', {}).get('weaponMasteries', []));
+      }
+      function uniqueGains(all, gains) {
+        return all.removeAll(gains).size() + gains.size() == all.size();
+      }
+      function masteryExchange(name, level, old, next, all) {
+        let gains = next.removeAll(old);
+        return old is list && next.size() == old.size() && next.size() > 0
+          && level >= 1 && level <= 20 && masteryList(next, masteryLimit(name,level,'5e-2024'), name)
+          && (!(name in ['Barbarian','Fighter']) || gains.size() <= 1)
+          && uniqueGains(all, gains);
+      }
+      function masteryRow(name, prior, rows, all) {
+        let old = prior.secondary[name];
+        let next = rows[name];
+        return name in prior.order && next.diff(old).affectedKeys().hasOnly(['weaponMasteries'])
+          && masteryExchange(name, prior.levels[name], old.weaponMasteries, next.weaponMasteries, all);
+      }
+      // Split the five possible rows across two evaluation budgets. Only the
+      // flexible two-pick tracks need the companion write, never an ordinary rest.
+      match /history/mastery {
+        function verifyFlexible(path) {
+          let prior = get(path).data.progression;
+          let after = getAfter(path).data;
+          let rows = after.progression.secondary;
+          let delta = rows.diff(prior.secondary).affectedKeys();
+          let all = allMasteries(after);
+          return delta.hasAny(['Paladin','Ranger','Rogue'])
+            && (!('Paladin' in delta) || masteryRow('Paladin', prior, rows, all))
+            && (!('Ranger' in delta) || masteryRow('Ranger', prior, rows, all))
+            && (!('Rogue' in delta) || masteryRow('Rogue', prior, rows, all));
+        }
+        allow create, update: if isOwner(uid) && request.resource.data.keys().hasOnly(['checkedAt'])
+          && request.resource.data.checkedAt == request.time
+          && verifyFlexible(/databases/$(database)/documents/users/$(uid)/characters/$(charId));
+      }
+      function secondaryMasteries(prior, next, starter, all) {
+        let rows = next.secondary;
+        let delta = rows.diff(prior.secondary).affectedKeys();
+        return next.diff(prior).affectedKeys().hasOnly(['secondary'])
+          && !(starter in delta) && delta.hasOnly(['Fighter','Barbarian','Paladin','Ranger','Rogue'])
+          && (!('Fighter' in delta) || masteryRow('Fighter', prior, rows, all))
+          && (!('Barbarian' in delta) || masteryRow('Barbarian', prior, rows, all))
+          && (!delta.hasAny(['Paladin','Ranger','Rogue'])
+            || getAfter(/databases/$(database)/documents/users/$(uid)/characters/$(charId)/history/mastery).data.checkedAt == request.time);
+      }
+      // Only the primary track supports filling missing choices outside a rest.
+      function masteryWrite(uid, before, after, keys) {
+        let old = before.get('weaponMasteries', []);
+        let next = after.get('weaponMasteries', []);
+        let all = allMasteries(after);
+        return edition(before) == '5e-2024'
+          && ((keys.hasOnly(['weaponMasteries','updatedAt']) && next is list && old is list
+              && next.size() > old.size() && next.hasAll(old) && validMasteries(after)
+              && uniqueGains(all, next.removeAll(old)))
+            || (keys.hasOnly('weaponMasteries,progression,updatedAt,currentHp,tempHp,slotsUsed,usesUsed,spellCasts,concentration,hitDiceUsed,hitDiceSpent,pendingHitDiceRecovery,deathSaves,exhaustion'.split(','))
+              && after.slotsUsed == {} && after.spellCasts == {} && after.concentration == ''
+              && maySelfRest(uid, before.get('campaignId', null))
+              && (!('weaponMasteries' in keys) || masteryExchange(before.className, starterLevel(before), old, next, all))
+              && (!('progression' in keys) || (after.tempHp == 0 && after.deathSaves == {'success': 0, 'fail': 0}
+                && secondaryMasteries(before.progression, after.progression, before.className, all)))
+              && restedUses(before, after)
+              && (!('pendingHitDiceRecovery' in keys) || restCreditOk(after))));
+      }
+      allow update: if request.resource.data.level == resource.data.level
+        && changed().hasAny(['weaponMasteries','progression']) && isOwner(uid)
+        && masteryWrite(uid,resource.data,request.resource.data,changed());
+
       // The Sage pool is generated from the revised Wizard cantrip list. Keep all
       // retained entries in order, including leveled spells and custom entries.
       function wizardExchange(old, next) {
@@ -1055,10 +1110,6 @@ service cloud.firestore {
         && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data))
         && validLandTerrain(request.resource.data) && request.resource.data.get('landRestCampaign', null) == null
         && landLongRest(uid, resource.data, request.resource.data);
-      // Weapon Mastery outside a level-up, also in a DM-controlled campaign: fill missing kinds or a Long Rest
-      // change. Its own narrow route, so a rest does not pay for the full owner rule below.
-      allow update: if 'weaponMasteries' in request.resource.data && request.resource.data.get('level',0) == resource.data.get('level',0) && isOwner(uid) && masteryWrite(uid)
-        && (!changed().hasAny(['pendingHitDiceRecovery']) || restCreditOk(request.resource.data));
       // Ordinary owner and DM writes share the same progression, inventory,
       // edition and class invariants. Compile that validation tree only once.
       allow create, update: if signedIn() && characterWrite(uid, request.resource.data, request.method == 'create');
@@ -1147,7 +1198,7 @@ service cloud.firestore {
             && (!('progression' in keys) || originSwaps(b,d,keys))
             && laterState(b,d,keys,false);
         }
-        allow create: if hid != 'initiates' && (isOwner(uid) || dmOfChar())
+        allow create: if !(hid in ['initiates','mastery']) && (isOwner(uid) || dmOfChar())
           && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
         allow delete: if (isOwner(uid)
             && (!exists(/databases/$(database)/documents/users/$(uid)/characters/$(charId)) || accountDeleting()))

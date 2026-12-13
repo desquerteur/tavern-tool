@@ -23,3 +23,4 @@
 .sh-mastery-tag { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--gold); color: var(--gold); font-size: 12px; font-weight: 700; }
 .sh-mastery-hint { flex-basis: 100%; font-size: 12px; }
 .sh-mastery-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.wm-track > summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--gold); font-weight: 700; }

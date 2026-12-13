@@ -132,6 +132,13 @@ characters show and store none.
   write. Barbarian and Fighter change one kind, Paladin, Ranger and Rogue all (the SRD text; Fighter is not the only
   class that may swap). The campaign's rest policy applies. A revised Hunter's Long Rest keeps the Hunter dialog;
   use "Lange Rast · Waffen tauschen" in the Weapon Mastery panel to swap kinds instead.
+  The owner can change primary and secondary tracks together, even with no mastery on the starting class.
+  Each keeps its own count and swap limit; new cross-class duplicates are blocked. Only the starting class
+  offers missing picks outside a rest. Group rests preserve choices. Wizard, Hunter and terrain exchanges
+  remain separate alternatives, not part of this dialog.
+  Secondary Paladin, Ranger or Rogue exchanges also write a reserved timestamp-only `history/mastery`
+  check in the same transaction. Firestore verifies these rows against both document versions separately
+  to stay within its expression budget; no activity entry or reusable permission is created. See mastery-rest.test.ts and scripts/mastery-rest-e2e.mjs.
 - Attacks with an equipped weapon of a chosen kind (including magic weapons on that base) show the mastery property
   with its SRD text. **Automated:** Graze damage on a miss (the attack's ability modifier, own button), Cleave damage
   for the second target (weapon dice plus magic bonus, no positive ability modifier), Topple save DC
@@ -257,7 +264,7 @@ freed places before exchanging spells. No documents are migrated on load.
 Slot-free uses are tracked separately under actions.
 
 Other secondary preparation changes outside advancement,
-secondary subclass rest swaps, Natural Recovery and mastery swaps are not automated.
+secondary subclass rest swaps and Natural Recovery are not automated.
 The starting class retains its own special rests. AC formulas do not stack. Features that
 modify one another and conditional benefits still require adjudication at the table.
 

@@ -388,3 +388,6 @@ Label the source above the list selector; follow with the spell controls.
 Show each grant in its own sheet section with the ability, attack bonus,
 save DC and free-cast status. Keep independent exchanges in the Features
 step and repeat the list and selected spells in the review.
+
+### Class-specific mastery exchanges
+Use one native disclosure per class in the tall Long Rest sheet, first open. Gold (`--gold`) summary, inherited type at weight 700, 44px minimum height and 12px vertical padding. Reuse the mastery chips, selection count, validation message and single rest confirmation.
