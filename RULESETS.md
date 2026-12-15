@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | Attack rolls, class counters, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result | Situational effects and some secondary-class rest choices |
+| Combat | Attack rolls, class counters, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -759,3 +759,19 @@ conditions remain table decisions. No automatic self-healing. Counter boxes
 remain available for corrections; 2014 retains its shared manual tracker.
 
 Tests: `cleric-channel`, `channel-result` and `scripts/cleric-channel-e2e.mjs`.
+
+## Paladin Lay on Hands
+
+Both editions use the existing Long Rest pool (5 points per Paladin level,
+including secondary Paladins). Self-healing updates HP with the spend and
+clears death saves when healing from zero. Other targets record their own HP.
+Conditions, diseases, poisons and target eligibility are adjudicated at the
+table. Manual counter corrections remain available.
+
+- SRD 5.1: Action. Heal OR cure diseases and neutralize poisons for 5 points
+  each, including multiple cures. No effect on undead or constructs.
+- SRD 5.2.1: Bonus Action. Healing can accompany removing Poisoned. Restoring
+  Touch at Paladin 14 adds Blinded, Charmed, Deafened, Frightened, Paralyzed
+  and Stunned. Removing each condition costs 5 additional points.
+
+Tests: `lay-on-hands` and `scripts/lay-on-hands-e2e.mjs`.

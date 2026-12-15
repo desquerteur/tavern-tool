@@ -34,6 +34,9 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { HandsDialog } from "./HandsDialog";
+import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
+import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
 import { clericChannel, type ChannelAction } from "../rules/clericChannel";
 import { channelPatch, claimChannel } from "../lib/clericChannelPlay";
 import { channelResult, sparkFormula } from "../rules/channelResult";
@@ -227,6 +230,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
   const [channelFor, setChannelFor] = useState<string>();
   const [resurgenceFor, setResurgenceFor] = useState<string>();
   const [companionFor, setCompanionFor] = useState<string>();
@@ -1207,6 +1211,35 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   };
   const channel = clericChannel(c);
   const channelId = ownerUid + "/" + id;
+  const hands = handsFor?.id === channelId ? layOnHands(handsFor.sheet) : undefined;
+  const applyHands = async (choice: HandsChoice) => {
+    if (!hands || !handsFor || !canEdit || recoveryBusy.current) return;
+    const cost = handsCost(hands, choice);
+    if (!cost) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo) patch(handsPatch(c, choice));
+      else if (ownerUid) await claimHands(characterRef(ownerUid, id), handsFor.sheet, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+    } catch (e) {
+      setCastError((e as Error).message || "Lay on Hands nicht verfügbar.");
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    setHandsFor(undefined);
+    const effects = [
+      choice.heal && (choice.self ? "+" + choice.heal + " TP" : choice.heal + " TP am Ziel eintragen"),
+      choice.diseases && "Krankheiten: " + choice.diseases,
+      choice.poisons && "Gifte: " + choice.poisons,
+      ...choice.conditions,
+      (hands.max - hands.used - cost) + " Punkte übrig",
+    ].filter(Boolean);
+    showToast({ label: "Lay on Hands", detail: effects.join(" · ") });
+  };
   const invokeChannel = async (action: ChannelAction) => {
     if (!channel || !canEdit || recoveryBusy.current || channelFor !== channelId) return;
     recoveryBusy.current = true;
@@ -1746,6 +1779,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           {uses.map((u) => {
             const used = spentCount(u, usesUsed[u.key]);
             const grant = classGrants.find(g => g.key === u.key);
+            const isHands = u.key === "Lay on Hands";
             const isChannel = channel?.key === u.key;
             const isRite = u.key === "Magical Cunning" || u.key === "Eldritch Master";
             const recovery = rite?.key === u.key ? rite : undefined;
@@ -1779,10 +1813,13 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isHands && <button className="sh-mini" aria-label="Lay on Hands einsetzen"
+                  disabled={used >= u.max || claimingRecovery || !layOnHands(c)}
+                  onClick={() => { setCastError(""); setHandsFor({ id: channelId, sheet: c }); }}>Einsetzen</button>}
                 {canEdit && isChannel && <button className="sh-mini" aria-label="Channel Divinity (Cleric) einsetzen"
                   disabled={used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setChannelFor(channelId); }}>Einsetzen</button>}
-                {canEdit && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
+                {canEdit && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
               </div>
             );
           })}
@@ -2711,6 +2748,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         </div>
       )}
 
+      {hands && canEdit && <HandsDialog pool={hands} error={castError} busy={claimingRecovery}
+        close={() => { setHandsFor(undefined); setCastError(""); }} confirm={choice => void applyHands(choice)} />}
       {channel && channelFor === channelId && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setChannelFor(undefined); }}>
           <div className="sh-sheet tall" role="dialog" aria-label="Channel Divinity (Cleric)" onClick={e => e.stopPropagation()}>

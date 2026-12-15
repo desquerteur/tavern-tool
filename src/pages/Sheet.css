@@ -388,3 +388,13 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-channel .sh-slotpick .sh-patron { flex-basis: 100%; }
 .sh-channel p { font-size: 13px; margin: 6px 0 10px; }
 .sh-channel .sh-slotpick { display: flex; flex-wrap: wrap; }
+
+.sh-hands p { margin: 0; font-size: 14px; }
+.sh-hands .sh-channel { flex: none; }
+.sh-hands-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.sh-hands-grid label { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px; background: var(--bg-deep); border-radius: 8px; font-size: 14px; cursor: pointer; }
+.sh-hands-grid input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+.sh-hands-number { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.sh-hands .sh-hands-number input { width: 92px; min-height: 44px; font-size: 18px; }
+.sh-hands .sh-heal { flex: none; }
+@media (max-width: 355px) { .sh-hands-grid { grid-template-columns: 1fr; } }

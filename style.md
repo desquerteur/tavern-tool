@@ -440,3 +440,10 @@ then Turn Undead with its optional rider. Preserve Life spans the full row.
 Borderless fieldset; 15px bold headings, 16px between groups, 13px guidance
 with 6/10px vertical margins. Wrap the 60px-minimum buttons with 6px padding in equal flex
 columns starting at 88px with the existing 8px gap and muted secondary text.
+
+### Lay on Hands
+Use the existing tall action sheet and green confirmation button. Place the
+target and condition labels in two columns (one below 356px), with 6px gaps,
+44px minimum touch targets, deep surface fill and accent selection marks.
+Pair each amount with a right-aligned 92px field. Show the remaining pool
+before and after the action, with validation directly above confirmation.
