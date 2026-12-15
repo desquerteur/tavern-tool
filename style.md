@@ -432,3 +432,11 @@ management row (8 px gap, 10 px top margin) per damage type. Keep normal
 and critical dice separate with the existing compact buttons. Show Wisdom
 and the optional temporary HP in the spell row and damage details, not as
 a second damage button.
+
+### Cleric Channel Divinity
+
+Use the tall sheet and the existing action counter. Group Spark by outcome,
+then Turn Undead with its optional rider. Preserve Life spans the full row.
+Borderless fieldset; 15px bold headings, 16px between groups, 13px guidance
+with 6/10px vertical margins. Wrap the 60px-minimum buttons with 6px padding in equal flex
+columns starting at 88px with the existing 8px gap and muted secondary text.

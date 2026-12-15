@@ -380,3 +380,11 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-prep-list .sh-toggle { display: flex; align-items: center; justify-content: space-between;
   text-align: left; min-height: 44px; height: auto; padding: 8px 12px; gap: 8px; }
 .sh-prep-list small { white-space: nowrap; }
+
+.sh-channel { border: 0; padding: 0; margin: 0; min-width: 0; }
+.sh-channel h4 { padding: 0; font-size: 15px; font-weight: 700; margin: 16px 0 0; }
+.sh-channel h4:first-child { margin-top: 0; }
+.sh-channel .sh-slotpick button { padding: 6px; flex: 1 1 88px; }
+.sh-channel .sh-slotpick .sh-patron { flex-basis: 100%; }
+.sh-channel p { font-size: 13px; margin: 6px 0 10px; }
+.sh-channel .sh-slotpick { display: flex; flex-wrap: wrap; }

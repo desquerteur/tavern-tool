@@ -25,11 +25,6 @@ async function request(path, a, data) {
   return (await r.json()).fields;
 }
 async function account(kind, width) {
-  const p = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block", isMobile: width <= 390, hasTouch: width <= 390 });
-  p.setDefaultTimeout(25000);
-  await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
-  p.on("dialog", dialog => dialog.accept());
-  p.on("pageerror", e => errors.push(e.message));
   const email = `spells-${kind}-${run}@example.test`;
   const r = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -37,13 +32,23 @@ async function account(kind, width) {
   });
   assert.equal(r.status, 200);
   const a = await r.json();
+  const p = await login(email, width);
+  return [p, a];
+}
+
+async function login(email, width) {
+  const p = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block", isMobile: width <= 390, hasTouch: width <= 390 });
+  p.setDefaultTimeout(25000);
+  await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+  p.on("dialog", dialog => dialog.accept());
+  p.on("pageerror", e => errors.push(e.message));
   await p.goto(base + "/login?next=/characters");
   await p.locator("input[type=email]").fill(email);
   await p.locator("input[type=password]").fill(password);
   await p.locator("button[type=submit]").click();
   await p.waitForURL("**/characters");
   await p.getByRole("heading", { name: "Meine Charaktere" }).waitFor();
-  return [p, a];
+  return p;
 }
 const errors = [];
 async function shot(p, label, anchor) {
@@ -53,4 +58,4 @@ async function shot(p, label, anchor) {
   await p.screenshot({ path: out + "/" + p.viewportSize().width + "-" + label + ".png" });
 }
 
-export { account, b, base, browser, errors, out, request, shot, strings };
+export { account, login, b, base, browser, errors, out, request, shot, strings };

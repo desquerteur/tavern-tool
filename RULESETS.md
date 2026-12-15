@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | Attack rolls, class counters, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources | Situational effects and some secondary-class rest choices |
+| Combat | Attack rolls, class counters, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -745,3 +745,17 @@ high-level Champion is not automatically considered exchangeable. A
 rebuild below that threshold asks for a fresh first choice if its origin
 was ambiguous. If all supported styles are already owned, a notice
 replaces the impossible mandatory pick. Style descriptions are reminders, not automated bonuses.
+
+## Cleric Channel Divinity (2024)
+
+SRD 5.2.1, Cleric and Life Domain. Actions spend one Cleric use, independent
+of a Paladin pool. Divine Spark rolls 1/2/3/4d8 at Cleric 2/7/13/18 plus
+Wisdom; damage shows the rounded-down result for a successful Constitution
+save. Life Domain 17 maximizes Spark healing only. Turn Undead offers an
+optional single Sear Undead roll from Cleric 5 for all failed Wisdom saves.
+Life Domain 3 adds the Preserve Life pool and per-target cap. Save DC uses
+total proficiency and Wisdom. Targets, save outcomes, HP distribution and
+conditions remain table decisions. No automatic self-healing. Counter boxes
+remain available for corrections; 2014 retains its shared manual tracker.
+
+Tests: `cleric-channel`, `channel-result` and `scripts/cleric-channel-e2e.mjs`.
