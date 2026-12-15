@@ -5,6 +5,8 @@ import { checkedDivinePreparation } from "../rules/divinePreparation";
 import { checkedPreparation } from "../rules/wizardPreparation";
 import { WizardRest } from "./WizardRest";
 import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
+import { powerDescription, powerFor, powerTitle } from "../rules/classPower";
+import { potentEffect, strikeEffect } from "../rules/powerEffects";
 import { orderBonus, orderDescription, orderExtra, orderFor, orderTitle } from "../rules/classOrder";
 import { sameCastingSource } from "../lib/advancement";
 import { arcanumKey, claimArcanum } from "../lib/mysticArcanumPlay";
@@ -435,6 +437,11 @@ export default function Sheet() {
   const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
   const expertise = [...new Set(paths.flatMap(t => t.expertise ?? []))];
   const jack = paths.some(t => t.className === "Bard" && t.level >= 2) ? Math.floor(prof / 2) : 0;
+  const powers = paths.map(path => {
+    const choice = powerFor(R.id, path.className, path.level, path.features);
+    return { path, choice, strike: strikeEffect(path, choice) };
+  });
+  const castingPower = powers.find(p => p.path === sourceClass)?.choice;
   const orders = paths.map(t => orderFor(R.id, t.className, t.features));
   const skillMod = (s: string) => mod(abil[SKILLS[s]]) + checkItem
     + orderBonus(orders, s, mod(abil.wis))
@@ -1142,9 +1149,21 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     ...styleCantrips, ...invocations.cantrips, ...invocations.rituals, ...(invocations.familiar ? ["Find Familiar"] : [])])];
   const pactOnly = (name: string) => legacyRules && invocations.rituals.includes(name) && !spells.includes(name);
   const chainCast = (name: string) => !legacyRules && invocations.familiar && name === "Find Familiar";
-  const spellRange = (s: SpellInfo, feat: boolean) => feat ? s.range : invocations.range(s.name, s.range);
+  const potent = (s: SpellInfo, feat: boolean) => !feat && castingPower && castable.includes(s.name)
+    ? potentEffect(sourceClass, castingPower, s, mod(abil.wis), c.level) : undefined;
+  const spellRange = (s: SpellInfo, feat: boolean) => feat ? s.range
+    : potent(s, feat)?.range ?? invocations.range(s.name, s.range);
   const beams = 1 + Number(c.level >= 5) + Number(c.level >= 11) + Number(c.level >= 17);
+  const powerNote = (name: string, feat: boolean) => {
+    const spell = info(name);
+    const effect = spell && potent(spell, feat);
+    if (!effect || !spell) return "";
+    if (!spell.damage) return spell.range !== effect.range ? "Potent Spellcasting" : "";
+    const vitality = effect.tempHp ? ` · Nach Schaden: ${effect.tempHp} temporäre TP für dich oder eine Kreatur in 60 ft` : "";
+    return `Potent Spellcasting · WEI ${fmtMod(effect.bonus)}${vitality}`;
+  };
   const spellNote = (name: string, feat: boolean) => [
+    powerNote(name, feat),
     name === "Eldritch Blast" && beams > 1 ? beams + " Strahlen · einzeln würfeln" : "",
     !feat && invocations.repelling(name) ? "Repelling Blast" : "",
   ].filter(Boolean).join(" · ");
@@ -1365,7 +1384,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     const m = /^(\d+)d(\d+)/.exec(s.damage ?? "");
     if (!m) return undefined;
     const n = Number(m[1]) * (s.level === 0 && s.name !== "Eldritch Blast" ? beams : 1);
-    const bonus = !feat && s.level === 0 ? invocations.bonus(s.name, mod(abil.cha)) : 0;
+    const bonus = potent(s, feat)?.bonus ?? (!feat && s.level === 0 ? invocations.bonus(s.name, mod(abil.cha)) : 0);
     return n + "d" + m[2] + (bonus ? fmtMod(bonus) : "");
   };
 
@@ -1677,6 +1696,21 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           );
         })}
       </div>
+      {powers.map(({ path, strike }) => strike && (
+        <section key={path.className} aria-label={strike.name}>
+          <h4 className="sh-sub">{strike.name} · {path.className}</h4>
+          <small className="muted">Einmal im eigenen Zug nach einem Treffer mit einer Waffe{strike.primal && " oder einem Angriff in Tiergestalt"}. Wähle eine Schadensart.</small>
+          {strike.types.map(type => (
+            <div className="sh-manage-row" key={type}>
+              <strong>{type}</strong>
+              <button className="sh-mini" aria-label={type + " " + strike.dice}
+                onClick={() => rollExpr(rollLabel.damage(strike.name, type), strike.dice)}>{strike.dice}</button>
+              <button className="sh-mini" aria-label={type + " kritisch " + strike.critical}
+                onClick={() => rollExpr(rollLabel.damage(strike.name + " · Kritisch", type), strike.critical)}>Kritisch · {strike.critical}</button>
+            </div>
+          ))}
+        </section>
+      ))}
       {uses.length > 0 && (
         <>
           <h4 className="sh-sub">Begrenzte Nutzungen</h4>
@@ -1965,6 +1999,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     }
     const grant = R.id === "5e-2024" && /^Skilled (\d+): (.+)$/.exec(label);
     if (grant) return <><strong>Skilled · Stufe {grant[1]}</strong> · {grant[2]}</>;
+    const power = powers.find(p => p.choice && label === powerTitle(p.path.className) + ": " + p.choice);
+    if (power?.choice) return <><strong>{label}</strong> · {powerDescription(power.path.className, power.path.level, power.choice)}</>;
     const role = orders.find(o => o && label === orderTitle(o) + ": " + o);
     return role ? <><strong>{label}</strong> · {orderDescription(role)}</> : label;
   };

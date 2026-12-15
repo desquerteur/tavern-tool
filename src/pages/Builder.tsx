@@ -22,6 +22,8 @@ import { MetamagicChoice } from "../components/MetamagicChoice";
 import { metaCount, metaKnown, metaProblem, withMeta } from "../rules/metamagic";
 import { ClassOrder } from "../components/ClassOrder";
 import { orderDescription, orderExtra, orderFor, orderOptions, orderTitle, withOrder } from "../rules/classOrder";
+import { ClassPower } from "../components/ClassPower";
+import { powerDescription, powerFor, powerOptions, powerTitle, withPower } from "../rules/classPower";
 import { checkCantripAdvance } from "../rules/cantripExchange";
 import { MysticArcanum } from "../components/MysticArcanum";
 import { arcanumGrades, arcanumKnown, arcanumProblem, withArcanum } from "../rules/mysticArcanum";
@@ -174,6 +176,7 @@ export default function Builder() {
   const [warriorDraft, setWarriorDraft] = useState<WarriorDraft>({});
   const [fighterDraft, setFighterDraft] = useState<FighterPicks>({});
   const [orderDraft, setOrderDraft] = useState<string>();
+  const [powerDraft, setPowerDraft] = useState<string>();
   const [humanDraft, setHumanDraft] = useState<OriginDraft>();
   const [speciesName, setSpeciesName] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
@@ -295,7 +298,7 @@ export default function Builder() {
         setName(c.name);
         setLevel(c.level);
         setClassName(c.className);
-        setOrderDraft(undefined); setFighterDraft({}); setWarriorDraft({});
+        setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({});
         setSpeciesName(c.species);
         setHumanDraft(c.humanOriginFeat);
         setCustom(custom);
@@ -729,6 +732,11 @@ export default function Builder() {
   const order = savedOrder ?? (orderDraft && orders.includes(orderDraft) ? orderDraft : undefined);
   // Older sheets can defer this choice without blocking unrelated edits.
   const orderMissing = orders.length > 0 && !sameClass && !order;
+  const powers = powerOptions(R.id, className, level);
+  const deferPower = sameClass && powerOptions(R.id, className, existing.level).length > 0;
+  const savedPower = deferPower && powers.length ? powerFor(R.id, className, existing.level, existing.features) : undefined;
+  const power = savedPower ?? (powerDraft && powers.includes(powerDraft) ? powerDraft : undefined);
+  const powerMissing = powers.length > 0 && !deferPower && !power;
   const maxCantrips = R.cantrips(className, level) + orderExtra(order);
   const hunterWho = { ruleset: R.id, className, level, subclass: chosenSubclass };
   const hunterOptions = hunterGroups(hunterWho);
@@ -791,7 +799,7 @@ export default function Builder() {
     setOpenCard("");
     if (next === className) return;
     setClassName(next);
-    setOrderDraft(undefined); setFighterDraft({}); setWarriorDraft({});
+    setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({});
     setClassSkills([]);
     setSpells([]);
     setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined);
@@ -886,6 +894,7 @@ export default function Builder() {
     if (warrior?.problem) { setError(warrior.problem); return; }
     if (fighter?.problem) { setError(fighter.problem); return; }
     if (orderMissing) { setError(`Bitte die Rolle für ${orderTitle(orders[0])} wählen.`); return; }
+    if (powerMissing) { setError(`Bitte eine Option für ${powerTitle(className)} wählen.`); return; }
     if (orderCantripError) { setError(orderCantripError); return; }
     if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
     if (customProblem) { setError(customProblem); return; }
@@ -919,9 +928,11 @@ export default function Builder() {
       : [...features, ...extras];
     const casterFeatures = warlock && !unchangedWarlock ? withInvocations(baseFeatures, invocations)
       : sorcerer && !unchangedMeta ? withMeta(baseFeatures, metamagic)
-      : order ? withOrder(baseFeatures, order)
+      : order && !orderFor(R.id, className, baseFeatures) ? withOrder(baseFeatures, order)
       : fighter && (fighter.changed || !sameProgression) ? withFighterPicks(baseFeatures, fighter)
       : warrior && (warrior.changed || !(keepFeatures || sameProgression)) ? withWarriorStyle(baseFeatures, warrior) : baseFeatures;
+    const classFeatures = power && !powerFor(R.id, className, level, casterFeatures)
+      ? withPower(casterFeatures, className, power) : casterFeatures;
     const rolledMethod = method === "roll" && !manualEntry;
     const character: Character = {
       ownerId: user.uid,
@@ -961,7 +972,7 @@ export default function Builder() {
         ? addCoins(normalizeCoins(existing.coins), splitEquipment(existing.equipment).coins)
         : addCoins(splitEquipment(equipment).coins, { gp: resolved?.gp ?? 0 }),
       features: retainedSkilled(R, existing, cls.name, level,
-        warlock && !keepArcanum ? withArcanum(casterFeatures, arcana) : casterFeatures),
+        warlock && !keepArcanum ? withArcanum(classFeatures, arcana) : classFeatures),
       notes: existing?.notes ?? "",
       campaignId: id ? undefined : campaignId ?? undefined,
       expertise: chosenExpertise,
@@ -991,7 +1002,7 @@ export default function Builder() {
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
         await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : []), ...(character.loreSpells ? ["loreSpells"] : []), ...(savant ? ["savantSpells"] : [])],
-          { summary: ["Charakter erstellt", order, warrior?.summary, fighter?.first, fighter?.champion, terrain, bonus, character.loreSpells?.join(", "), savant && ("Evocation Savant: " + savantNames.join(", "))].filter(Boolean).join(" · ") });
+          { summary: ["Charakter erstellt", order, power && `${powerTitle(className)}: ${power}`, warrior?.summary, fighter?.first, fighter?.champion, terrain, bonus, character.loreSpells?.join(", "), savant && ("Evocation Savant: " + savantNames.join(", "))].filter(Boolean).join(" · ") });
         if (campaignParam) {
           // Show the new character in the campaign's party (needs membership; ignore if refused).
           await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...character, id: savedId })).catch(() => {});
@@ -1105,6 +1116,7 @@ export default function Builder() {
     gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
     fighter?.problem, warrior?.problem,
     orderMissing && orderTitle(orders[0]),
+    powerMissing && powerTitle(className),
     orderCantripError,
     !loreDone && loreFeature(R),
     secretError && "Magical Secrets (Zauber)",
@@ -1119,7 +1131,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !warrior?.problem && !orderMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
+    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !warrior?.problem && !orderMissing && !powerMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   if (conflictStep) done[conflictStep] = false;
@@ -1218,7 +1230,7 @@ export default function Builder() {
       {error && <p className="chr-error">{error}</p>}
       {skilledIssue && !last && <p className="bld-hint" role="alert">{skilledIssue}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1231,6 +1243,13 @@ export default function Builder() {
             {sameClass && <p className="muted">Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.</p>}
             <ClassOrder id={R.id} className={className} value={order} onChange={setOrderDraft} />
             {sameClass && order && <button onClick={() => setOrderDraft(undefined)}>Später wählen</button>}
+          </>)}
+          {savedPower ? (
+            <p className="card"><strong>{powerTitle(className)}: {savedPower}</strong> · {powerDescription(className, level, savedPower)}</p>
+          ) : powers.length > 0 && (<>
+            {deferPower && <p className="muted">Auf diesem älteren Bogen fehlt die Wahl für {powerTitle(className)}. Du kannst sie jetzt ergänzen oder überspringen.</p>}
+            <ClassPower id={R.id} className={className} level={level} value={power} onChange={setPowerDraft} />
+            {deferPower && power && <button onClick={() => setPowerDraft(undefined)}>Später wählen</button>}
           </>)}
           {classOptions}
         </>) : (
@@ -1750,6 +1769,7 @@ export default function Builder() {
             {warrior?.summary && <p className="muted">Fighting Style: {warrior.summary}</p>}
             {fighter?.first && <p className="muted">Fighting Style: {[fighter.first, fighter.champion].filter(Boolean).join(" · ")}</p>}
             {order && <p className="muted">{orderTitle(order)}: {order}</p>}
+            {power && <p className="muted">{powerTitle(className)}: {power}</p>}
             {hasMeta && <p className="muted" data-testid="builder-metamagic">Metamagic: {metamagic.join(", ") || "keine"}</p>}
             {hasArcanum && <p className="muted">Mystic Arcanum: {arcana.join(", ") || "keine"}</p>}
             {hasInvocations && <p className="muted" data-testid="builder-invocations">Eldritch Invocations: {invocationSummary || "keine"}</p>}
@@ -1782,7 +1802,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={step === conflictStep || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={step === conflictStep || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || powerMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

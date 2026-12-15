@@ -421,6 +421,30 @@ The die is rolled before retryable writes and shown only after a successful
 cast. No roll is made for a ritual, a slot-free grant or a cantrip. Check
 `tests/feat-eligibility.test.ts` and `scripts/epic-boon-e2e.mjs`.
 
+## Blessed Strikes and Elemental Fury (2024)
+
+SRD 5.2.1, Cleric and Druid. At class level 7, choose one permanent
+option for that class in the Builder or during advancement. A Cleric/Druid
+can make both choices independently. Older sheets without a choice keep
+working and may fill the gap when editing that class or gaining a level in it.
+The 2014 rules do not use these options.
+
+- Divine Strike (Cleric) and Primal Strike (Druid) add separate typed damage
+  rolls under Actions. Their 1d8 becomes 2d8 at Cleric 14 or Druid 15.
+  Critical rolls double these dice. The player confirms a qualifying hit
+  and observes the once-on-your-turn limit; the app does not infer a hit.
+- Potent Spellcasting adds the current Wisdom modifier to supported damage
+  rolls for that class's cantrips, not Magic Initiate or another class.
+  At Cleric 14 the sheet displays the optional temporary HP amount; apply it
+  manually to the chosen recipient after dealing damage. At Druid 15,
+  cantrips with a range of at least 10 feet gain 300 feet. Self and Touch
+  stay unchanged. Spare the Dying scales with total level before the bonus.
+
+Choice checks run in the client on advancement retries and DM edit approval.
+They are not new server-side restrictions on free-form feature strings.
+Tests: `tests/class-power.test.ts`, `tests/power-effects.test.ts` and
+`scripts/class-power-e2e.mjs`.
+
 ## Deliberate limits
 
 This is a guided SRD workflow, not a complete automated VTT rules

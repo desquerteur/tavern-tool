@@ -421,3 +421,14 @@ Keep Find Familiar in its own Actions row. The compact Wild Companion button ope
 
 ### Wild Resurgence
 Place the exchange directly below Wild Companion. Use the same tall sheet and slot grid. Separate the full-width once-per-rest slot grant from the reverse exchange with a muted timing reminder. Keep both costs visible when unavailable and label Pact Magic separately.
+
+## Level 7 class choices
+
+Blessed Strikes and Elemental Fury reuse the class-order card and stack,
+with native radio buttons, a bold option name and muted German explanation.
+Saved choices use read-only text. No new fonts, artwork or colors.
+On the sheet, use the existing uppercase section label and a wrapping
+management row (8 px gap, 10 px top margin) per damage type. Keep normal
+and critical dice separate with the existing compact buttons. Show Wisdom
+and the optional temporary HP in the spell row and damage details, not as
+a second damage button.

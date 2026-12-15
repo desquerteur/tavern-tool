@@ -6,6 +6,8 @@ import { FighterStyles } from "../components/FighterStyles";
 import { fighterChoices, withFighterPicks, type FighterPicks } from "../rules/fighterStyles";
 import { ClassOrder } from "../components/ClassOrder";
 import { orderExtra, orderFor, orderOptions, orderTitle, withOrder } from "../rules/classOrder";
+import { ClassPower } from "../components/ClassPower";
+import { powerFor, powerOptions, powerTitle, withPower } from "../rules/classPower";
 import { eligibleFeat, ownsChoice, styleChoices } from "../rules/featEligibility";
 import { bardSecrets, secretGain } from "../rules/bardSecrets";
 import { ClassAdvanceChoice, ClassAdvanceTraining } from "../components/ClassAdvanceChoice";
@@ -128,6 +130,11 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const currentOrder = orderFor(R.id, c.className, features);
   const allowOrder = mode === "level" && !currentOrder && orderOptions(R.id, c.className).length > 0;
   const order = allowOrder ? orderEdit : currentOrder;
+  const [powerEdit, setPowerEdit] = useState<string>();
+  const currentPower = powerFor(R.id, c.className, c.level, features);
+  const allowPower = mode === "level" && !currentPower && powerOptions(R.id, c.className, next).length > 0;
+  const deferPower = powerOptions(R.id, c.className, c.level).length > 0;
+  const powerMissing = allowPower && !deferPower && !powerEdit;
 
   const subOptions = useMemo(() => subclassOptions(c.className, p.imported, p.allowImported, R.id), [c.className, p.imported, p.allowImported, R]);
   const subLevel = subclassLevelFor(c.className, R.id);
@@ -406,6 +413,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       case "features":
         return (mode !== "subclass" || (loreDone && savantDone))
           && (!allowOrder || c.level > 0 || !!order)
+          && !powerMissing
           && (!advance || advance.trainingDone(entry))
           && !fighter?.problem && !warrior?.problem
           && hunterDone && (!needsTerrain || !!terrain) && (!needsBonus || !!bonus) && (!styleFeature || !!style || styleOptions.length === 0)
@@ -447,6 +455,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (advance?.mixed) out.push(`${c.className}: ${c.level || "Neu"} → ${next}`);
     if (advance?.step.training?.proficiencies.length) out.push("Übung: " + advance.step.training.proficiencies.join(", "));
     if (orderEdit && allowOrder) out.push(orderTitle(orderEdit) + ": " + orderEdit);
+    if (allowPower && powerEdit) out.push(powerTitle(c.className) + ": " + powerEdit);
     if (entry.skill) out.push("Fertigkeit: " + entry.skill);
     if (entry.instrument) out.push("Musikinstrument: " + entry.instrument);
     if (prepareWizard) out.push("Vorbereitet: " + prepared.join(", "));
@@ -516,6 +525,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (invocationStep && invocationEdit) patch.features = withInvocations([...features, ...addedFeatures], invocations);
     else if (hasMeta && metaEdit) patch.features = withMeta([...features, ...addedFeatures], metamagic);
     else if (addedFeatures.length) patch.features = [...features, ...addedFeatures];
+    if (allowPower && powerEdit) patch.features = withPower(patch.features ?? features, c.className, powerEdit);
     if (warrior?.changed) patch.features = withWarriorStyle(patch.features ?? features, warrior);
     if (fighter?.changed) patch.features = withFighterPicks(patch.features ?? features, fighter);
     if (hasArcanum && arcanumEdit) patch.features = withArcanum(patch.features ?? features, arcana);
@@ -540,7 +550,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     }
   };
 
-  const touched = !!warrior?.changed || !!fighter?.changed || !!orderEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || initiateChanges.length > 0 || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
+  const touched = !!warrior?.changed || !!fighter?.changed || !!orderEdit || !!powerEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || initiateChanges.length > 0 || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = () => {
     if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
     p.onClose();
@@ -950,6 +960,11 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
               setOrderEdit(undefined);
               setNewSpells(list => list.filter(n => levelOf(n) !== 0));
             }}>Später wählen</button>}
+          </>}
+          {allowPower && <>
+            {deferPower && <p className="muted">Auf diesem älteren Bogen fehlt die Wahl für {powerTitle(c.className)}. Du kannst sie jetzt ergänzen oder überspringen.</p>}
+            <ClassPower id={R.id} className={c.className} level={next} value={powerEdit} onChange={setPowerEdit} />
+            {deferPower && powerEdit && <button onClick={() => setPowerEdit(undefined)}>Später wählen</button>}
           </>}
           {renderFeatures()}
         </>}

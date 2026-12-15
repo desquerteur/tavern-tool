@@ -3,6 +3,8 @@ import { checkSkilled, lessonInput, LESSON_SKILLED } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
+import { checkPowers } from "../rules/classPower";
+import { getRuleset } from "../rules";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
 import { metaKnown, metaProblem } from "../rules/metamagic";
@@ -78,6 +80,9 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     checkWarriorStyle(rules.id, current, after, "review");
   }
   if (rules && ("features" in fields || "className" in fields)) checkOrders(rules, current, after);
+  if ("features" in fields || "className" in fields || "level" in fields || "ruleset" in fields) {
+    checkPowers("ruleset" in fields ? getRuleset(after) : rules?.id ?? getRuleset(current), current, after);
+  }
   if ((after.backgroundSkills !== undefined || after.customBackground !== undefined)
     && ["background", "customBackground", "backgroundSkills", "skillProficiencies", "species", "className"].some(k => Object.hasOwn(fields, k))
     && !validCustomSheet(after, true)) throw invalidEdit();
