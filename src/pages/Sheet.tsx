@@ -34,6 +34,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { BARDIC_KEY, bardicInspiration, type BardicChoice } from "../rules/bardicInspiration";
+import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
@@ -230,6 +232,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
   const [channelFor, setChannelFor] = useState<string>();
   const [resurgenceFor, setResurgenceFor] = useState<string>();
@@ -1211,6 +1214,30 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   };
   const channel = clericChannel(c);
   const channelId = ownerUid + "/" + id;
+  const inspiration = bardFor?.id === channelId ? bardicInspiration(bardFor.sheet) : undefined;
+  const applyInspiration = async (choice: BardicChoice) => {
+    if (!inspiration || !bardFor || !canEdit || recoveryBusy.current) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo) patch(bardicPatch(c, choice));
+      else if (ownerUid) await claimBardic(characterRef(ownerUid, id), bardFor.sheet, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+    } catch (e) {
+      setCastError((e as Error).message || "Bardic Inspiration nicht verfügbar.");
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    setBardFor(undefined);
+    const gain = choice.kind === "initiative" ? inspiration.superior : 1;
+    showToast(choice.kind === "give"
+      ? { label: BARDIC_KEY, detail: "d" + inspiration.die + " verliehen · " + (inspiration.old ? "10 Minuten" : "1 Stunde") }
+      : { label: choice.kind === "initiative" ? "Superior Inspiration" : "Font of Inspiration",
+        detail: "+" + gain + " · " + (inspiration.max - inspiration.used + gain) + "/" + inspiration.max + " verfügbar" });
+  };
   const hands = handsFor?.id === channelId ? layOnHands(handsFor.sheet) : undefined;
   const applyHands = async (choice: HandsChoice) => {
     if (!hands || !handsFor || !canEdit || recoveryBusy.current) return;
@@ -1813,13 +1840,16 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && u.key === BARDIC_KEY && <button className="sh-mini" aria-label={BARDIC_KEY}
+                  disabled={claimingRecovery || !bardicInspiration(c)}
+                  onClick={() => { setCastError(""); setBardFor({ id: channelId, sheet: c, slots }); }}>Öffnen</button>}
                 {canEdit && isHands && <button className="sh-mini" aria-label="Lay on Hands einsetzen"
                   disabled={used >= u.max || claimingRecovery || !layOnHands(c)}
                   onClick={() => { setCastError(""); setHandsFor({ id: channelId, sheet: c }); }}>Einsetzen</button>}
                 {canEdit && isChannel && <button className="sh-mini" aria-label="Channel Divinity (Cleric) einsetzen"
                   disabled={used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setChannelFor(channelId); }}>Einsetzen</button>}
-                {canEdit && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
+                {canEdit && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
               </div>
             );
           })}
@@ -2748,6 +2778,55 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         </div>
       )}
 
+      {inspiration && bardFor && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setBardFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={BARDIC_KEY} onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Bardic Inspiration</h3>
+              <button className="sh-x" aria-label="Schließen" disabled={claimingRecovery} onClick={() => setBardFor(undefined)}>×</button>
+            </div>
+            <p>Bard {inspiration.level} · <strong>d{inspiration.die} · {inspiration.max - inspiration.used}/{inspiration.max} übrig</strong>
+              {inspiration.level >= 5 ? " · Kurze oder lange Rast" : " · Lange Rast"}</p>
+            {castError && <p className="sh-error" role="alert">{castError} Öffne Bardic Inspiration erneut.</p>}
+            <fieldset className="sh-channel" aria-label="Inspiration verwenden" disabled={claimingRecovery || !!castError}>
+              <h4>Bonusaktion · 60 ft.</h4>
+              <p>{inspiration.old
+                ? "Ein anderes Wesen, das dich hört. 10 Minuten: Bei einem Attributswurf, Angriff oder Rettungswurf vor Bekanntgabe des Ergebnisses addieren."
+                : "Ein anderes Wesen, das dich sieht oder hört. 1 Stunde: Nach einem misslungenen D20 Test addieren."}</p>
+              <p className="muted">Nur ein Inspirationswürfel pro Wesen. Das Ziel notiert und würfelt ihn selbst.</p>
+              <div className="sh-slotpick">
+                <button className="sh-patron" aria-label="Inspiration verleihen" disabled={inspiration.used >= inspiration.max}
+                  onClick={() => void applyInspiration({ kind: "give" })}><strong>Inspiration verleihen · d{inspiration.die}</strong></button>
+              </div>
+              {inspiration.level >= (inspiration.old ? 20 : 18) && <>
+                <h4>Superior Inspiration</h4>
+                <p>Nur beim Initiativewurf: {inspiration.old ? "Bei leerem Vorrat eine Nutzung zurück." : "Auf bis zu zwei Nutzungen auffüllen."}</p>
+                <div className="sh-slotpick">
+                  <button className="sh-patron" aria-label="Superior Inspiration" disabled={!inspiration.superior}
+                    onClick={() => void applyInspiration({ kind: "initiative" })}>
+                    <strong>{inspiration.superior ? "Initiative · +" + inspiration.superior : "Keine Erholung nötig"}</strong>
+                  </button>
+                </div>
+              </>}
+              {inspiration.font && <>
+                <h4>Font of Inspiration</h4>
+                <p>Einen Zauberplatz gegen eine verbrauchte Nutzung tauschen. Keine Aktion nötig.</p>
+                <div className="sh-slotpick">
+                  {bardFor.slots.map(row => {
+                    const left = row.total - (bardFor.sheet.slotsUsed?.[row.key] ?? 0);
+                    const pactSlot = row.key === "pact";
+                    const grade = "Grad " + row.spellLevel;
+                    return <button key={row.key} aria-label={(pactSlot ? "Paktplatz" : grade) + " einsetzen"}
+                      disabled={!inspiration.used || left <= 0}
+                      onClick={() => void applyInspiration({ kind: "slot", key: row.key })}>
+                      <strong>{pactSlot ? "Pakt · " : ""}{grade}</strong><small>{left}/{row.total} frei</small>
+                    </button>;
+                  })}
+                </div>
+              </>}
+            </fieldset>
+          </div>
+        </div>
+      )}
       {hands && canEdit && <HandsDialog pool={hands} error={castError} busy={claimingRecovery}
         close={() => { setHandsFor(undefined); setCastError(""); }} confirm={choice => void applyHands(choice)} />}
       {channel && channelFor === channelId && canEdit && (

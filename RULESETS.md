@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | Attack rolls, class counters, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands | Situational effects and some secondary-class rest choices |
+| Combat | Attack rolls, class counters, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -775,3 +775,22 @@ table. Manual counter corrections remain available.
   and Stunned. Removing each condition costs 5 additional points.
 
 Tests: `lay-on-hands` and `scripts/lay-on-hands-e2e.mjs`.
+
+## Bardic Inspiration
+
+SRD 5.1 and SRD 5.2.1: the Actions picker spends a use without rolling
+the recipient's die. The recipient tracks the die, its timing and its use.
+Bard levels 1/5/10/15 grant d6/d8/d10/d12 respectively. Both editions
+refresh on a Long Rest and also on a Short Rest from Bard 5.
+
+- 2014: hearing required, 10 minutes, before the result is declared.
+  Superior Inspiration at Bard 20 restores one use when empty.
+- 2024: sight or hearing, one hour, after a failed D20 Test. From Bard 5,
+  Font of Inspiration can spend one ordinary or Pact slot to regain one
+  spent use without casting. Superior Inspiration at Bard 18 restores
+  spent uses up to two available, never above the pool maximum.
+
+Initiative recovery requires manual confirmation on the initiative roll.
+Giving a die never edits another character. College of Lore reactions and
+personal die use remain manual. Tests: `bardic-inspiration` and
+`scripts/bardic-inspiration-e2e.mjs`.

@@ -398,3 +398,7 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-hands .sh-hands-number input { width: 92px; min-height: 44px; font-size: 18px; }
 .sh-hands .sh-heal { flex: none; }
 @media (max-width: 355px) { .sh-hands-grid { grid-template-columns: 1fr; } }
+
+.sh-inspiration > p { font-size: 14px; margin: 0; }
+.sh-inspiration .sh-channel { flex: none; }
+.sh-inspiration .sh-slotpick button:not(.sh-patron) { flex: 1 1 96px; }

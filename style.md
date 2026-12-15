@@ -447,3 +447,9 @@ target and condition labels in two columns (one below 356px), with 6px gaps,
 44px minimum touch targets, deep surface fill and accent selection marks.
 Pair each amount with a right-aligned 92px field. Show the remaining pool
 before and after the action, with validation directly above confirmation.
+
+### Bardic Inspiration
+Keep the die and available count in the action sheet header summary. Use
+full-width actions for giving a die and initiative recovery. Font of
+Inspiration uses wrapping 96px slot buttons with a separate Pact label and
+a secondary availability line. Keep the dialog scrollable on small screens.
