@@ -791,6 +791,19 @@ refresh on a Long Rest and also on a Short Rest from Bard 5.
   spent uses up to two available, never above the pool maximum.
 
 Initiative recovery requires manual confirmation on the initiative roll.
-Giving a die never edits another character. College of Lore reactions and
-personal die use remain manual. Tests: `bardic-inspiration` and
+Giving a die never edits another character. College of Lore actions use the same pool (below). Tests: `bardic-inspiration` and
 `scripts/bardic-inspiration-e2e.mjs`.
+
+## College of Lore rolls
+
+SRD 5.1 and 5.2.1: Cutting Words (Bard 3) rolls a die to subtract from
+another roll. The table checks reaction timing and target restrictions.
+Peerless Skill (Bard 14) adds the die to an ability check in 2014, or a
+failed ability check or attack roll in 2024. The player applies the modifier
+to the original roll. Neither feature changes the recipient's sheet.
+
+For revised Peerless Skill, enter the positive shortfall to retain the use
+automatically if the bonus is insufficient. Leave it blank for a hidden DC;
+the use is spent and can be restored manually on failure. A single die is
+generated outside transaction retries and announced only after validation.
+Tests: `bardic-inspiration` and `scripts/lore-inspiration-e2e.mjs`.

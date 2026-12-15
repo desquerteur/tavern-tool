@@ -34,7 +34,7 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
-import { BARDIC_KEY, bardicInspiration, type BardicChoice } from "../rules/bardicInspiration";
+import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
@@ -232,6 +232,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [peerlessGap, setPeerlessGap] = useState("");
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
   const [channelFor, setChannelFor] = useState<string>();
@@ -1215,8 +1216,14 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   const channel = clericChannel(c);
   const channelId = ownerUid + "/" + id;
   const inspiration = bardFor?.id === channelId ? bardicInspiration(bardFor.sheet) : undefined;
-  const applyInspiration = async (choice: BardicChoice) => {
+  const needed = peerlessGap === "" ? undefined : Number(peerlessGap);
+  const invalidGap = needed !== undefined && (!Number.isSafeInteger(needed) || needed < 1);
+  const applyInspiration = async (action: Exclude<BardicChoice, { kind: "peerless" }> | { kind: "peerless" }) => {
     if (!inspiration || !bardFor || !canEdit || recoveryBusy.current) return;
+    if (action.kind === "peerless" && invalidGap) return;
+    // Keep retries deterministic and reveal the die only after the live claim succeeds.
+    const die = action.kind === "peerless" || action.kind === "cutting" ? rollDice("1d" + inspiration.die) : undefined;
+    const choice: BardicChoice = action.kind === "peerless" ? { kind: "peerless", rolled: die!.total, needed } : action;
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     setCastError("");
@@ -1232,6 +1239,16 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       setClaimingRecovery(false);
     }
     setBardFor(undefined);
+    if (die) {
+      const cutting = choice.kind === "cutting";
+      const label = cutting ? "Cutting Words · abziehen" : "Peerless Skill · addieren";
+      const detail = cutting ? "Vom Wurf des Ziels abziehen" : inspiration.old ? "Zum Attributswurf addieren"
+        : keepsPeerless(inspiration, choice) ? "Weiterhin misslungen · Nutzung behalten"
+        : needed === undefined ? "Bei Misserfolg Nutzung am Zähler zurückgeben" : "Erfolg · Nutzung verbraucht";
+      announce(die, label, "other");
+      rollToast({ label, detail, total: cutting ? -die.total : die.total });
+      return;
+    }
     const gain = choice.kind === "initiative" ? inspiration.superior : 1;
     showToast(choice.kind === "give"
       ? { label: BARDIC_KEY, detail: "d" + inspiration.die + " verliehen · " + (inspiration.old ? "10 Minuten" : "1 Stunde") }
@@ -1842,7 +1859,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   }}>Zum Zauber</button>}
                 {canEdit && u.key === BARDIC_KEY && <button className="sh-mini" aria-label={BARDIC_KEY}
                   disabled={claimingRecovery || !bardicInspiration(c)}
-                  onClick={() => { setCastError(""); setBardFor({ id: channelId, sheet: c, slots }); }}>Öffnen</button>}
+                  onClick={() => { setCastError(""); setPeerlessGap(""); setBardFor({ id: channelId, sheet: c, slots }); }}>Öffnen</button>}
                 {canEdit && isHands && <button className="sh-mini" aria-label="Lay on Hands einsetzen"
                   disabled={used >= u.max || claimingRecovery || !layOnHands(c)}
                   onClick={() => { setCastError(""); setHandsFor({ id: channelId, sheet: c }); }}>Einsetzen</button>}
@@ -2797,6 +2814,33 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 <button className="sh-patron" aria-label="Inspiration verleihen" disabled={inspiration.used >= inspiration.max}
                   onClick={() => void applyInspiration({ kind: "give" })}><strong>Inspiration verleihen · d{inspiration.die}</strong></button>
               </div>
+              {inspiration.cutting && <>
+                <h4>Cutting Words · Reaktion</h4>
+                <p>Sichtbares Wesen in 60 ft. · {inspiration.old
+                  ? "Vor Bekanntgabe des Ergebnisses vom Angriff oder Attributswurf abziehen, bei Schaden vor dem Austeilen. Wirkt nicht, wenn das Ziel dich nicht hört oder gegen Charmed immun ist."
+                  : "Vom Schadenswurf oder von einem erfolgreichen Angriff oder Attributswurf abziehen."}</p>
+                <div className="sh-slotpick">
+                  <button className="sh-patron" aria-label="Cutting Words" disabled={inspiration.used >= inspiration.max}
+                    onClick={() => void applyInspiration({ kind: "cutting" })}><strong>Cutting Words · −1d{inspiration.die}</strong></button>
+                </div>
+              </>}
+              {inspiration.peerless && <>
+                <h4>Peerless Skill</h4>
+                {inspiration.old ? <p>Beim eigenen Attributswurf vor Bekanntgabe des Ergebnisses addieren.</p> : <>
+                  <p>Nach einem misslungenen eigenen Angriff oder Attributswurf. Eine natürliche 1 beim Angriff bleibt ein Fehlschlag – dafür keine Nutzung abziehen.</p>
+                  <label className="sh-hands-number">Fehlende Punkte
+                    <input type="number" inputMode="numeric" min={1} step={1} placeholder="?"
+                      value={peerlessGap} onChange={e => setPeerlessGap(e.currentTarget.value)} />
+                  </label>
+                  <p className={invalidGap ? "sh-error" : "muted"}>{invalidGap ? "Gib eine ganze Zahl ab 1 ein."
+                    : needed === undefined ? "Unbekannt? Leer lassen und bei Misserfolg die Nutzung selbst am Zähler zurückgeben."
+                    : "Bleibt der Wurf erfolglos, behältst du die Nutzung automatisch."}</p>
+                </>}
+                <div className="sh-slotpick">
+                  <button className="sh-patron" aria-label="Peerless Skill" disabled={inspiration.used >= inspiration.max || invalidGap}
+                    onClick={() => void applyInspiration({ kind: "peerless" })}><strong>Peerless Skill · +1d{inspiration.die}</strong></button>
+                </div>
+              </>}
               {inspiration.level >= (inspiration.old ? 20 : 18) && <>
                 <h4>Superior Inspiration</h4>
                 <p>Nur beim Initiativewurf: {inspiration.old ? "Bei leerem Vorrat eine Nutzung zurück." : "Auf bis zu zwei Nutzungen auffüllen."}</p>

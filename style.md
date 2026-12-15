@@ -453,3 +453,8 @@ Keep the die and available count in the action sheet header summary. Use
 full-width actions for giving a die and initiative recovery. Font of
 Inspiration uses wrapping 96px slot buttons with a separate Pact label and
 a secondary availability line. Keep the dialog scrollable on small screens.
+
+### College of Lore
+Keep both roll controls full width in the scrollable Inspiration sheet.
+Use a 92px numeric field beside the revised Peerless Skill shortfall label.
+Show the hidden-DC fallback or automatic retention hint before the roll.

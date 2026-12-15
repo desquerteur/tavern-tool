@@ -1,6 +1,6 @@
 import { FieldPath, runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SheetCharacter } from "../pages/sheetData";
-import { BARDIC_KEY, bardicInspiration, type BardicChoice } from "../rules/bardicInspiration";
+import { BARDIC_KEY, bardicInspiration, keepsPeerless, validPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { getRules } from "../rules/index";
 import { sheetClasses } from "../rules/sheetProgression";
 import { sameCastingSource } from "./advancement";
@@ -8,7 +8,12 @@ import { sameCastingSource } from "./advancement";
 function bardicChange(c: SheetCharacter, choice: BardicChoice) {
   const pool = bardicInspiration(c);
   if (!pool) throw new Error("Bardic Inspiration ist nicht verfügbar.");
-  if (choice.kind === "give" && pool.used < pool.max) return { pool, spent: pool.used + 1 };
+  if ((choice.kind === "give" || (choice.kind === "cutting" && pool.cutting)) && pool.used < pool.max) {
+    return { pool, spent: pool.used + 1 };
+  }
+  if (choice.kind === "peerless" && validPeerless(pool, choice)) {
+    return { pool, spent: keepsPeerless(pool, choice) ? pool.used : pool.used + 1 };
+  }
   if (choice.kind === "initiative" && pool.superior) return { pool, spent: pool.used - pool.superior };
   if (choice.kind !== "slot" || !pool.font || !pool.used) throw new Error("Diese Aktion ist nicht verfügbar.");
 
@@ -27,7 +32,8 @@ function bardicChange(c: SheetCharacter, choice: BardicChoice) {
 }
 
 export function bardicPatch(c: SheetCharacter, choice: BardicChoice) {
-  const { spent, slot } = bardicChange(c, choice);
+  const { pool, spent, slot } = bardicChange(c, choice);
+  if (spent === pool.used) return {};
   return {
     usesUsed: { ...c.usesUsed, [BARDIC_KEY]: spent },
     ...(slot ? { slotsUsed: { ...c.slotsUsed, [slot.key]: slot.spent } } : {}),
@@ -46,6 +52,7 @@ export function claimBardic(target: DocumentReference, expected: SheetCharacter,
       || slot?.spent !== shown.slot?.spent || slot?.total !== shown.slot?.total) {
       throw new Error("Bardic Inspiration oder Zauberplätze geändert. Bitte erneut versuchen.");
     }
+    if (spent === pool.used) return;
     tx.update(target, new FieldPath("usesUsed", BARDIC_KEY), spent,
       ...(slot ? [new FieldPath("slotsUsed", slot.key), slot.spent] : []), "updatedAt", Date.now());
   });

@@ -6,7 +6,7 @@ import type { DocumentReference } from "firebase/firestore";
 import type { SheetCharacter } from "../src/pages/sheetData";
 import type { BardicChoice } from "../src/rules/bardicInspiration";
 
-const { bardicInspiration } = await import("../src/rules/bardicInspiration.ts");
+const { bardicInspiration, keepsPeerless } = await import("../src/rules/bardicInspiration.ts");
 const { rechargeLong, rechargeShort } = await import("../src/rules/sheetProgression.ts");
 const hooks = registerHooks({
   load(url, context, next) {
@@ -48,7 +48,7 @@ test("actual Bard level sets the die; the pool uses effective Charisma, minimum 
   }
   assert.deepEqual(bardicInspiration({ ...mixed, items: [{ id: "1", name: "Crown", category: "magic",
     qty: 1, equipped: true, effects: [{ kind: "ability", ability: "cha", mode: "bonus", value: 2 }] }] }),
-    { old: false, level: 5, die: 8, max: 4, used: 1, font: true, superior: 0 });
+    { old: false, level: 5, die: 8, max: 4, used: 1, font: true, superior: 0, cutting: false, peerless: false });
 });
 
 test("giving spends one shared use; both editions recharge on short rests only from Bard 5", () => {
@@ -107,6 +107,73 @@ function transaction(current?: SheetCharacter) {
   return { writes: db.writes, claim: (expected: SheetCharacter, choice: BardicChoice) =>
     claimBardic(target, expected, choice) };
 }
+
+const lore = { ...bard, level: 14, subclass: "College of Lore" };
+const secondaryLore = { ...mixed, level: 19, progression: { ...mixed.progression!,
+  levels: { Warlock: 5, Bard: 14 }, secondary: { Bard: { features: [], spells: [], subclass: "College of Lore" } },
+} };
+const cutting = { kind: "cutting" } as const;
+const peerless = (rolled: number, needed?: number): BardicChoice => ({ kind: "peerless", rolled, needed });
+
+test("Lore follows the Bard path and unlocks Cutting Words at 3 and Peerless Skill at 14", () => {
+  for (const ruleset of ["5e-2014", "5e-2024"] as const) {
+    for (const [level, canCut, canBoost] of [[2, false, false], [3, true, false], [13, true, false], [14, true, true]] as const) {
+      const c = { ...lore, level, ruleset };
+      const pool = bardicInspiration(c)!;
+      assert.equal(pool.cutting, canCut);
+      assert.equal(pool.peerless, canBoost);
+      if (canCut) assert.deepEqual(bardicPatch(c, cutting), { usesUsed: { [key]: 1 } });
+      else assert.throws(() => bardicPatch(c, cutting));
+      if (canBoost) assert.deepEqual(bardicPatch(c, peerless(10)), { usesUsed: { [key]: 1 } });
+      else assert.throws(() => bardicPatch(c, peerless(1)));
+    }
+    const junior = { ...secondaryLore, ruleset, level: 18,
+      progression: { ...secondaryLore.progression, levels: { Warlock: 5, Bard: 13 } } };
+    assert.deepEqual(bardicPatch(junior, cutting), { usesUsed: { [key]: 2, other: 2 } });
+    assert.throws(() => bardicPatch(junior, peerless(1)));
+    assert.deepEqual(bardicPatch({ ...secondaryLore, ruleset }, peerless(1)), { usesUsed: { [key]: 2, other: 2 } });
+  }
+  for (const c of [{ ...mixed, subclass: lore.subclass }, { ...lore, subclass: "Other" }, { ...empty, subclass: lore.subclass }]) {
+    assert.throws(() => bardicPatch(c, cutting));
+    assert.throws(() => bardicPatch(c, peerless(1, 2)));
+  }
+});
+
+test("only a known revised Peerless failure keeps the charge without writing", async () => {
+  const pool = bardicInspiration(secondaryLore)!;
+  for (const [choice, retained] of [[peerless(1, 2), true], [peerless(10, 11), true],
+    [peerless(2, 2), false], [peerless(10, 1), false], [peerless(1), false], [cutting, false]] as const) {
+    assert.equal(keepsPeerless(pool, choice), retained);
+    assert.deepEqual(bardicPatch(secondaryLore, choice), retained ? {} : { usesUsed: { [key]: 2, other: 2 } });
+    const tx = transaction(secondaryLore);
+    await tx.claim(secondaryLore, choice);
+    if (retained) assert.deepEqual(tx.writes, []);
+    else assert.deepEqual(tx.writes.map(args => args.slice(0, 2)), [[["usesUsed", key], 2]]);
+  }
+});
+
+test("Peerless rejects invalid dice, invalid gaps, and any classic gap", () => {
+  const old = { ...lore, ruleset: "5e-2014" as const };
+  assert.equal(keepsPeerless(bardicInspiration(old)!, peerless(1, 2)), false);
+  assert.throws(() => bardicPatch(old, peerless(1, 2)));
+  for (const n of [null, "2", 0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => bardicPatch(lore, peerless(n as number, 4)));
+    assert.throws(() => bardicPatch(lore, peerless(1, n as number)));
+  }
+  assert.throws(() => bardicPatch(lore, peerless(11, 12)));
+  assert.deepEqual(bardicPatch({ ...lore, level: 15 }, peerless(12, 12)), { usesUsed: { [key]: 1 } });
+});
+
+test("even a no-cost Peerless claim checks the current Bard path, level and remaining pool", async () => {
+  for (const current of [{ ...secondaryLore, progression: { ...secondaryLore.progression, secondary: mixed.progression!.secondary } },
+    { ...secondaryLore, level: 20, progression: { ...secondaryLore.progression, levels: { Warlock: 5, Bard: 15 } } },
+    { ...secondaryLore, usesUsed: { [key]: 2 } }, { ...secondaryLore, usesUsed: { [key]: 3 } }]) {
+    const tx = transaction(current);
+    await assert.rejects(tx.claim(secondaryLore, peerless(1, 2)));
+    await assert.rejects(tx.claim(secondaryLore, cutting));
+    assert.deepEqual(tx.writes, []);
+  }
+});
 
 test("one atomic write targets only the chosen counters, preserving unrelated live edits", async () => {
   for (const [c, choice, spent] of [[mixed, give, 2], [empty, initiative, 1], [mixed, slot("pact"), 0]] as const) {
