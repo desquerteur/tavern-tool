@@ -471,3 +471,10 @@ in two rows of three equal-width buttons, with 8px gaps, 60px minimum
 height and an 18px bold signed modifier below each ability. Keep the
 edition bonus and exhaustion notes above the grid. Action Surge uses
 the standard compact action and result toast. No new colors or assets.
+
+### Champion turn starts
+Group Heroic Warrior and Survivor above limited uses under a single
+turn-start heading. Reuse the two-column Tactical Mind row with a flexible
+label, 12px muted guidance and a 44px minimum action target. Keep Defy Death,
+exhaustion and terminal status inside the existing death-save panel. Show the
+optional critical-hit move in the roll toast. No new fonts, colors or assets.

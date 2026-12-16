@@ -93,8 +93,9 @@ Implemented edition-specific data and calculations:
   initiative) from Fighter 7; revised Champion grants advantage on Initiative
   and Athletics from Fighter 3. Use character-sheet initiative for these effects;
   the manual initiative tracker takes raw combatant values, not character sheets.
-  Running long-jump distance, the revised critical-hit movement, conditional style
-  effects, Heroic Warrior, Survivor, and turn-based effects are not automated.
+  Revised critical hits show the optional half-Speed movement without Opportunity
+  Attacks. Long jumps, movement, conditional style effects and turn timing are manual.
+  See Champion turn starts and death saves below.
 - Exhaustion roll effects/speed/HP maximum and solo long-rest Hit Dice recovery.
 - Guided single-level advancement: locked HP die, subclass, ASI/feat, expertise,
   fighting style, Metamagic/invocation records, spell additions/swap and summary.
@@ -844,3 +845,28 @@ manual corrections.
 
 Sources: SRD 5.1 and 5.2.1, Fighter. Tests: `fighter-actions`,
 `scripts/fighter-actions-e2e.mjs`, `scripts/class-resources-e2e.mjs`.
+
+## Champion turn starts and death saves
+
+SRD 5.1 and 5.2.1: Fighter (Champion), Death Saving Throws and Exhaustion.
+Under Actions, click each benefit once at the start of the applicable turn.
+The sheet does not infer a new turn from page loads or the initiative tracker.
+
+- Both editions: Survivor at Champion 18 heals 5 + effective Constitution
+  modifier at 1 HP through half the effective maximum, ignoring temporary HP.
+- Revised: Heroic Warrior at Champion 10 grants missing Heroic Inspiration
+  at the start of a combat turn. At Champion 18, Defy Death grants advantage
+  and restores 1 HP on a kept 18–20. An 18 or 19 is not logged as a natural 20.
+- Death saves use the kept die for natural effects and the modified total
+  for DC 10. Generic active item save bonuses apply, not ability-specific
+  bonuses. Legacy exhaustion 3–5 imposes disadvantage; revised exhaustion
+  subtracts twice the level. Exhaustion 6 precludes a roll.
+- Three successes mark Stable on existing sheets (three filled boxes,
+  failures cleared); healing from zero clears the counters. Damage at zero
+  and instant death are not adjudicated by this roll.
+- Live sheets commit the result before announcing it. A campaign that marks
+  death saves private receives no shared roll-log entry for that save. The
+  roller still sees the result, and sheet readers still see HP and counters.
+  This does not create a separate private log for the DM.
+
+Tests: `champion-survival`, `survival-play`, `scripts/champion-survival-e2e.mjs`.

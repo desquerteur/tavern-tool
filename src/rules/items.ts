@@ -168,7 +168,8 @@ export function effectiveAbilities(edition: Ruleset, base: Abilities, items: Inv
 /** Saving throw and ability check bonuses from items. */
 export function rollBonuses(edition: Ruleset, items: InventoryItem[]) {
   const fx = activeEffects(edition, items);
-  const save = (a: Ability): Source[] => fx.flatMap(({ item, effect }) =>
+  // Without an ability (Death Saving Throw), only generic bonuses apply.
+  const save = (a?: Ability): Source[] => fx.flatMap(({ item, effect }) =>
     effect.kind === "save" && (!effect.ability || effect.ability === a) ? [{ label: item.name, value: effect.value }] : []);
   const check: Source[] = fx.flatMap(({ item, effect }) => effect.kind === "check" ? [{ label: item.name, value: effect.value }] : []);
   return { save, check };

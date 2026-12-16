@@ -278,7 +278,9 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                 <Choice value={s.progression} options={["milestone", "xp"] as const} labels={{ milestone: "Meilensteine", xp: "Erfahrungspunkte (XP)" }}
                   onChange={(progression) => set({ progression })} />
               </Field>
-              <Toggle label="Death Saves nur für den DM sichtbar" checked={s.deathSavesPrivate} onChange={(deathSavesPrivate) => set({ deathSavesPrivate })} />
+              <Toggle label="Death Saves aus dem gemeinsamen Würfelprotokoll ausblenden"
+                hint="Das Ergebnis bleibt lokal. HP und Zähler sind auf dem Charakterbogen weiterhin sichtbar."
+                checked={s.deathSavesPrivate} onChange={(deathSavesPrivate) => set({ deathSavesPrivate })} />
             </>
           )}
 
@@ -312,7 +314,7 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                 <dt>Rasten</dt><dd>{REST_VARIANTS[s.rest.variant].label} · {s.rest.playersMayRest ? "Spieler dürfen rasten" : "nur DM"}</dd>
                 <dt>Long Rest</dt><dd>{s.rest.longRestHp === "all" ? "alle HP" : "halbe HP"}, {s.rest.longRestHitDice === "all" ? "alle" : "halbe"} Hit Dice</dd>
                 <dt>Aufstieg</dt><dd>{s.progression === "xp" ? "XP" : "Meilensteine"}</dd>
-                <dt>Death Saves</dt><dd>{s.deathSavesPrivate ? "nur DM" : "alle"}</dd>
+                <dt>Death Saves</dt><dd>{s.deathSavesPrivate ? "nicht protokolliert" : "im Würfelprotokoll"}</dd>
                 <dt>Karten</dt><dd>{s.maps.generateWorld === "now" ? "Weltkarte gleich erstellen" : "später"} · {s.maps.defaultVisible ? "sichtbar" : "versteckt"} für Spieler</dd>
               </dl>
               {error && <p className="error">{error}</p>}

@@ -405,8 +405,8 @@ button.sh-stat:hover { border-color: var(--accent); }
 
 .sh-inspiration .sh-hands-number input { width: 92px; min-height: 44px; font-size: 18px; }
 
-.sh-use.sh-mind { grid-template-columns: minmax(0, 1fr) auto; }
-.sh-mind .sh-use-name { grid-column: auto; }
-.sh-mind .sh-mini { min-height: 44px; }
+.sh-use.sh-mind, .sh-use.sh-turn { grid-template-columns: minmax(0, 1fr) auto; }
+.sh-mind .sh-use-name, .sh-turn .sh-use-name { grid-column: auto; }
+.sh-mind .sh-mini, .sh-turn .sh-mini { min-height: 44px; }
 .sh-slotpick.sh-reroll { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sh-reroll strong { font-size: 18px; }

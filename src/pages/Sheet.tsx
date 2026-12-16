@@ -34,6 +34,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { championSurvival, rollDeathSave } from "../rules/championSurvival";
+import { claimSurvival, survivalPatch } from "../lib/survivalPlay";
 import { fighterAction, type FighterAction } from "../rules/fighterActions";
 import { claimFighterAction, fighterActionPatch } from "../lib/fighterActionPlay";
 import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
@@ -451,6 +453,8 @@ export default function Sheet() {
   const hitDiceUsed = dice ? Object.values(dice.spent).reduce((a, b) => a + b, 0) : Math.min(c.level, c.hitDiceUsed ?? 0);
   const legacyRules = R.id === "5e-2014";
   const alert = human?.feat === "Alert" || passiveInvocations.alert || (!legacyRules && paths.some(t => t.features?.includes("Alert (Feat)")));
+  const survival = championSurvival(c, R);
+  const halfSpeed = Math.floor(R.exhaustionSpeed(c.speed, exhaustion) / 2);
   const champion = championRolls(R.id, fighter ?? primary);
   const abilityMod = (a: Ability) => mod(abil[a]) + champion.checkBonus(a, prof) + checkItem;
   const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
@@ -542,10 +546,12 @@ export default function Sheet() {
     const attackSource = options?.attackSource;
     const r = rollD20(bonus + effect.bonus, mode, attackSource ? champion.criticalThreshold(attackSource) : undefined);
     const modeNote = mode === "adv" ? " · Vorteil" : "";
+    const movement = survival.movement && r.criticalHit
+      ? " · Remarkable Athlete: bis zu " + halfSpeed + " ft. ohne Gelegenheitsangriffe" : "";
     announce(r, label, kind);
     rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
       criticalDamage: r.criticalHit ? options?.criticalDamage : undefined,
-      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${modeNote}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}` });
+      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${modeNote}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}${movement}` });
   };
   /** Damage or healing roll; returns the total. */
   const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage", min = kind ? 0 : 1) => {
@@ -585,21 +591,38 @@ export default function Sheet() {
     setAmount(""); setSheet("");
   };
 
-  const deathSave = () => {
-    const r = rollDie(20);
-    announce({ expression: "1d20", mode: "normal", total: r, modifier: 0, nat20: r === 20, nat1: r === 1,
-      rolls: [{ sides: 20, value: r, kept: true }] }, rollLabel.deathSave(), "deathsave");
-    let { success, fail } = deathSaves;
-    if (r === 20) {
-      patch({ currentHp: 1, deathSaves: { success: 0, fail: 0 } });
-      rollToast({ label: rollLabel.deathSave(), total: r, nat20: true, detail: "Natural 20 – du erwachst mit 1 HP!" });
-      return;
+  const applySurvival = async (choice: "heroic" | "rally" | "death") => {
+    if (!canEdit || recoveryBusy.current) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      const action = choice === "death" ? rollDeathSave(c, R) : choice;
+      const result = isDemo ? { patch: survivalPatch(c, R, action), logCampaign: null }
+        : ownerUid ? await claimSurvival(characterRef(ownerUid, id), c, R, action) : undefined;
+      if (!result) throw new Error("Charakter noch nicht geladen.");
+      if (isDemo) patch(result.patch);
+      if (action === "heroic") {
+        showToast({ label: "Heroic Warrior", detail: "Heroic Inspiration erhalten" });
+      } else if (action === "rally") {
+        showToast({ label: "Survivor", detail: "Zugbeginn · +" + survival.healing + " HP", kind: "heal" });
+      } else {
+        const label = rollLabel.deathSave();
+        const face = action.rolls.find(d => d.kept)?.value;
+        const saved = result.patch.deathSaves;
+        const outcome = result.patch.currentHp === 1 ? (action.nat20 ? "1 HP zurück" : "Defy Death · 1 HP zurück")
+          : saved?.success === 3 ? "Stabilisiert" : saved?.fail === 3 ? "Gestorben"
+          : action.nat1 ? "Zwei Fehlschläge" : action.total >= 10 ? "Erfolg" : "Fehlschlag";
+        emitRoll({ result: action, label, kind: "deathsave", characterId: isDemo ? undefined : id,
+          characterName: c.name, campaignId: result.logCampaign });
+        rollToast({ label, total: action.total, nat1: action.nat1, nat20: action.nat20,
+          detail: "d20 (" + face + ") " + fmtMod(action.modifier) + " · " + outcome });
+      }
+    } catch (e) {
+      showToast({ label: "Aktion nicht ausgeführt", detail: (e as Error).message });
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
     }
-    if (r === 1) fail += 2; else if (r >= 10) success += 1; else fail += 1;
-    success = Math.min(3, success); fail = Math.min(3, fail);
-    patch({ deathSaves: { success, fail } });
-    rollToast({ label: rollLabel.deathSave(), total: r, nat1: r === 1,
-      detail: success >= 3 ? "Stabilisiert." : fail >= 3 ? "Gestorben." : r >= 10 ? "Erfolg" : r === 1 ? "Natural 1 – zwei Fehlschläge" : "Fehlschlag" });
   };
 
   /** HP die for a level-up: rolled once and locked (Firestore), reused if it already exists. */
@@ -1249,7 +1272,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     }
   };
   const wind = secondWind(c);
-  const shift = wind?.shift ? "Tactical Shift · bis zu " + Math.floor(R.exhaustionSpeed(c.speed, exhaustion) / 2)
+  const shift = wind?.shift ? "Tactical Shift · bis zu " + halfSpeed
     + " ft. ohne Gelegenheitsangriffe" : "";
   const mind = mindFor?.id === channelId ? secondWind(mindFor.sheet) : undefined;
   const mindNeeded = mindGap === "" ? undefined : Number(mindGap);
@@ -1694,7 +1717,14 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           <span className="sh-label">Death Saves</span>
           <div className="sh-death-row"><span>Erfolge</span>{[0, 1, 2].map((i) => <span key={i} className={`sh-box ok ${i < deathSaves.success ? "on" : ""}`} />)}</div>
           <div className="sh-death-row"><span>Fehlschläge</span>{[0, 1, 2].map((i) => <span key={i} className={`sh-box bad ${i < deathSaves.fail ? "on" : ""}`} />)}</div>
-          {canEdit && deathSaves.success < 3 && deathSaves.fail < 3 && <button className="primary" onClick={deathSave}>Death Save würfeln</button>}
+          {exhaustion >= 6 || deathSaves.fail >= 3 ? <strong>Gestorben</strong>
+            : deathSaves.success >= 3 ? <strong>Stabilisiert</strong>
+            : <>
+              {survival.defy && <small>Defy Death · Vorteil · 18–20 auf dem Würfel: 1 HP zurück</small>}
+              {R.exhaustionD20("deathsave", exhaustion).notes.map(note => <small key={note}>{note}</small>)}
+              {canEdit && <button className="primary" disabled={claimingRecovery}
+                onClick={() => void applySurvival("death")}>Death Save würfeln</button>}
+            </>}
         </div>
       )}
       <div className="sh-stat sh-ac" title={`Ausrüstung: ${acBreakdown}`}>
@@ -1888,6 +1918,27 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           ))}
         </section>
       ))}
+      {(survival.heroic || survival.survivor) && <section aria-label="Champion">
+        <h4 className="sh-sub">Champion · Zu Beginn deines Zuges</h4>
+        {survival.heroic && <div className="sh-use sh-turn">
+          <div className="sh-use-name">
+            <strong>Heroic Warrior</strong>
+            <small>Im Kampf, wenn du keine Heroic Inspiration hast.</small>
+          </div>
+          {canEdit && <button className="sh-mini" aria-label="Heroic Warrior"
+            disabled={claimingRecovery || !!c.inspiration || exhaustion >= 6 || deathSaves.fail >= 3}
+            onClick={() => void applySurvival("heroic")}>{c.inspiration ? "Aktiv" : "Erhalten"}</button>}
+        </div>}
+        {survival.survivor && <div className="sh-use sh-turn">
+          <div className="sh-use-name">
+            <strong>Survivor{survival.defy ? " · Heroic Rally" : ""}</strong>
+            <small>Einmal pro Zug bei 1–{Math.floor(effectiveMaxHp / 2)} HP · Heilung: 5 + CON</small>
+          </div>
+          {canEdit && <button className="sh-mini" aria-label="Survivor"
+            disabled={claimingRecovery || !survival.healing}
+            onClick={() => void applySurvival("rally")}>{survival.healing ? "+" + survival.healing + " HP" : "Heilen"}</button>}
+        </div>}
+      </section>}
       {uses.length > 0 && (
         <>
           <h4 className="sh-sub">Begrenzte Nutzungen</h4>
