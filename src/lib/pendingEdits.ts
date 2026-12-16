@@ -4,6 +4,7 @@ import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { checkPowers } from "../rules/classPower";
+import { giantChoice, isGiantMarker } from "../rules/giantAncestry";
 import { getRuleset } from "../rules";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
@@ -69,6 +70,17 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  if ("features" in fields || "species" in fields || "ruleset" in fields) {
+    if (!Array.isArray(after.features) || after.features.some(f => typeof f !== "string")) throw invalidEdit();
+    const goliath = (sheet: Character) => sheet.species === "Goliath"
+      && (sheet.ruleset === undefined || ["2024", "5e-2024"].includes(sheet.ruleset));
+    if (after.features.some(isGiantMarker)) {
+      if (!goliath(after) || !giantChoice(after.features)) throw invalidEdit();
+    } else if (goliath(after) && (!goliath(current) || current.features.some(isGiantMarker))) {
+      // Only a previously unchosen Goliath can defer this selection.
+      throw invalidEdit();
+    }
+  }
   if (current.laterInitiates || after.laterInitiates || "features" in fields) checkLaterInitiates(current, after, "review");
   if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
     || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();

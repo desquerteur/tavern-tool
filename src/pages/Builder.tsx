@@ -40,6 +40,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import { BuilderConflict, characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
+import { GIANTS, giantChoice, giantFeature, isGiantMarker } from "../rules/giantAncestry";
 import { PENDING_EDIT_KEYS } from "../lib/pendingEdits";
 import { attachCharacter, refFromCharacter } from "../lib/campaigns";
 import { watchPackEntries, type ContentEntry } from "../lib/contentPacks";
@@ -178,6 +179,7 @@ export default function Builder() {
   const [orderDraft, setOrderDraft] = useState<string>();
   const [powerDraft, setPowerDraft] = useState<string>();
   const [humanDraft, setHumanDraft] = useState<OriginDraft>();
+  const [giantDraft, setGiantDraft] = useState<string>();
   const [speciesName, setSpeciesName] = useState("");
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>({});
   const [backgroundName, setBackgroundName] = useState("");
@@ -300,6 +302,7 @@ export default function Builder() {
         setClassName(c.className);
         setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({});
         setSpeciesName(c.species);
+        setGiantDraft(undefined);
         setHumanDraft(c.humanOriginFeat);
         setCustom(custom);
         setBackgroundName(custom ? "" : c.background);
@@ -600,6 +603,13 @@ export default function Builder() {
   const skilledTools = skilledPicks.filter(p => !isSkill(p));
   const otherSkills = [...new Set([...proficient, ...skilledSkills])];
   const expertiseMax = R.expertiseCount(className, level);
+  const goliath = revised && srdSpecies?.name === "Goliath";
+  const oldGoliath = revised && existing?.species === "Goliath" ? existing : undefined;
+  const savedGiant = giantChoice(oldGoliath?.features);
+  const giant = goliath ? GIANTS.find(g => g.id === (giantDraft ?? savedGiant?.id)) : undefined;
+  // Older sheets can defer the choice; a rebuild cannot erase a saved ancestry.
+  const optionalGiant = oldGoliath && !oldGoliath.features.some(isGiantMarker);
+  const giantMissing = goliath && !optionalGiant && !giant;
   const human = revised && speciesName === "Human";
   const optionalHuman = existing?.species === "Human" && !existing.humanOriginFeat;
   const humanOriginFeat = human ? completeOrigin(humanDraft) : undefined;
@@ -821,6 +831,7 @@ export default function Builder() {
     setSpeciesSkills([]);
     setAsiPicks([]);
     setHumanDraft(undefined);
+    setGiantDraft(undefined);
     setSpeciesName(next);
   }
 
@@ -891,6 +902,7 @@ export default function Builder() {
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
+    if (giantMissing) { setError("Bitte eine Giant Ancestry wählen."); return; }
     if (warrior?.problem) { setError(warrior.problem); return; }
     if (fighter?.problem) { setError(fighter.problem); return; }
     if (orderMissing) { setError(`Bitte die Rolle für ${orderTitle(orders[0])} wählen.`); return; }
@@ -986,6 +998,12 @@ export default function Builder() {
       appearance: appearance.trim() || undefined,
       backstory: backstory.trim() || undefined,
     };
+    // A rebuild can drop the marker, while an in-place edit may already contain it.
+    if (giant && giantChoice(character.features)?.id !== giant.id) {
+      character.features = [...character.features.filter(f => !isGiantMarker(f)), giantFeature(giant.id)];
+    } else if (oldGoliath && !goliath) {
+      character.features = character.features.filter(f => !isGiantMarker(f));
+    }
     const byName = user.displayName ?? undefined;
     try {
       // Rebuilt feature lists may omit earned feats, or include lost levels.
@@ -1041,7 +1059,7 @@ export default function Builder() {
       // plain level-up by exactly one level (firestore.rules).
       const locked = Boolean(existing.campaignId && campaignOwner && campaignOwner !== user.uid
         && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
-      const touchesLocked = keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
+      const touchesLocked = giant?.id !== savedGiant?.id || keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
       const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
       const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
       // A rebuild that exceeds the normal replacement allowance needs DM approval even at +1.
@@ -1109,7 +1127,7 @@ export default function Builder() {
   }
 
   const missing = [
-    !cls && "Klasse", !species && "Spezies", !scoresComplete && "Attribute", (!background || customProblem) && "Hintergrund",
+    !cls && "Klasse", !species && "Spezies", giantMissing && "Giant Ancestry", !scoresComplete && "Attribute", (!background || customProblem) && "Hintergrund",
     hpRollsMissing && "Hit Points würfeln", classPkg?.gold && goldMode === "roll" && !goldRoll && "Startgold würfeln",
     !id && !!cls && !resolved && "Ausrüstung lädt", equipOpen.length > 0 && "Ausrüstung wählen", !masteryDone && "Weapon Mastery",
     terrains.length > 0 && !terrain && "Circle-Gelände",
@@ -1131,7 +1149,7 @@ export default function Builder() {
     !name.trim() && "Name",
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
-    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !warrior?.problem && !orderMissing && !powerMissing && landDone && hunterComplete, species: Boolean(species), abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
+    rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !warrior?.problem && !orderMissing && !powerMissing && landDone && hunterComplete, species: Boolean(species) && !giantMissing, abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
     equipment: Boolean(cls) && equipOpen.length === 0 && masteryDone, spells: spellsDone, finish: Boolean(name.trim()),
   };
   if (conflictStep) done[conflictStep] = false;
@@ -1230,7 +1248,7 @@ export default function Builder() {
       {error && <p className="chr-error">{error}</p>}
       {skilledIssue && !last && <p className="bld-hint" role="alert">{skilledIssue}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setGiantDraft(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
         {cls && !browse ? (<>
@@ -1300,6 +1318,18 @@ export default function Builder() {
                 <Facts rows={Object.entries(e.info).slice(0, 5)} />
               </ChoiceCard>
             ))}
+          </div>
+        )}
+        {goliath && !browse && (
+          <div className="card bld-options">
+            <h3>Giant Ancestry</h3>
+            <select aria-label="Giant Ancestry" required={!optionalGiant} value={giant?.id ?? ""}
+              onChange={e => setGiantDraft(e.target.value)}>
+              <option value="">{optionalGiant ? "Später wählen" : "Riesenerbe wählen …"}</option>
+              {GIANTS.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+            {giant && <p>{giant.detail}</p>}
+            <p className="muted">{profBonus(level)} Anwendungen pro Long Rest (Proficiency Bonus).</p>
           </div>
         )}
         {(srdSpecies?.skillChoice ?? 0) > 0 && (
@@ -1740,6 +1770,7 @@ export default function Builder() {
                 <div className="bld-summary-line">
                   Level {level}{speciesName && ` · ${speciesName}`}{className && ` · ${className}`}{chosenSubclass && ` (${chosenSubclass})`}
                 </div>
+                {giant && <div className="muted">Giant Ancestry: {giant.name}</div>}
                 {background && <div className="muted">Hintergrund: {background.name}</div>}
               </div>
             </div>
@@ -1802,7 +1833,7 @@ export default function Builder() {
         {last ? (
           <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
         ) : (
-          <button className="primary" disabled={step === conflictStep || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || powerMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={step === conflictStep || (step === "species" && giantMissing) || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || powerMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
         )}
       </div>
     </div>

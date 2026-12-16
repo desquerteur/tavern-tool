@@ -42,6 +42,8 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { GIANT_KEY, giantAncestry } from "../rules/giantAncestry";
+import { giantPatch, claimGiant } from "../lib/giantAncestryPlay";
 import { ADRENALINE_KEY, adrenalineRush } from "../rules/adrenalineRush";
 import { adrenalinePatch, claimAdrenaline } from "../lib/adrenalineRushPlay";
 import { TIRELESS_KEY, tireless } from "../rules/tireless";
@@ -257,6 +259,7 @@ export default function Sheet() {
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
   const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
+  const [giantFor, setGiantFor] = useState<{ id: string; sheet: Sheet; critical: boolean }>();
   const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
@@ -293,6 +296,7 @@ export default function Sheet() {
 
   useEffect(() => {
     setWizard(undefined);
+    setGiantFor(undefined);
     setRushFor(undefined);
     setRageFor(undefined);
     setMonkFor(undefined);
@@ -1322,6 +1326,37 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
   const tempOffer = pendingTempOffer?.id === channelId ? pendingTempOffer : undefined;
+  const giant = giantAncestry(c);
+  const boon = giantFor?.id === channelId ? giantAncestry(giantFor.sheet) : undefined;
+  const giantHit = boon?.choice.id === "Fire" || boon?.choice.id === "Frost";
+  const giantDice = giantHit && giantFor?.critical && boon.expression
+    ? criticalDamageExpression(boon.expression) : boon?.expression;
+  const applyGiant = async () => {
+    if (!canEdit || !giantFor || !boon?.available || recoveryBusy.current || castError) return;
+    const roll = giantDice ? rollDice(giantDice) : undefined;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(giantPatch(giantFor.sheet));
+      else if (ownerUid) await claimGiant(characterRef(ownerUid, id), giantFor.sheet);
+      else throw new Error("Charakter noch nicht geladen.");
+      setGiantFor(undefined);
+    } catch (e) {
+      setCastError((e as Error).message || "Giant Ancestry nicht verfügbar.");
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    const label = boon.choice.name + (giantFor.critical ? " · Kritischer Treffer" : "");
+    if (roll) {
+      const stone = boon.choice.id === "Stone";
+      const total = Math.max(0, roll.total);
+      const effect = stone ? "Schadensreduktion" : boon.choice.id === "Fire" ? "Fire" : boon.choice.id === "Frost" ? "Cold" : "Thunder";
+      announce({ ...roll, total }, label + " · " + effect, stone ? "other" : "damage");
+      rollToast({ label, total, detail: roll.expression + " · " + effect });
+    } else showToast({ label, detail: boon.choice.detail });
+  };
   const rush = adrenalineRush(c);
   const rushSource = rushFor?.id === channelId ? rushFor.sheet : undefined;
   const openingRush = rushSource && adrenalineRush(rushSource);
@@ -2131,6 +2166,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isGiant = u.key === GIANT_KEY;
             const isRush = u.key === ADRENALINE_KEY;
             const isEndurance = u.key === RELENTLESS_ENDURANCE_KEY;
             const isRage = u.key === "Rage" || u.key === "Persistent Rage";
@@ -2147,6 +2183,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   <small>{u.note} · {resetLabel(u.reset)}</small>
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? "Schwere Rüstung: keine Rage-Vorteile" : "Schwere Rüstung verhindert Rage"}</small>}
+                  {isGiant && <small>{giant?.choice.name ?? "Keine eindeutige Auswahl · Nutzungen manuell verwalten"}</small>}
                   {isRush && <small>{u.max} temporäre HP · nicht kumulativ</small>}
                   {isTireless && endurance && <small>Magic-Aktion · 1d8{fmtMod(endurance.wis)} · mindestens 1 temp. HP</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && " HP · mindestens 1 HP"}
@@ -2177,6 +2214,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isGiant && giant && <button className="sh-mini" aria-label="Giant Ancestry einsetzen"
+                  disabled={claimingRecovery || !giant.available}
+                  onClick={() => { setCastError(""); setGiantFor({ id: channelId, sheet: c, critical: false }); }}>Einsetzen</button>}
                 {canEdit && isRush && <button className="sh-mini" aria-label="Adrenaline Rush einsetzen"
                   disabled={claimingRecovery || !rush?.available}
                   onClick={() => { setCastError(""); setRushFor({ id: channelId, sheet: c }); }}>Dash</button>}
@@ -2208,7 +2248,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -3205,6 +3245,28 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           </div>
         </div>
       )}
+      {boon && giantFor && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setGiantFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={GIANT_KEY} onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>{boon.choice.name}</h3></div>
+            <p>{boon.choice.detail}</p>
+            {giantHit && <label className="sh-hp-critical">
+              <input type="checkbox" checked={giantFor.critical} disabled={claimingRecovery || !!castError}
+                onChange={e => setGiantFor({ ...giantFor, critical: e.target.checked })} />
+              Kritischer Treffer
+            </label>}
+            {giantDice && <p>Wurf: <strong>{giantDice}</strong></p>}
+            <p>{boon.choice.id === "Stone" ? "Reduktion vor der Schadenseingabe abziehen." : "Effekt am Tisch anwenden."}</p>
+            <p>Übrig: {boon.max - boon.used} von {boon.max} · Zurück nach langer Rast</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-sheet-btns">
+              <button disabled={claimingRecovery} onClick={() => setGiantFor(undefined)}>Abbrechen</button>
+              <button className="primary" disabled={claimingRecovery || !!castError} onClick={() => void applyGiant()}>Einsetzen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {rushSource && openingRush && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setRushFor(undefined); }}>
           <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={ADRENALINE_KEY} onClick={e => e.stopPropagation()}>

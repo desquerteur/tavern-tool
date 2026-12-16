@@ -536,3 +536,9 @@ and explain the single choice inline. Reuse existing colors and typography.
 Use the existing compact resource row and tall sheet. Lead with the Dash
 distance and the large temporary HP amount. Put keep and replace side by
 side, with a separate cancel action. Use existing button and error colors.
+
+### Giant Ancestry
+Use the species step’s native selector for the six ancestries. Show the
+chosen boon below the resource name. Its tall sheet uses the existing
+heading, effect text, 44px critical checkbox when applicable, bold roll
+formula and paired cancel/confirm buttons. No new colors or assets.
