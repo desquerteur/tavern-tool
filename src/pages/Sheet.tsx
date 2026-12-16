@@ -34,6 +34,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { fighterAction, type FighterAction } from "../rules/fighterActions";
+import { claimFighterAction, fighterActionPatch } from "../lib/fighterActionPlay";
 import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
@@ -234,6 +236,7 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [saveFor, setSaveFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
@@ -1212,6 +1215,39 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   };
   const channel = clericChannel(c);
   const channelId = ownerUid + "/" + id;
+  const surge = fighterAction(c, "Action Surge");
+  const reroll = saveFor?.id === channelId ? fighterAction(saveFor.sheet, "Indomitable") : undefined;
+  const saveEffect = R.exhaustionD20("save", exhaustion);
+  const saveBonus = (a: Ability) => mod(abil[a]) + (saves.includes(a) ? prof : 0) + sum(itemBonus.save(a));
+  const performFighterAction = async (ability?: Ability) => {
+    const key: FighterAction = ability ? "Indomitable" : "Action Surge";
+    const source = ability ? saveFor?.sheet : c;
+    const pool = ability ? reroll : surge;
+    if (!source || !pool || pool.used >= pool.max || recoveryBusy.current || !canEdit) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo) patch(fighterActionPatch(c, key));
+      else if (ownerUid) await claimFighterAction(characterRef(ownerUid, id), source, key);
+      else throw new Error("Charakter noch nicht geladen.");
+    } catch (e) {
+      const message = (e as Error).message || "Nutzung nicht verfügbar.";
+      if (ability) setCastError(message);
+      else showToast({ label: "Action Surge nicht eingesetzt", detail: message });
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    if (ability) {
+      setSaveFor(undefined);
+      // The shared d20 helper applies exhaustion once and logs the new save.
+      d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save");
+    } else {
+      showToast({ label: key, detail: pool.old ? "Eine zusätzliche Aktion in diesem Zug" : "Eine zusätzliche Aktion · keine Magic-Aktion" });
+    }
+  };
   const wind = secondWind(c);
   const shift = wind?.shift ? "Tactical Shift · bis zu " + Math.floor(R.exhaustionSpeed(c.speed, exhaustion) / 2)
     + " ft. ohne Gelegenheitsangriffe" : "";
@@ -1579,7 +1615,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         {ABILITIES.map((a) => {
           const on = saves.includes(a);
           const fromItems = itemBonus.save(a);
-          const bonus = mod(abil[a]) + (on ? prof : 0) + sum(fromItems);
+          const bonus = saveBonus(a);
           return (
             <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save")}
               title={fromItems.length ? fromItems.map((s) => `${s.label} ${fmtMod(s.value)}`).join(" · ") : undefined}>
@@ -1858,6 +1894,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           {uses.map((u) => {
             const used = spentCount(u, usesUsed[u.key]);
             const grant = classGrants.find(g => g.key === u.key);
+            const isSurge = u.key === "Action Surge";
+            const isSave = u.key === "Indomitable";
             const isHands = u.key === "Lay on Hands";
             const isChannel = channel?.key === u.key;
             const isRite = u.key === "Magical Cunning" || u.key === "Eldritch Master";
@@ -1902,11 +1940,16 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 {canEdit && isChannel && <button className="sh-mini" aria-label="Channel Divinity (Cleric) einsetzen"
                   disabled={used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setChannelFor(channelId); }}>Einsetzen</button>}
+                {canEdit && isSurge && <button className="sh-mini" aria-label="Action Surge einsetzen"
+                  disabled={!surge || used >= u.max || claimingRecovery} onClick={() => void performFighterAction()}>Einsetzen</button>}
+                {canEdit && isSave && <button className="sh-mini" aria-label="Indomitable öffnen"
+                  disabled={!fighterAction(c, "Indomitable") || used >= u.max || claimingRecovery}
+                  onClick={() => { setCastError(""); setSaveFor({ id: channelId, sheet: c }); }}>Öffnen</button>}
                 {canEdit && u.key === WIND_KEY && <button className="sh-mini" aria-label="Second Wind heilen"
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isSurge && !isSave && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -2840,6 +2883,28 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
               || (landDialog === "cantrip" ? !cantripPick : !terrainPick)} onClick={() => void commitLand()}>
               {landDialog === "rest" ? "Lange Rast abschließen" : "Auswahl speichern"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {reroll && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setSaveFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label="Indomitable" onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Indomitable</h3>
+              <button className="sh-x" aria-label="Schließen" disabled={claimingRecovery} onClick={() => setSaveFor(undefined)}>×</button>
+            </div>
+            <p>Fighter {reroll.level} · <strong>{reroll.max - reroll.used}/{reroll.max} übrig</strong></p>
+            <p>Wähle den misslungenen Rettungswurf. Das neue Ergebnis zählt, auch wenn es niedriger ist.</p>
+            {!!reroll.bonus && <p>Fighter-Bonus +{reroll.bonus} bereits eingerechnet.</p>}
+            {saveEffect.notes.length > 0 && <p className="muted">{saveEffect.notes.join(" · ")}</p>}
+            <div className="sh-slotpick sh-reroll">
+              {ABILITIES.map(a => <button key={a} aria-label={"Indomitable " + ABBR[a]}
+                disabled={claimingRecovery || !!castError || reroll.used >= reroll.max}
+                onClick={() => void performFighterAction(a)}>
+                {ABBR[a]} <strong>{fmtMod(saveBonus(a) + reroll.bonus + saveEffect.bonus)}</strong>
+              </button>)}
+            </div>
+            {castError && <p className="sh-error" role="alert">{castError} Öffne Indomitable erneut.</p>}
           </div>
         </div>
       )}

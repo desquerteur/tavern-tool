@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | Attack rolls, class counters, Second Wind and tactics, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, second-wind | Situational effects and some secondary-class rest choices |
+| Combat | Attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -824,3 +824,23 @@ existing counter boxes are for manual corrections, not healing.
   movement after the Bonus Action only. Movement stays with the table.
 
 Tests: `second-wind`, `scripts/second-wind-e2e.mjs`, `scripts/class-resources-e2e.mjs`.
+
+## Action Surge and Indomitable
+
+Both editions use Fighter level, including on secondary tracks. Action Surge
+grants an additional action on the Fighter's turn from level 2, twice per
+Short or Long Rest from level 17 but still only once per turn. Only the
+2024 edition excludes the Magic action. The sheet spends a use; players
+handle turn timing and which action they take.
+
+After a failed ability-based saving throw, choose the save under Indomitable.
+The new roll must stand. It uses the regular sheet modifiers (including
+equipment, total-level proficiency and exhaustion) plus Fighter level only
+in 2024. The pool grants one, two or three uses per Long Rest at Fighter
+9, 13 and 17. Players confirm the initial failure and apply situational
+effects themselves; death saves are not part of this picker. Live sheets
+validate the counter before announcing a result. Counter boxes still allow
+manual corrections.
+
+Sources: SRD 5.1 and 5.2.1, Fighter. Tests: `fighter-actions`,
+`scripts/fighter-actions-e2e.mjs`, `scripts/class-resources-e2e.mjs`.

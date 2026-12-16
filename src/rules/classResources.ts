@@ -62,8 +62,8 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
       break;
     case "Fighter":
       add("Second Wind", old ? 1 : by(1, 1, 4, 10), old ? "short" : 1, "Bonus Action, 1d10 + Level HP");
-      add("Action Surge", by(2, 17), "short", "Eine zusätzliche Aktion");
-      add("Indomitable", by(9, 13, 17), "long", "Fehlgeschlagenen Save wiederholen");
+      add("Action Surge", by(2, 17), "short", "Zusätzliche Aktion im eigenen Zug · einmal pro Zug" + (old ? "" : " · keine Magic-Aktion"));
+      add("Indomitable", by(9, 13, 17), "long", "Misslungenen Rettungswurf wiederholen" + (old ? "" : " · +" + L));
       break;
     case "Monk":
       if (L >= 2) {

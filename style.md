@@ -464,3 +464,10 @@ Keep the compact one-click healing button and show Tactical Shift beneath
 the Second Wind counter description. Give Tactical Mind a separate row
 with a 44px action button. Reuse the Inspiration sheet, shortfall input
 and hidden-DC guidance without a second resource counter.
+
+### Fighter saves
+Indomitable uses the existing tall action sheet. Arrange the six saves
+in two rows of three equal-width buttons, with 8px gaps, 60px minimum
+height and an 18px bold signed modifier below each ability. Keep the
+edition bonus and exhaustion notes above the grid. Action Surge uses
+the standard compact action and result toast. No new colors or assets.

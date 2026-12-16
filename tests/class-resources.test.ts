@@ -82,3 +82,14 @@ test("special rest rule allowlist matches all revised resource keys", () => {
   const list = rules.split("delta.removedKeys().hasOnly([")[1].split("]);")[0];
   assert.deepEqual(new Set([...list.matchAll(/'([^']+)'/g)].map(m => m[1])), keys);
 });
+
+test("Fighter notes distinguish revised action and save restrictions", () => {
+  for (const old of [true, false]) {
+    const rows = limitedUses(sheet("Fighter", 17, old));
+    const surge = rows.find(u => u.key === "Action Surge")!.note;
+    const reroll = rows.find(u => u.key === "Indomitable")!.note;
+    assert.match(surge, /einmal pro Zug/);
+    assert.equal(surge.includes("keine Magic-Aktion"), !old);
+    assert.equal(reroll.includes("+17"), !old);
+  }
+});

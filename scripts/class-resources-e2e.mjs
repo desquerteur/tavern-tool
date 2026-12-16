@@ -93,8 +93,9 @@ try {
     await wind.locator(".sh-mini").click();
     await persisted(doc(solo), player, d => amount(d, "Second Wind") === 1 && Number(d.currentHp.integerValue) > 30);
     if (!old) await wind.locator(".sh-box").nth(1).click();
-    await b(resource(mobile, "Action Surge"), "Nutzen").click();
-    await b(resource(mobile, "Indomitable"), "Nutzen").click();
+    await b(resource(mobile, "Action Surge"), "Action Surge einsetzen").click();
+    await b(resource(mobile, "Indomitable"), "Indomitable öffnen").click();
+    await b(mobile, "Indomitable STR").click();
     await persisted(doc(solo), player, d => amount(d, "Action Surge") === 1 && amount(d, "Indomitable") === 1);
     await mobile.reload();
     await wind.waitFor();
