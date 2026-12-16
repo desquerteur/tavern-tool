@@ -458,3 +458,9 @@ a secondary availability line. Keep the dialog scrollable on small screens.
 Keep both roll controls full width in the scrollable Inspiration sheet.
 Use a 92px numeric field beside the revised Peerless Skill shortfall label.
 Show the hidden-DC fallback or automatic retention hint before the roll.
+
+### Fighter tactics
+Keep the compact one-click healing button and show Tactical Shift beneath
+the Second Wind counter description. Give Tactical Mind a separate row
+with a 44px action button. Reuse the Inspiration sheet, shortfall input
+and hidden-DC guidance without a second resource counter.

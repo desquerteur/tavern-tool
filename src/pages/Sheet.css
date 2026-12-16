@@ -404,3 +404,7 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-inspiration .sh-slotpick button:not(.sh-patron) { flex: 1 1 96px; }
 
 .sh-inspiration .sh-hands-number input { width: 92px; min-height: 44px; font-size: 18px; }
+
+.sh-use.sh-mind { grid-template-columns: minmax(0, 1fr) auto; }
+.sh-mind .sh-use-name { grid-column: auto; }
+.sh-mind .sh-mini { min-height: 44px; }

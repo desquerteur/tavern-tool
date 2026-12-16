@@ -34,6 +34,8 @@ import { commitHunterChoice, hunterChoicePatch, hunterSnapshot } from "../lib/hu
 import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
+import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
+import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
 import { HandsDialog } from "./HandsDialog";
@@ -232,6 +234,8 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource);
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
+  const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
@@ -1096,15 +1100,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   const spendUse = (u: LimitedUse) => {
     const used = spentCount(u, usesUsed[u.key]);
     if (used >= u.max) return;
-    const next = { [u.key]: used + 1 };
-    if (u.key === "Second Wind") {
-      const n = rollExpr("Second Wind", `1d10+${fighter?.level ?? classLevel}`, "heal");
-      patchUses(next, { currentHp: Math.min(effectiveMaxHp, c.currentHp + n),
-        ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}) });
-    } else {
-      patchUses(next);
-      showToast({ label: `${u.name} genutzt`, detail: `${u.max - used - 1} von ${u.max} übrig` });
-    }
+    patchUses({ [u.key]: used + 1 });
+    showToast({ label: `${u.name} genutzt`, detail: `${u.max - used - 1} von ${u.max} übrig` });
   };
 
   // Portrait: only the owner uploads (firestore.rules); the party list follows through the own ref.
@@ -1215,6 +1212,44 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   };
   const channel = clericChannel(c);
   const channelId = ownerUid + "/" + id;
+  const wind = secondWind(c);
+  const shift = wind?.shift ? "Tactical Shift · bis zu " + Math.floor(R.exhaustionSpeed(c.speed, exhaustion) / 2)
+    + " ft. ohne Gelegenheitsangriffe" : "";
+  const mind = mindFor?.id === channelId ? secondWind(mindFor.sheet) : undefined;
+  const mindNeeded = mindGap === "" ? undefined : Number(mindGap);
+  const invalidMind = mindNeeded !== undefined && (!Number.isSafeInteger(mindNeeded) || mindNeeded < 1);
+  const applyWind = async (heal: boolean) => {
+    const pool = heal ? wind : mind;
+    const source = heal ? c : mindFor?.sheet;
+    if (!pool || !source || !canEdit || recoveryBusy.current || pool.used >= pool.max
+      || (!heal && (!pool.mind || invalidMind))) return;
+    const result = rollDice(heal ? "1d10+" + pool.level : "1d10");
+    const rolled = result.rolls[0].value;
+    const choice: WindChoice = heal ? { kind: "heal", rolled } : { kind: "mind", rolled, needed: mindNeeded };
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo) patch(windPatch(c, choice));
+      else if (ownerUid) await claimWind(characterRef(ownerUid, id), source, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+    } catch (e) {
+      const message = (e as Error).message || "Second Wind nicht verfügbar.";
+      if (heal) showToast({ label: "Second Wind nicht eingesetzt", detail: message });
+      else setCastError(message);
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    setMindFor(undefined);
+    const label = heal ? WIND_KEY : "Tactical Mind";
+    const detail = heal ? [result.expression + " · Wurf: " + rolled, shift].filter(Boolean).join(" · ")
+      : mindNeeded === undefined ? "Bei Misserfolg Nutzung am Zähler zurückgeben"
+      : rolled < mindNeeded ? "Weiterhin misslungen · Nutzung behalten" : "Erfolg · Nutzung verbraucht";
+    announce(result, label, heal ? "hp" : "other");
+    rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
+  };
   const inspiration = bardFor?.id === channelId ? bardicInspiration(bardFor.sheet) : undefined;
   const needed = peerlessGap === "" ? undefined : Number(peerlessGap);
   const invalidGap = needed !== undefined && (!Number.isSafeInteger(needed) || needed < 1);
@@ -1832,6 +1867,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
                   <small>{u.note} · {resetLabel(u.reset)}</small>
+                  {u.key === WIND_KEY && shift && <small>{shift}</small>}
                   {recovery && <small>1 Minute · {recovery.used ? "Verbraucht" : recovery.amount
                     ? `Pact Slots: ${recovery.spent} verbraucht · +${recovery.amount} zurück` : "Keine Pact Slots verbraucht"}</small>}
                 </div>
@@ -1866,12 +1902,25 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 {canEdit && isChannel && <button className="sh-mini" aria-label="Channel Divinity (Cleric) einsetzen"
                   disabled={used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setChannelFor(channelId); }}>Einsetzen</button>}
-                {canEdit && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON && <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{u.key === "Second Wind" ? `1d10+${fighter?.level ?? classLevel}` : "Nutzen"}</button>}
+                {canEdit && u.key === WIND_KEY && <button className="sh-mini" aria-label="Second Wind heilen"
+                  disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
+                  1d10+{wind?.level ?? fighter?.level}
+                </button>}
+                {canEdit && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                  <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
           })}
         </>
       )}
+      {wind?.mind && <div className="sh-use sh-mind">
+        <div className="sh-use-name">
+          <strong>Tactical Mind</strong>
+          <small>+1d10 bei misslungenem Attributswurf · statt Heilung</small>
+        </div>
+        {canEdit && <button className="sh-mini" aria-label="Tactical Mind" disabled={claimingRecovery || wind.used >= wind.max}
+          onClick={() => { setCastError(""); setMindGap(""); setMindFor({ id: channelId, sheet: c }); }}>Öffnen</button>}
+      </div>}
       {companion && <div className="sh-use">
         <div className="sh-use-name">
           <strong>Find Familiar</strong>
@@ -2795,6 +2844,27 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         </div>
       )}
 
+      {mind?.mind && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setMindFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label="Tactical Mind" onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Tactical Mind</h3>
+              <button className="sh-x" aria-label="Schließen" disabled={claimingRecovery} onClick={() => setMindFor(undefined)}>×</button>
+            </div>
+            <p>Fighter {mind.level} · Second Wind: <strong>{mind.max - mind.used}/{mind.max} übrig</strong></p>
+            <p>Addiere 1d10 zum misslungenen Attributswurf. Du erhältst keine TP und bewegst dich nicht mit Tactical Mind.</p>
+            <label className="sh-hands-number">Fehlende Punkte
+              <input type="number" inputMode="numeric" min={1} step={1} placeholder="?" value={mindGap}
+                disabled={claimingRecovery} onChange={e => setMindGap(e.currentTarget.value)} />
+            </label>
+            <p className={invalidMind ? "sh-error" : "muted"}>{invalidMind ? "Gib eine ganze Zahl ab 1 ein."
+              : mindNeeded === undefined ? "Unbekannt? Leer lassen und bei Misserfolg die Nutzung selbst am Zähler zurückgeben."
+              : "Bleibt der Wurf erfolglos, behältst du die Nutzung automatisch."}</p>
+            {castError && <p className="sh-error" role="alert">{castError} Öffne Tactical Mind erneut.</p>}
+            <button disabled={claimingRecovery || !!castError || invalidMind || mind.used >= mind.max}
+              onClick={() => void applyWind(false)}>Tactical Mind würfeln</button>
+          </div>
+        </div>
+      )}
       {inspiration && bardFor && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setBardFor(undefined); }}>
           <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={BARDIC_KEY} onClick={e => e.stopPropagation()}>
