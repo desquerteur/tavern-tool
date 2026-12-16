@@ -1,3 +1,4 @@
+import { LARGE_ACTIVE, largeForm } from "../rules/largeForm";
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
 import { checkSkilled, lessonInput, LESSON_SKILLED } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
@@ -194,4 +195,13 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
   if (current.landRestCampaign && !remainsRevisedLand) fields.landRestCampaign = undefined;
   return Object.fromEntries(Object.entries(fields)
     .filter(([key, value]) => !sameValue((current as unknown as Record<string, unknown>)[key], value)));
+}
+
+// Derive play-state cleanup from the live sheet, never from a queued player's payload.
+export function formRebuildFields(current: Character, fields: Record<string, unknown>) {
+  if ((Object.hasOwn(fields, "species") || Object.hasOwn(fields, "level"))
+    && largeForm(current)?.active && !largeForm({ ...current, ...fields })) {
+    return { ["usesUsed." + LARGE_ACTIVE]: 0 };
+  }
+  return {};
 }

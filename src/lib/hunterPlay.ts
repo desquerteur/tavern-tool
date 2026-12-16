@@ -1,4 +1,5 @@
-import { runTransaction, serverTimestamp, type DocumentReference } from "firebase/firestore";
+import type { RestTiming } from "../rules/sheetProgression";
+import { doc, runTransaction, serverTimestamp, type DocumentReference } from "firebase/firestore";
 import { projectClass } from "../rules/multiclass";
 import { addHunterChoices, hunterGroups, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import type { Character } from "./types";
@@ -16,7 +17,7 @@ export function hunterSnapshot(c: Character, characterId = c.id) {
 
 export function commitHunterChoice<T extends Character>(
   target: DocumentReference, expected: ReturnType<typeof hunterSnapshot>, draft: HunterChoices,
-  mode: HunterMode, restPatch: (current: T) => Partial<T>,
+  mode: HunterMode, restPatch: (current: T, timing?: RestTiming) => Partial<T>,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as T | undefined;
@@ -31,8 +32,14 @@ export function commitHunterChoice<T extends Character>(
       throw new Error("Die Hunter-Auswahl ist nicht mehr aktuell. Öffne sie erneut.");
     }
     const choicePatch = hunterChoicePatch(current, draft, mode);
+    let timing: RestTiming | undefined;
+    if (mode === "short" && actual.campaign && current.species === "Goliath") {
+      const party = (await tx.get(doc(target.firestore, "campaigns", actual.campaign))).data();
+      if (!party) throw new Error("Die kurze Rast ist nicht mehr aktuell.");
+      timing = party.settings?.rest;
+    }
     tx.update(target, {
-      ...(mode !== "repair" && restPatch(current)),
+      ...(mode !== "repair" && restPatch(current, timing)),
       ...(mode !== "repair" && { hunterRestAt: serverTimestamp() }),
       ...choicePatch,
       updatedAt: Date.now(),

@@ -1,4 +1,4 @@
-import { tirelessRest } from "../rules/sheetProgression";
+import { tirelessRest, type RestTiming } from "../rules/sheetProgression";
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverRestSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
 import { getRules } from "../rules";
@@ -124,7 +124,7 @@ export function claimNaturalRecovery(target: DocumentReference, name: string, le
   });
 }
 
-type RestCampaign = Pick<Campaign, "ownerId" | "members"> & { settings?: { rest?: { playersMayRest?: boolean } } };
+type RestCampaign = Pick<Campaign, "ownerId" | "members"> & { settings?: { rest?: RestTiming & { playersMayRest?: boolean } } };
 
 export function mayRecoverAtRest(current: Character, actorUid: string, campaign?: RestCampaign) {
   if (!current.campaignId) return actorUid === current.ownerId;
@@ -161,7 +161,7 @@ export function recoveryRestPatch(
 /** Complete an individual short rest and claim its recovery in the same write. */
 export function finishLandRecoveryRest(
   target: DocumentReference, actorUid: string, expectedCampaign: string | null, choice: Record<string, number>,
-  resetShortUses: (current: LandSheet) => Record<string, number>, arcaneChoice: Record<string, number> = {}, points = 0,
+  resetShortUses: (current: LandSheet, timing?: RestTiming) => Record<string, number>, arcaneChoice: Record<string, number> = {}, points = 0,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -175,7 +175,7 @@ export function finishLandRecoveryRest(
       throw new Error("Du darfst diese Rast nicht auslösen.");
     }
     tx.update(target, {
-      ...recoveryRestPatch(current, choice, resetShortUses, arcaneChoice, points),
+      ...recoveryRestPatch(current, choice, sheet => resetShortUses(sheet, campaign?.settings?.rest), arcaneChoice, points),
       updatedAt: Date.now(),
     });
   });

@@ -6,7 +6,7 @@ import { assertCampaignClasses, settingsOf, type CampaignDoc } from "./campaigns
 import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
-import { pendingEditFields, reviewedPendingEdit, sameValue } from "./pendingEdits";
+import { formRebuildFields, pendingEditFields, reviewedPendingEdit, sameValue } from "./pendingEdits";
 import type { Character, HistoryEntry, PendingEdit } from "./types";
 
 export const charactersRef = (uid: string) => collection(db, "users", uid, "characters");
@@ -69,6 +69,7 @@ export async function updateCharacterFields(uid: string, id: string, fields: Rec
     }
     stampInitiates(tx, target, current, fields);
     tx.update(target, {
+      ...formRebuildFields(current, fields),
       ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v === undefined ? deleteField() : clean(v)])),
       updatedAt: Date.now(),
     });
@@ -126,6 +127,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
     }
     stampInitiates(tx, target, current, applied);
     tx.update(target, {
+      ...formRebuildFields(current, applied),
       ...Object.fromEntries(Object.entries(applied).map(([key, value]) => [key, value === undefined ? deleteField() : value])),
       pendingEdit: deleteField(), updatedAt: Date.now(),
     });

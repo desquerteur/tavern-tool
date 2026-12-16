@@ -1,7 +1,7 @@
 import { rules2024 } from "../src/rules/2024";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingEditFields, reviewedPendingEdit } from "../src/lib/pendingEdits";
+import { formRebuildFields, pendingEditFields, reviewedPendingEdit } from "../src/lib/pendingEdits";
 import type { Character, PendingEdit } from "../src/lib/types";
 import { LAND_CIRCLE } from "../src/rules/druidLand";
 
@@ -147,4 +147,16 @@ test("Versatile approval checks the current species, background, skills and feat
   const human = makeSheet(train, { species: "Human" });
   assert.deepEqual(pendingEditFields(human, train, "player", rules2024), train.changes);
   assert.throws(() => pendingEditFields({ ...human, skillProficiencies: ["Nature"] }, train, "player", rules2024), /ungültige/);
+});
+
+test("rebuilds end Large Form only on loss of eligibility, without refunding or overwriting counters", () => {
+  const current = { ...makeSheet(makeRequest({}), { species: "Goliath", level: 5 }),
+    usesUsed: { "Large Form": 1, "Large Form:active": 1, custom: 2 } };
+  for (const change of [{ species: "Elf" }, { level: 4 }]) {
+    assert.deepEqual(formRebuildFields(current, change), { "usesUsed.Large Form:active": 0 });
+  }
+  for (const change of [{ level: 6 }, { pendingEdit: makeRequest({ species: "Elf" }) }, { name: "Peak" }]) {
+    assert.deepEqual(formRebuildFields(current, change), {});
+  }
+  assert.deepEqual(formRebuildFields({ ...current, usesUsed: {} }, { species: "Elf" }), {});
 });

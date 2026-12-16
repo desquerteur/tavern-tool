@@ -509,6 +509,27 @@ const secondaryHunter = (ranger, fighter = 4) => ({
   slotsUsed: { pact: 1, 1: 1 },
 });
 
+test("locked Hunter rests can end Large Form but cannot refund it early or erase unrelated counters", async () => {
+  const hero = { ...secondaryHunter(3, 1), species: "Goliath",
+    usesUsed: { "Large Form": 1, "Large Form:active": 1, custom: 2 } };
+  const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };
+  const short = { ...choice, "usesUsed.Large Form:active": 0 };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  for (const change of [{ species: "Elf" }, { level: 4 }]) {
+    await seed({ ...hero, ...change });
+    await deny(patch(short));
+    await deny(patch(long));
+  }
+  await seed(hero);
+  await deny(patch({ ...short, "usesUsed.Large Form": 0 }));
+  await deny(patch({ ...short, "usesUsed.Large Form:active": 2 }));
+  await deny(patch({ ...long, usesUsed: { custom: 2, "Large Form:active": 1 } }));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await allow(patch(short));
+  await seed(hero);
+  await allow(patch(long, "dm"));
+});
+
 test("locked Hunter rests reset Relentless Rage only at Barbarian 11 and preserve custom counters", async () => {
   const hero = level => ({ ...base, ruleset: "5e-2024", className: "Ranger", subclass: "Hunter", level: level + 3,
     hunterChoices: { prey: "Colossus Slayer" }, usesUsed: { Rage: 2, "Relentless Rage": 4, custom: 2 },

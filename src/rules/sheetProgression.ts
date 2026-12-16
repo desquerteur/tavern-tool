@@ -3,6 +3,7 @@ import type { Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
 import { hitDiceRecovery, multiclassResources } from "./multiclassRecovery";
+import { LARGE_ACTIVE } from "./largeForm";
 import { RELENTLESS_RAGE_KEY } from "./relentlessRage";
 import { withResurgenceSlot } from "./resurgenceSlots";
 import { longRestUses, shortRestUses } from "./classResources";
@@ -29,8 +30,12 @@ function resetsRelentlessRage(c: PlaySheet) {
   return Number.isInteger(level) && level >= 11 && level <= 20;
 }
 
-export function rechargeShort(c: PlaySheet) {
+export type RestTiming = { variant?: string; shortHours?: number };
+
+export function rechargeShort(c: PlaySheet, rest?: RestTiming) {
   const next = c.progression ? multiclassResources(c, classLevels(c)).shortRest : shortRestUses(c);
+  // A five-minute rest need not outlast the form. Elapsed game time is tracked at the table.
+  if (rest?.variant === "heroic" || (rest?.shortHours ?? 1) < 1 / 6) delete next[LARGE_ACTIVE];
   if ((c.usesUsed?.[RELENTLESS_RAGE_KEY] ?? 0) > 0 && resetsRelentlessRage(c)) next[RELENTLESS_RAGE_KEY] = 0;
   return next;
 }

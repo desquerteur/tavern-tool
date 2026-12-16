@@ -101,6 +101,10 @@ service cloud.firestore {
         : before.className == 'Barbarian' ? before.level : 0;
       return level is int && level >= 11 && level <= 20;
     }
+    function largeFormRest(d) {
+      return d.get('species', '') == 'Goliath' && d.level is int && d.level >= 5 && d.level <= 20
+        && edition(d) in ['5e-2024','2024'];
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -111,6 +115,8 @@ service cloud.firestore {
       return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
         && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
+        && (!delta.removedKeys().hasAny(['Large Form','Large Form:active'])
+          || (largeFormRest(before) && !next.keys().hasAny(['Large Form','Large Form:active'])))
         && delta.removedKeys().hasOnly([
           'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage', 'Relentless Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
@@ -119,7 +125,7 @@ service cloud.firestore {
           'Innate Sorcery', 'Sorcery Points', 'Sorcerous Restoration', 'Magical Cunning',
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
           'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
-          'Relentless Endurance', 'Giant Ancestry'
+          'Relentless Endurance', 'Giant Ancestry', 'Large Form', 'Large Form:active'
         ]);
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
@@ -426,7 +432,9 @@ service cloud.firestore {
         let cleric = before.className == 'Cleric' ? 'Channel Divinity' : 'Channel Divinity:Cleric';
         let paladin = before.className == 'Paladin' ? 'Channel Divinity' : 'Channel Divinity:Paladin';
         return keys.hasOnly(['Adrenaline Rush','Rage','Relentless Rage','Bardic Inspiration',cleric,paladin,
-            'Wild Shape','Second Wind','Action Surge','Focus Points'])
+            'Wild Shape','Second Wind','Action Surge','Focus Points','Large Form:active'])
+          && (!('Large Form:active' in keys) || (largeFormRest(before) && old['Large Form'] == 1
+            && old['Large Form:active'] == 1 && next['Large Form:active'] == 0))
           && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
           && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)
           && hunterRecharge(keys,'Action Surge',levels.get('Fighter',0) >= 2,0)

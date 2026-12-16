@@ -542,3 +542,9 @@ Use the species step’s native selector for the six ancestries. Show the
 chosen boon below the resource name. Its tall sheet uses the existing
 heading, effect text, 44px critical checkbox when applicable, bold roll
 formula and paired cancel/confirm buttons. No new colors or assets.
+
+### Large Form
+Use the existing tall action sheet with a 44px room confirmation row,
+bold Speed bonus and paired cancel/confirm controls. Keep the active state,
+benefits and timing reminder in the resource row beside the end button.
+Reuse sheet typography, spacing and colors; no separate timer or artwork.

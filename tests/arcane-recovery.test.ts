@@ -32,6 +32,7 @@ const hooks = registerHooks({
   },
 });
 const { finishLandRecoveryRest } = await import("../src/lib/landPlay.ts");
+const { commitHunterChoice, hunterSnapshot } = await import("../src/lib/hunterPlay.ts");
 hooks.deregister();
 
 function mixed(ruleset: Character["ruleset"] = "5e-2024") {
@@ -129,4 +130,30 @@ test("locked, stale or overlapping choices cannot apply even the ordinary rest c
   db.docs.set(target, { ...mixed(), campaignId: "other" });
   await assert.rejects(rest({}, { 1: 1 }), /nicht mehr aktuell/);
   assert.equal(db.writes.length, 0);
+});
+
+test("individual spell recovery uses live rest duration to expire Large Form", async () => {
+  for (const variant of ["standard", "heroic"]) {
+    const { db, rest, target } = transaction();
+    db.docs.set(target, { ...mixed(), species: "Goliath", usesUsed: { "Large Form": 1, "Large Form:active": 1 } });
+    db.docs.set("campaigns/party", { ownerId: "dm", members: ["dm", "player"], settings: { rest: { variant } } });
+    await rest({}, { 1: 1 });
+    assert.deepEqual(db.writes[0].usesUsed, {
+      "Large Form": 1, "Large Form:active": variant === "heroic" ? 1 : 0, [ARCANE_RECOVERY]: 1,
+    });
+  }
+});
+
+test("Hunter swaps use the campaign's live duration for Large Form", async () => {
+  for (const variant of ["standard", "heroic"]) {
+    const { db, target } = transaction();
+    const sheet = { ...mixed(), className: "Ranger", subclass: "Hunter", progression: undefined,
+      hunterChoices: { prey: "Colossus Slayer", defense: "Escape the Horde" }, species: "Goliath",
+      usesUsed: { "Large Form": 1, "Large Form:active": 1 } } as Character & { usesUsed: Record<string, number> };
+    db.docs.set(target, sheet);
+    db.docs.set("campaigns/party", { settings: { rest: { variant } } });
+    await commitHunterChoice<typeof sheet>(target, hunterSnapshot(sheet), { prey: "Horde Breaker" }, "short",
+      (current, timing) => ({ usesUsed: { ...current.usesUsed, ...rechargeShort(current, timing) } }));
+    assert.deepEqual(db.writes[0].usesUsed, { "Large Form": 1, "Large Form:active": variant === "heroic" ? 1 : 0 });
+  }
 });

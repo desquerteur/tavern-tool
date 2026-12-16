@@ -125,6 +125,25 @@ test("party short rest recharges Pact and class counters without touching other 
   assert.equal(Object.hasOwn(patch, "hitDiceSpent"), false);
 });
 
+test("five-minute Epic Heroism rests leave the remaining Large Form duration to the table", async () => {
+  const usesUsed = { "Large Form": 1, "Large Form:active": 1, "Action Surge": 1 };
+  seed({ ...ch, campaignId: "a", species: "Goliath", usesUsed },
+    { ...allowed, rest: { ...allowed.rest, variant: "heroic", shortHours: 1 / 12 } });
+  assert.deepEqual(await api.restParty(camp, "short"), []);
+  assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Action Surge": 0 });
+});
+
+test("party rests end Large Form at total level five without a Short Rest refund", async () => {
+  const usesUsed = { "Large Form": 1, "Large Form:active": 1, "Giant Ancestry": 2, "Action Surge": 1, custom: 3 };
+  const hero = { ...ch, campaignId: "a", species: "Goliath", usesUsed };
+  seed(hero);
+  assert.deepEqual(await api.restParty(camp, "short"), []);
+  assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Large Form:active": 0, "Action Surge": 0 });
+  seed(hero);
+  assert.deepEqual(await api.restParty(camp, "long"), []);
+  assert.deepEqual(db.writes.get(target)?.usesUsed, { custom: 3 });
+});
+
 test("party long rest applies live settings now, preserving mixed die choice until resolved or fully restored", async () => {
   const sheet = { ...ch, campaignId: "a", hitDiceSpent: { 8: 1, 10: 3 },
     usesUsed: { "Action Surge": 1, "Magical Cunning": 1, Other: 3 } };

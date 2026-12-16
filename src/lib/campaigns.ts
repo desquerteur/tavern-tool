@@ -735,7 +735,7 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
         if (kind === "short") {
           if (ch.slotsUsed?.pact && hasPact(ch)) patch.slotsUsed = { ...ch.slotsUsed, pact: 0 };
           Object.assign(patch, tirelessRest(ch));
-          const recharge = rechargeShort(ch);
+          const recharge = rechargeShort(ch, rest);
           if (Object.keys(recharge).length) patch.usesUsed = { ...ch.usesUsed, ...recharge };
         } else {
           const rules = await loadRules(ch.ruleset);

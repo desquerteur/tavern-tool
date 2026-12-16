@@ -4,6 +4,7 @@ import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
 import { classLevels } from "./multiclass";
+import { isLargeFormEligible, LARGE_ACTIVE, LARGE_FORM } from "./largeForm";
 import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
@@ -120,6 +121,7 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
     add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0");
   }
   if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", "Kraft deines Riesenerbes");
+  if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", "Bonusaktion · bis zu 10 Minuten");
   return out;
 }
 
@@ -132,10 +134,12 @@ export function spentCount(use: LimitedUse, used?: number) {
 }
 
 /** Sparse changes for field-path writes. Keep long-rest-only and unrelated entries intact. */
-export function shortRestUses(c: ResourceSheet) {
+export function shortRestUses(c: ResourceSheet, uses = limitedUses(c)) {
   const next: Record<string, number> = {};
-  for (const use of limitedUses(c)) {
+  for (const use of uses) {
     const spent = c.usesUsed?.[use.key];
+    // The ten-minute transformation expires before the rest finishes; the use stays spent.
+    if (use.key === LARGE_FORM && spent === 1 && c.usesUsed?.[LARGE_ACTIVE] === 1) next[LARGE_ACTIVE] = 0;
     if (!spent || use.reset === "long" || use.reset === "day") continue;
     next[use.key] = use.reset === "short" ? 0 : Math.max(0, spentCount(use, spent) - use.reset);
   }
@@ -143,9 +147,12 @@ export function shortRestUses(c: ResourceSheet) {
 }
 
 /** Only clear counters owned by this sheet. Never discard unknown or daily counters. */
-export function longRestUses(c: ResourceSheet) {
+export function longRestUses(c: ResourceSheet, uses = limitedUses(c)) {
   const next = { ...c.usesUsed };
-  for (const use of limitedUses(c)) if (use.reset !== "day") delete next[use.key];
+  for (const use of uses) {
+    if (use.reset !== "day") delete next[use.key];
+    if (use.key === LARGE_FORM) delete next[LARGE_ACTIVE];
+  }
   delete next[LAND_SLOT_RECOVERY];
   if (getRuleset(c) === "5e-2024") {
     delete next[LAND_RECOVERY];

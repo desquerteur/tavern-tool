@@ -1,4 +1,4 @@
-import { limitedUses, longRestUses, spentCount, type LimitedUse } from "./classResources";
+import { limitedUses, longRestUses, shortRestUses, type LimitedUse } from "./classResources";
 import { getRuleset, type RulesEngine } from "./index";
 import { hitDicePools, totalLevel, type ClassLevel } from "./multiclass";
 
@@ -33,16 +33,7 @@ export function multiclassResources(c: ResourceContext, tracks: readonly ClassLe
   }
   uses.push(...limitedUses(species));
 
-  const shortRest: Record<string, number> = {};
-  const longRest = longRestUses(species); // Includes edition-specific feat and subclass resets.
-  for (const use of uses) {
-    if (use.reset === "day") continue;
-    delete longRest[use.key];
-    const spent = c.usesUsed?.[use.key];
-    if (!spent || use.reset === "long") continue;
-    shortRest[use.key] = use.reset === "short" ? 0 : Math.max(0, spentCount(use, spent) - use.reset);
-  }
-  return { uses, shortRest, longRest };
+  return { uses, shortRest: shortRestUses(species, uses), longRest: longRestUses(species, uses) };
 }
 
 type Dice = Readonly<Record<number, number>>;

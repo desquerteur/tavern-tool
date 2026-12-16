@@ -43,6 +43,8 @@ import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
 import { GIANT_KEY, giantAncestry } from "../rules/giantAncestry";
+import { largeForm, LARGE_FORM, LARGE_ACTIVE } from "../rules/largeForm";
+import { largeFormPatch, claimLargeForm } from "../lib/largeFormPlay";
 import { giantPatch, claimGiant } from "../lib/giantAncestryPlay";
 import { ADRENALINE_KEY, adrenalineRush } from "../rules/adrenalineRush";
 import { adrenalinePatch, claimAdrenaline } from "../lib/adrenalineRushPlay";
@@ -113,7 +115,7 @@ import {
   ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, parseWeapon,
   type SheetCharacter,
 } from "./sheetData";
-import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort, tirelessRest } from "../rules/sheetProgression";
+import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort, tirelessRest, type RestTiming } from "../rules/sheetProgression";
 import { multiclassResources } from "../rules/multiclassRecovery";
 import { DiceRecovery } from "../components/DiceRecovery";
 import { entryTraining } from "../rules/multiclass";
@@ -259,6 +261,7 @@ export default function Sheet() {
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
   const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
+  const [formFor, setFormFor] = useState<{ id: string; sheet: Sheet; room: boolean }>();
   const [giantFor, setGiantFor] = useState<{ id: string; sheet: Sheet; critical: boolean }>();
   const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
@@ -296,6 +299,7 @@ export default function Sheet() {
 
   useEffect(() => {
     setWizard(undefined);
+    setFormFor(undefined);
     setGiantFor(undefined);
     setRushFor(undefined);
     setRageFor(undefined);
@@ -480,7 +484,9 @@ export default function Sheet() {
   const legacyRules = R.id === "5e-2014";
   const alert = human?.feat === "Alert" || passiveInvocations.alert || (!legacyRules && paths.some(t => t.features?.includes("Alert (Feat)")));
   const survival = championSurvival(c, R);
-  const halfSpeed = Math.floor(R.exhaustionSpeed(c.speed, exhaustion) / 2);
+  const form = largeForm(c);
+  const speed = R.exhaustionSpeed(c.speed + (form?.active ? 10 : 0), exhaustion);
+  const halfSpeed = Math.floor(speed / 2);
   const champion = championRolls(R.id, fighter ?? primary);
   const abilityMod = (a: Ability) => mod(abil[a]) + champion.checkBonus(a, prof) + checkItem;
   const initiative = mod(abil.dex) + (alert ? prof : champion.checkBonus("dex", prof)) + checkItem;
@@ -827,7 +833,7 @@ export default function Sheet() {
       setShortRestError("");
       try {
         if (isDemo || !ownerUid) {
-          patch(recoveryRestPatch(c, restSlots, rechargeShort, arcaneSlots, restorePoints));
+          patch(recoveryRestPatch(c, restSlots, sheet => rechargeShort(sheet, rest), arcaneSlots, restorePoints));
         } else if (user) {
           await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots, restorePoints);
         } else {
@@ -849,8 +855,8 @@ export default function Sheet() {
     setShortRestBusy(true);
     setShortRestError("");
     try {
-      await saveRest(current => {
-        const next = rechargeShort(current);
+      await saveRest((current, timing) => {
+        const next = rechargeShort(current, timing);
         return {
           ...tirelessRest(current),
           ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 }, ...(!current.progression && { spellCasts: {} }) }),
@@ -917,8 +923,8 @@ export default function Sheet() {
     };
   };
   // Read the latest counters before a whole-map reset so an unrelated concurrent edit survives.
-  const saveRest = async (makePatch: (current: Sheet) => Partial<Sheet>) => {
-    if (isDemo || !ownerUid) { patch(makePatch(c)); return; }
+  const saveRest = async (makePatch: (current: Sheet, timing?: RestTiming) => Partial<Sheet>) => {
+    if (isDemo || !ownerUid) { patch(makePatch(c, rest)); return; }
     const target = characterRef(ownerUid, id);
     await runTransaction(target.firestore, async tx => {
       const current = (await tx.get(target)).data() as Sheet | undefined;
@@ -926,13 +932,15 @@ export default function Sheet() {
           || current.className !== c.className || current.ruleset !== c.ruleset) {
         throw new Error("Charakter geändert. Bitte öffne die Rast erneut.");
       }
+      let timing: RestTiming | undefined;
       if (current.campaignId) {
         const party = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
+        timing = party?.settings?.rest;
         if (!party || (party.ownerId !== user?.uid && party.settings?.rest?.playersMayRest === false)) {
           throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
         }
       }
-      const changes = makePatch(current);
+      const changes = makePatch(current, timing);
       // The flexible secondary mastery rows share a separate atomic rules check.
       if (changes.progression && ["Paladin", "Ranger", "Rogue"].some(name =>
           changes.progression?.secondary[name]?.weaponMasteries?.join() !== current.progression?.secondary[name]?.weaponMasteries?.join())) {
@@ -1003,10 +1011,10 @@ export default function Sheet() {
     if (!canEditHunter || hunterBusy || !expected || (mode !== "repair" && (!mayRest || hunterIncomplete))) return;
     setHunterBusy(true);
     setHunterError("");
-    const restPatch = (current: Sheet): Partial<Sheet> => {
+    const restPatch = (current: Sheet, timing?: RestTiming): Partial<Sheet> => {
       if (mode === "long") return longRestPatch(current);
       if (mode !== "short") return {};
-      const next = rechargeShort(current);
+      const next = rechargeShort(current, timing);
       return {
         ...tirelessRest(current),
         ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
@@ -1015,7 +1023,7 @@ export default function Sheet() {
     };
     try {
       if (isDemo || !ownerUid) {
-        patch({ ...restPatch(c), ...hunterChoicePatch(c, hunterDraft, mode) });
+        patch({ ...restPatch(c, rest), ...hunterChoicePatch(c, hunterDraft, mode) });
       } else {
         await commitHunterChoice(characterRef(ownerUid, id), expected, hunterDraft, mode, restPatch);
         if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["hunterChoices"], {
@@ -1137,6 +1145,10 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   const toggleUse = (u: LimitedUse, index: number) => {
     if (pactBusy && u.key === rite?.key) return;
     const used = spentCount(u, usesUsed[u.key]);
+    if (u.key === LARGE_FORM) {
+      patchUses({ [LARGE_FORM]: used ? 0 : 1, [LARGE_ACTIVE]: 0 });
+      return;
+    }
     patchUses({ [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) });
   };
   const spendUse = (u: LimitedUse) => {
@@ -1326,6 +1338,26 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
   const tempOffer = pendingTempOffer?.id === channelId ? pendingTempOffer : undefined;
+  const openingForm = formFor?.id === channelId ? formFor : undefined;
+  const changeForm = async (start: boolean) => {
+    if (!canEdit || recoveryBusy.current || (start && (!openingForm?.room || castError))) return;
+    const source = start && openingForm ? openingForm.sheet : c;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(largeFormPatch(source, start));
+      else if (ownerUid) await claimLargeForm(characterRef(ownerUid, id), source, start);
+      else throw new Error("Charakter noch nicht geladen.");
+      setFormFor(undefined);
+    } catch (e) {
+      const detail = (e as Error).message || "Large Form nicht verfügbar.";
+      if (start) setCastError(detail);
+      else showToast({ label: LARGE_FORM, detail });
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   const giant = giantAncestry(c);
   const boon = giantFor?.id === channelId ? giantAncestry(giantFor.sheet) : undefined;
   const giantHit = boon?.choice.id === "Fire" || boon?.choice.id === "Frost";
@@ -1841,7 +1873,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           title={[abilSources[a] ? `Basis ${c.abilities[a]} · ${abilSources[a]!.join(" · ")}` : "",
             champion.checkBonus(a, prof) ? `Attributswurf ${fmtMod(abilityMod(a))} · Remarkable Athlete` : "",
             checkItem ? `Gegenstände ${fmtMod(checkItem)} auf Attributswürfe` : ""].filter(Boolean).join("\n") || undefined}
-          onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability")}>
+          onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability", { advantage: a === "str" && form?.active })}>
           <span className="sh-ability-name">{desk ? ABILITY_NAMES[a] : ABBR[a]}</span>
           <strong className="sh-ability-mod">{fmtMod(mod(abil[a]))}</strong>
           <span className={`sh-ability-score ${abilSources[a] ? "item" : ""}`}>{abil[a]}</span>
@@ -1887,7 +1919,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           const exp = expertise.includes(s);
           const on = exp || skillProfs.includes(s);
           return (
-            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill", { advantage: s === "Athletics" && champion.athleticsAdvantage })}>
+            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill", { advantage: (SKILLS[s] === "str" && form?.active) || (s === "Athletics" && champion.athleticsAdvantage) })}>
               <span className={`sh-dot ${exp ? "exp" : on ? "on" : ""}`} aria-label={exp ? "Expertise" : on ? "geübt" : "nicht geübt"} />
               <span className="sh-row-abbr">{ABBR[SKILLS[s]]}</span>
               <span className="sh-row-name">{s}</span>
@@ -1960,7 +1992,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         <span className="sh-label">Initiative</span>
       </button>
       <div className="sh-stat">
-        <strong className="sh-stat-val">{R.exhaustionSpeed(c.speed, exhaustion)}<small>ft</small></strong>
+        <strong className="sh-stat-val">{speed}<small>ft</small></strong>
         <span className="sh-label">Speed</span>
       </div>
       <div className="sh-stat">
@@ -2166,6 +2198,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isForm = u.key === LARGE_FORM;
             const isGiant = u.key === GIANT_KEY;
             const isRush = u.key === ADRENALINE_KEY;
             const isEndurance = u.key === RELENTLESS_ENDURANCE_KEY;
@@ -2183,6 +2216,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   <small>{u.note} · {resetLabel(u.reset)}</small>
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? "Schwere Rüstung: keine Rage-Vorteile" : "Schwere Rüstung verhindert Rage"}</small>}
+                  {isForm && form?.active && <small>Aktiv · Large · +10 ft · Vorteil auf Stärkeproben. Nach 10 Spielminuten beenden.</small>}
                   {isGiant && <small>{giant?.choice.name ?? "Keine eindeutige Auswahl · Nutzungen manuell verwalten"}</small>}
                   {isRush && <small>{u.max} temporäre HP · nicht kumulativ</small>}
                   {isTireless && endurance && <small>Magic-Aktion · 1d8{fmtMod(endurance.wis)} · mindestens 1 temp. HP</small>}
@@ -2214,6 +2248,12 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isForm && <button className="sh-mini" aria-label={form?.active ? "Large Form beenden" : "Large Form einsetzen"}
+                  disabled={claimingRecovery || (!form?.active && !form?.available)}
+                  onClick={() => {
+                    if (form?.active) void changeForm(false);
+                    else { setCastError(""); setFormFor({ id: channelId, sheet: c, room: false }); }
+                  }}>{form?.active ? "Beenden" : "Einsetzen"}</button>}
                 {canEdit && isGiant && giant && <button className="sh-mini" aria-label="Giant Ancestry einsetzen"
                   disabled={claimingRecovery || !giant.available}
                   onClick={() => { setCastError(""); setGiantFor({ id: channelId, sheet: c, critical: false }); }}>Einsetzen</button>}
@@ -2248,7 +2288,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isForm && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -3242,6 +3282,26 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             {castError && <p className="sh-error" role="alert">{castError} Öffne Tactical Mind erneut.</p>}
             <button disabled={claimingRecovery || !!castError || invalidMind || mind.used >= mind.max}
               onClick={() => void applyWind(false)}>Tactical Mind würfeln</button>
+          </div>
+        </div>
+      )}
+      {openingForm && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setFormFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={LARGE_FORM} onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>Large Form</h3></div>
+            <p>Als Bonusaktion wirst du Large. Du erhältst <strong>+10 ft Speed</strong> und Vorteil auf Stärkeproben.</p>
+            <p>Nach 10 Spielminuten oder früher ohne Aktion beenden. Erst nach langer Rast wieder verfügbar.</p>
+            <label className="sh-hp-critical">
+              <input type="checkbox" checked={openingForm.room} disabled={claimingRecovery || !!castError}
+                onChange={e => setFormFor({ ...openingForm, room: e.target.checked })} />
+              Genug Platz für Large
+            </label>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-sheet-btns">
+              <button disabled={claimingRecovery} onClick={() => setFormFor(undefined)}>Abbrechen</button>
+              <button className="primary" disabled={!openingForm.room || claimingRecovery || !!castError}
+                onClick={() => void changeForm(true)}>Verwandeln</button>
+            </div>
           </div>
         </div>
       )}
