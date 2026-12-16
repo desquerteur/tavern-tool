@@ -98,10 +98,14 @@ const hooks = registerHooks({
     if (url === import.meta.resolve("firebase/firestore")) return {
       format: "module", shortCircuit: true,
       source: `
-        export const runTransaction = (db, callback) => callback({
-          get: async ref => ({ data: () => ref.firestore.current }),
-          update: (ref, data) => ref.firestore.writes.push(data),
-        });
+        export const runTransaction = async (db, callback) => {
+          const run = () => callback({
+            get: async ref => ({ data: () => ref.firestore.current }),
+            update: (ref, data) => ref.firestore.writes.push(data),
+          });
+          if (db.retry) await run();
+          return run();
+        };
       `,
     };
     return next(url, context);
@@ -120,7 +124,7 @@ test("damage commits HP, temp and saves together without reverting unrelated edi
   const { ref, writes } = db({ ...expected, notes: "new notes", inspiration: true });
   const result = await claimHpChange(ref, expected, revised, damage(23));
   const patch = { currentHp: 0, tempHp: 0, deathSaves: dead };
-  assert.deepEqual(result, patch);
+  assert.deepEqual(result.patch, patch);
   assert.deepEqual(writes, [{ ...patch, updatedAt: writes[0].updatedAt }]);
   assert.ok(Number.isSafeInteger(writes[0].updatedAt));
 });
@@ -137,4 +141,39 @@ test("stale identity, rules, HP and saves block even a correction, with no write
     await assert.rejects(claimHpChange(ref, fallen, revised, correct(5)));
     assert.deepEqual(writes, []);
   }
+});
+
+const focused = { ...sheet, concentration: "Haste", spellCasts: { Haste: 1 } };
+test("all damage checks the opening spell and save inputs, even if concentration started later", async () => {
+  for (const edit of [{ concentration: "Fly" }, { concentration: "" }, { spellCasts: { Haste: 2 } },
+    { savingThrows: ["con"] }, { abilities: { ...sheet.abilities, con: 20 } }, { items: [] }, { features: ["new"] }]) {
+    const { ref, writes } = db({ ...focused, ...edit } as SurvivalSheet);
+    await assert.rejects(claimHpChange(ref, focused, revised, damage(1)));
+    assert.deepEqual(writes, []);
+  }
+  await assert.rejects(claimHpChange(db(focused).ref, sheet, revised, damage(1)));
+});
+
+test("roll once on retry; even a natural 20 can lose concentration through temporary HP", async t => {
+  const { ref, writes } = db({ ...focused, notes: "changed" });
+  Object.assign(ref.firestore, { retry: true });
+  const random = t.mock.method(Math, "random", () => 0.999);
+  const result = await claimHpChange(ref, focused, revised, damage(1), { bonus: -30, advantage: false, disadvantage: false });
+  assert.equal(random.mock.callCount(), 1);
+  assert.equal(result.roll?.nat20, true);
+  assert.deepEqual(result.patch, { tempHp: 3, concentration: "" });
+  assert.equal(writes.length, 2);
+  for (const write of writes) assert.deepEqual(write, { ...result.patch, updatedAt: write.updatedAt });
+});
+
+test("a natural 1 can pass; falling ends the spell without rolling; corrections never roll", async t => {
+  const random = t.mock.method(Math, "random", () => 0);
+  const claim = (a: HpAction) => claimHpChange(db(focused).ref, focused, revised, a,
+    { bonus: 20, advantage: false, disadvantage: false });
+  const pass = await claim(damage(1));
+  assert.equal(pass.roll?.nat1, true);
+  assert.deepEqual(pass.patch, { tempHp: 3 });
+  assert.equal((await claim(damage(10))).patch.concentration, "");
+  assert.equal((await claim(correct(0))).patch.concentration, undefined);
+  assert.equal(random.mock.callCount(), 1);
 });

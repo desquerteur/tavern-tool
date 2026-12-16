@@ -412,6 +412,11 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-reroll strong { font-size: 18px; }
 .sh-hp-change > * { flex-shrink: 0; }
 .sh-hp-change p { margin: 0; font-size: 14px; }
+.sh-focus-check { display: grid; gap: 6px; padding: 10px 12px; background: var(--bg-deep); border-radius: 10px; overflow-wrap: anywhere; }
+.sh-focus-check small, .sh-focus-options { color: var(--muted); font-size: 13px; }
+.sh-focus-options { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 12px; }
+.sh-focus-options .sh-temp-edit { flex: 1 0 96px; }
+.sh-focus-options input[type="number"] { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
 .sh-hp-preview { text-align: center; color: var(--gold); }
 .sh-hp-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .sh-hp-line small, .sh-hp-line label { color: var(--muted); font-size: 13px; }

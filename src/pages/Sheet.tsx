@@ -43,8 +43,7 @@ import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
 import { HitPointDialog } from "./HitPointDialog";
-import { hpPatch } from "../rules/hitPointChange";
-import { claimHpChange } from "../lib/hitPointPlay";
+import { claimHpChange, resolveHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
@@ -2645,10 +2644,18 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
 
       {sheet === "hp" && canEdit && (
         <HitPointDialog key={channelId} current={c} rules={R} close={() => setSheet("")}
-          commit={async (expected, action) => {
-            if (isDemo) patch(hpPatch(c, R, action));
-            else if (ownerUid) await claimHpChange(characterRef(ownerUid, id), expected, R, action);
-            else throw new Error("Charakter noch nicht geladen.");
+          commit={async (expected, action, options) => {
+            if (!isDemo && !ownerUid) throw new Error("Charakter noch nicht geladen.");
+            const result = isDemo ? resolveHpChange(c, R, action, options)
+              : await claimHpChange(characterRef(ownerUid!, id), expected, R, action, options);
+            if (isDemo) patch(result.patch);
+            const { check, roll } = result;
+            if (check?.kind === "save" && roll) {
+              const outcome = roll.total >= check.dc ? "gehalten" : "verloren";
+              const label = ("Konzentration " + outcome + " · SG " + check.dc + " · " + check.spell).slice(0, 120);
+              announce(roll, label, "save");
+              rollToast({ label, total: roll.total, detail: "CON · " + roll.expression + " · " + roll.rolls.map(d => d.value).join(", ") });
+            }
           }} />
       )}
 

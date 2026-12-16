@@ -1,0 +1,56 @@
+import { profBonus } from "../data/srd";
+import type { RollMode } from "../lib/dice";
+import { mod } from "../lib/types";
+import type { SurvivalSheet } from "./championSurvival";
+import { d20Mode } from "./fighterChampion";
+import { hpPatch, type HpAction } from "./hitPointChange";
+import { invocationDraft } from "./invocations";
+import { effectiveAbilities, rollBonuses, sum } from "./items";
+import { projectClass } from "./multiclass";
+import type { RulesEngine } from "./types";
+
+type ConcentrationCheck =
+  | { kind: "end"; spell: string }
+  | { kind: "protected"; spell: string }
+  | { kind: "save"; spell: string; dc: number; bonus: number; mode: RollMode; eldritchMind: boolean };
+
+function track(c: SurvivalSheet, name: "Ranger" | "Warlock") {
+  if (c.className !== name && !c.progression?.secondary?.[name]) return;
+  try {
+    return projectClass(c, name);
+  } catch {
+    // A malformed progression cannot grant benefits using the total level.
+    return;
+  }
+}
+
+/** SRD 5.1 and 5.2.1: one check per damage source, before temporary HP absorb any damage. */
+export function concentrationCheck(
+  c: SurvivalSheet, R: RulesEngine, action: HpAction,
+  situational = { bonus: 0, advantage: false, disadvantage: false },
+): ConcentrationCheck | null {
+  const spell = c.concentration;
+  if (action.kind !== "damage" || !spell) return null;
+  const hp = hpPatch(c, R, action);
+  if ((hp.currentHp ?? c.currentHp) === 0) return { kind: "end", spell };
+
+  const revised = R.id === "5e-2024";
+  if (revised && spell === "Hunter's Mark" && (track(c, "Ranger")?.level ?? 0) >= 13) {
+    return { kind: "protected", spell };
+  }
+
+  if (!Number.isInteger(situational.bonus) || Math.abs(situational.bonus) > 99) {
+    throw new Error("Der situative Bonus muss eine ganze Zahl von −99 bis +99 sein.");
+  }
+  const warlock = revised ? track(c, "Warlock") : undefined;
+  const eldritchMind = !!warlock && invocationDraft(warlock.features ?? []).picks.includes("Eldritch Mind");
+  const exhaustion = R.exhaustionD20("save", c.exhaustion ?? 0);
+  const items = c.items ?? [];
+  const { con } = effectiveAbilities(R.id, c.abilities, items).abilities;
+  const proficiency = c.savingThrows?.includes("con") ? profBonus(c.level) : 0;
+  const bonus = mod(con) + proficiency + sum(rollBonuses(R.id, items).save("con")) + exhaustion.bonus + situational.bonus;
+  if (!Number.isSafeInteger(bonus)) throw new Error("Ungültiger Bonus für den Konzentrationswurf.");
+  const mode = d20Mode(eldritchMind || situational.advantage, exhaustion.disadvantage || situational.disadvantage);
+  const dc = Math.max(10, Math.floor(action.amount / 2));
+  return { kind: "save", spell, dc: revised ? Math.min(dc, 30) : dc, bonus, mode, eldritchMind };
+}

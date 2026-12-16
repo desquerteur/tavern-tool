@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | Attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -889,6 +889,31 @@ HP setzen sets an absolute value and clears the save markers for corrections
 or revival; it does not remove exhaustion. Regular healing in this dialog
 does not revive a dead character. Changes use the opening HP snapshot and
 reject stale submissions. Other effects such as death prevention, resistance,
-knockouts and concentration checks remain with the table.
+and knockouts remain with the table.
 
 Tests: `hit-point-change`, `scripts/hit-point-change-e2e.mjs`.
+
+## Concentration after damage
+
+In the HP dialog, **Damage** resolves one damage source against the active
+spell (SRD 5.1, Spellcasting: Concentration; SRD 5.2.1, Rules Glossary:
+Concentration). Enter damage after reductions but before temporary HP.
+The sheet uses the higher of 10 and half the damage rounded down, capped
+at 30 in 2024 only. Reaching zero HP ends concentration without a roll,
+even with the 2024 Ranger's Relentless Hunter. Otherwise that feature
+protects Hunter's Mark from damage at Ranger level 13 or higher.
+
+The Constitution save includes effective Constitution, recorded save
+proficiency at total character level, supported equipment bonuses and
+exhaustion. The 2024 Warlock's Eldritch Mind grants advantage. Add other
+modifiers and sources of advantage or disadvantage in the dialog; opposing
+sources cancel. Natural 1 and 20 do not override the total. HP and spell
+loss commit together; only a committed roll goes to the normal save log.
+A changed spell, recast count or save input requires reopening the dialog.
+
+HP corrections, healing and setting temporary HP do not trigger checks.
+Resolve other causes of incapacitation, spells ending outside this dialog,
+damage prevention and special exceptions at the table. Use the spell
+tracker to end concentration manually.
+
+Tests: `concentration`, `hit-point-change`, `scripts/concentration-e2e.mjs`.

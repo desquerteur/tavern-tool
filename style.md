@@ -485,3 +485,10 @@ preview above the paired Heal and Damage actions. Show a 20px accent
 checkbox in a 44px critical-hit row only at zero HP. Separate stabilization,
 absolute correction and temporary HP with line-color borders, 10px top
 padding, 12px grid gaps, muted 13px labels and 44px minimum buttons.
+
+### Concentration in the HP dialog
+Show the active spell and outcome preview between damage preview and actions.
+Use the deep background, 10px corners, 10px vertical and 12px horizontal
+padding, 6px row gaps and muted 13px guidance. Wrap long spell names and
+the optional controls. Keep the bonus field at 16px with a 44px minimum
+height and reuse the critical-hit checkbox targets for situational effects.
