@@ -21,7 +21,7 @@ export function MonkInitiativeDialog({ pool, initiative, busy, error, close, cho
           <button className="sh-x" aria-label="Schließen" disabled={busy} onClick={dismiss}>×</button>
         </div>
         <p>Monk {pool.level} · <strong>{remaining}/{pool.level} {pool.key}</strong></p>
-        <p>Nur beim Initiativewurf. Pro Wurf höchstens eine Erholung wählen.</p>
+        <p>Nur beim Initiativewurf. Pro Wurf höchstens eine Monk-Erholung wählen.</p>
         {error && <p role="alert" className="sh-error">{error} Bitte öffne die Auswahl erneut.</p>}
         <fieldset className="sh-channel" disabled={busy || !!error}>
           {!pool.old && <>

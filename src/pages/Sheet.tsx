@@ -46,6 +46,9 @@ import { TIRELESS_KEY, tireless } from "../rules/tireless";
 import { claimTireless, claimTirelessReplacement, tirelessPatch } from "../lib/tirelessPlay";
 import { WHOLENESS_KEY, wholeness } from "../rules/wholeness";
 import { claimWholeness, wholenessPatch } from "../lib/wholenessPlay";
+import { RageDialog } from "./RageDialog";
+import { barbarianRage, type RageChoice } from "../rules/barbarianRage";
+import { claimRage, ragePatch } from "../lib/barbarianRagePlay";
 import { MonkInitiativeDialog } from "./MonkInitiativeDialog";
 import { METABOLISM_KEY, monkGain, monkInitiative, type MonkChoice } from "../rules/monkInitiative";
 import { claimMonk, monkPatch } from "../lib/monkInitiativePlay";
@@ -251,6 +254,7 @@ export default function Sheet() {
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
   const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
+  const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
@@ -285,6 +289,7 @@ export default function Sheet() {
 
   useEffect(() => {
     setWizard(undefined);
+    setRageFor(undefined);
     setMonkFor(undefined);
     setTempOffer(undefined);
     setLoreDraft(undefined);
@@ -1382,6 +1387,37 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       setClaimingRecovery(false);
     }
   };
+  const rage = barbarianRage(c);
+  const openingRage = rageFor?.id === channelId ? barbarianRage(rageFor.sheet) : undefined;
+  const openRage = (choice: RageChoice, total?: number) => {
+    if (!canEdit || recoveryBusy.current || !(choice === "start" ? rage?.available : rage?.recover)) return;
+    setCastError("");
+    setRageFor({ id: channelId, sheet: c, choice, initiative: total });
+  };
+  const applyRage = async () => {
+    if (!canEdit || !openingRage || !rageFor || recoveryBusy.current || castError) return;
+    const { sheet: source, choice } = rageFor;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(ragePatch(source, choice));
+      else if (ownerUid) await claimRage(characterRef(ownerUid, id), source, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+      setRageFor(undefined);
+      showToast(choice === "recover"
+        ? { label: "Persistent Rage", detail: "Alle Rage-Nutzungen zurückgewonnen" }
+        : { label: "Rage begonnen", detail: (source.concentration ? "Konzentration beendet · " : "") + "Dauer am Tisch verfolgen" });
+    } catch (e) {
+      setCastError((e as Error).message || "Rage nicht verfügbar.");
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
+  const rageButton = (recover: boolean) => canEdit && <button className="sh-mini"
+    aria-label={recover ? "Persistent Rage einsetzen" : "Rage einsetzen"}
+    disabled={claimingRecovery || !(recover ? rage?.recover : rage?.available)}
+    onClick={() => openRage(recover ? "recover" : "start")}>{recover ? "Initiative" : "Einsetzen"}</button>;
   const monk = monkInitiative(c);
   const openingMonk = monkFor?.id === channelId ? monkInitiative(monkFor.sheet) : undefined;
   const openMonk = (total?: number) => {
@@ -1390,8 +1426,11 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     setMonkFor({ id: channelId, sheet: c, initiative: total });
   };
   const rollInitiative = () => {
-    const total = d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage });
-    if (monk?.metabolism || monk?.perfect) afterRollShown(() => openMonk(total));
+    const total = d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage || (rage?.level ?? 0) >= 7 });
+    if (monk?.metabolism || monk?.perfect || rage?.recover) afterRollShown(() => {
+      if (monk?.metabolism || monk?.perfect) openMonk(total);
+      if (rage?.recover) openRage("recover", total);
+    });
   };
   const applyMonk = async (kind: MonkChoice["kind"]) => {
     const pool = openingMonk;
@@ -1407,6 +1446,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       if (isDemo) patch(changes);
       else if (ownerUid) await claimMonk(characterRef(ownerUid, id), source, choice);
       else throw new Error("Charakter noch nicht geladen.");
+      // Keep the initiative snapshot, including only our own committed Monk changes.
+      setRageFor(prev => prev?.id === channelId && prev.sheet === source
+        ? { ...prev, sheet: { ...source, ...changes } } : prev);
       setMonkFor(undefined);
       if (result) {
         const healed = (changes.currentHp ?? source.currentHp) - source.currentHp;
@@ -2062,6 +2104,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isRage = u.key === "Rage" || u.key === "Persistent Rage";
             const isTireless = u.key === TIRELESS_KEY;
             const isBody = u.key === WHOLENESS_KEY;
             const isHands = u.key === "Lay on Hands";
@@ -2073,6 +2116,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
                   <small>{u.note} · {resetLabel(u.reset)}</small>
+                  {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
+                    ? "Schwere Rüstung: keine Rage-Vorteile" : "Schwere Rüstung verhindert Rage"}</small>}
                   {isTireless && endurance && <small>Magic-Aktion · 1d8{fmtMod(endurance.wis)} · mindestens 1 temp. HP</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && " HP · mindestens 1 HP"}
                     {c.currentHp === 0 ? " · Bei 0 HP nicht verfügbar" : c.currentHp >= effectiveMaxHp ? " · HP voll" : ""}</small>}
@@ -2102,6 +2147,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {isRage && rageButton(u.key === "Persistent Rage")}
                 {canEdit && isTireless && <button className="sh-mini" aria-label="Tireless einsetzen"
                   disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>Einsetzen</button>}
                 {canEdit && isBody && <button className="sh-mini" aria-label="Wholeness of Body heilen"
@@ -2126,13 +2172,17 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
           })}
         </>
       )}
+      {rage?.unlimited && <div className="sh-use">
+        <div className="sh-use-name"><strong>Rage</strong><small>Bonusaktion · unbegrenzt</small></div>
+        {rageButton(false)}
+      </div>}
       {monk?.old && <div className="sh-use sh-mind">
         <div className="sh-use-name"><strong>Perfect Self</strong><small>Bei Initiative · 4 Ki Points bei leerem Vorrat</small></div>
         {canEdit && <button className="sh-mini" aria-label="Monk-Initiative" disabled={claimingRecovery}
@@ -3126,9 +3176,15 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         </div>
       )}
 
+      {openingRage && rageFor && !openingMonk && canEdit && (
+        <RageDialog pool={openingRage} choice={rageFor.choice} initiative={rageFor.initiative}
+          concentration={rageFor.sheet.concentration} busy={claimingRecovery} error={castError}
+          close={() => setRageFor(undefined)} confirm={() => void applyRage()} />
+      )}
+
       {openingMonk && monkFor && canEdit && (
         <MonkInitiativeDialog pool={openingMonk} initiative={monkFor.initiative} busy={claimingRecovery}
-          error={castError} close={() => setMonkFor(undefined)} choose={kind => void applyMonk(kind)} />
+          error={castError} close={() => { setCastError(""); setMonkFor(undefined); }} choose={kind => void applyMonk(kind)} />
       )}
 
       {inspiration && bardFor && canEdit && (

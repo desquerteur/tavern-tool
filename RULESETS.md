@@ -185,6 +185,18 @@ level and ability scores. A checked box is spent; pools above eight have an edit
 remaining amount. Second Wind's action rolls healing, while toggling its boxes only
 corrects usage. Counters track uses, not targeting, costs, feature effects or spell casts.
 
+Barbarian Rage (SRD 5.1 and 5.2.1): starting Rage spends a use and ends
+concentration together. Legacy level 20 has an unlimited action instead.
+Heavy armor suppresses legacy benefits and prevents revised activation.
+Feral Instinct grants initiative advantage from Barbarian 7, without
+stacking with other advantage. At revised Barbarian 15+, Persistent Rage
+offers to restore all spent uses once per Long Rest after initiative
+(after any Monk prompt), or via the resource row for an external roll.
+The player confirms timing. Duration, conditions, resistance, damage,
+Strength advantage, movement and the ongoing spell prohibition are table
+rulings, not a persisted Rage mode. See tests/barbarian-rage.test.ts and
+scripts/barbarian-rage-e2e.mjs.
+
 - Both editions: Rage, Bardic Inspiration, Channel Divinity (Cleric and Paladin),
   Wild Shape, Second Wind, Action Surge, Indomitable, Lay on Hands, Stroke of Luck,
   Sorcery Points, Mystic Arcanum by spell level and Arcane Recovery. Unlimited 2014

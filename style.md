@@ -512,3 +512,10 @@ temporary HP, reuse the tall bottom sheet and 36px HP amount with a muted
 label. Explain the previous amount and spent use above the paired keep and
 replace buttons. Show the exhaustion change in a centered line beneath HP
 during a Short Rest. No new colors, fonts or assets.
+
+### Rage and initiative recovery
+Use the existing compact resource row, including a counter-free row for
+unlimited Rage. Show one tall bottom sheet at a time: Monk before Barbarian
+on a shared initiative roll. Emphasize lost concentration and resource
+changes in bold above the primary confirmation and neutral cancel action.
+Use existing sheet typography, spacing and colors; no new assets.
