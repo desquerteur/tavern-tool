@@ -531,3 +531,8 @@ The compact resource action opens the HP sheet. Place the optional 1 HP
 choice above any save panel, using the same dark surface and 44px checkbox
 row. When both survival options appear, keep the selected option visible
 and explain the single choice inline. Reuse existing colors and typography.
+
+### Adrenaline Rush
+Use the existing compact resource row and tall sheet. Lead with the Dash
+distance and the large temporary HP amount. Put keep and replace side by
+side, with a separate cancel action. Use existing button and error colors.

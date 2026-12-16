@@ -42,6 +42,8 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { ADRENALINE_KEY, adrenalineRush } from "../rules/adrenalineRush";
+import { adrenalinePatch, claimAdrenaline } from "../lib/adrenalineRushPlay";
 import { TIRELESS_KEY, tireless } from "../rules/tireless";
 import { claimTireless, claimTirelessReplacement, tirelessPatch } from "../lib/tirelessPlay";
 import { WHOLENESS_KEY, wholeness } from "../rules/wholeness";
@@ -255,6 +257,7 @@ export default function Sheet() {
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
   const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
+  const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
@@ -290,6 +293,7 @@ export default function Sheet() {
 
   useEffect(() => {
     setWizard(undefined);
+    setRushFor(undefined);
     setRageFor(undefined);
     setMonkFor(undefined);
     setTempOffer(undefined);
@@ -1318,6 +1322,28 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
   const tempOffer = pendingTempOffer?.id === channelId ? pendingTempOffer : undefined;
+  const rush = adrenalineRush(c);
+  const rushSource = rushFor?.id === channelId ? rushFor.sheet : undefined;
+  const openingRush = rushSource && adrenalineRush(rushSource);
+  const dash = rushSource ? R.exhaustionSpeed(rushSource.speed, rushSource.exhaustion ?? 0) : 0;
+  const applyRush = async (choice: "keep" | "replace") => {
+    if (!canEdit || !rushSource || !openingRush?.available || recoveryBusy.current || castError) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(adrenalinePatch(rushSource, choice));
+      else if (ownerUid) await claimAdrenaline(characterRef(ownerUid, id), rushSource, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+      setRushFor(undefined);
+      const hp = choice === "keep" ? rushSource.tempHp : openingRush.max;
+      showToast({ label: ADRENALINE_KEY, detail: "Dash · +" + dash + " ft · " + hp + " temp. HP" });
+    } catch (e) {
+      setCastError((e as Error).message || "Adrenaline Rush nicht verfügbar.");
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   const endurance = tireless(c);
   const rollTireless = async () => {
     if (!canEdit || !endurance?.available || recoveryBusy.current || tempOffer) return;
@@ -2105,6 +2131,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isRush = u.key === ADRENALINE_KEY;
             const isEndurance = u.key === RELENTLESS_ENDURANCE_KEY;
             const isRage = u.key === "Rage" || u.key === "Persistent Rage";
             const isTireless = u.key === TIRELESS_KEY;
@@ -2120,6 +2147,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   <small>{u.note} · {resetLabel(u.reset)}</small>
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? "Schwere Rüstung: keine Rage-Vorteile" : "Schwere Rüstung verhindert Rage"}</small>}
+                  {isRush && <small>{u.max} temporäre HP · nicht kumulativ</small>}
                   {isTireless && endurance && <small>Magic-Aktion · 1d8{fmtMod(endurance.wis)} · mindestens 1 temp. HP</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && " HP · mindestens 1 HP"}
                     {c.currentHp === 0 ? " · Bei 0 HP nicht verfügbar" : c.currentHp >= effectiveMaxHp ? " · HP voll" : ""}</small>}
@@ -2149,6 +2177,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isRush && <button className="sh-mini" aria-label="Adrenaline Rush einsetzen"
+                  disabled={claimingRecovery || !rush?.available}
+                  onClick={() => { setCastError(""); setRushFor({ id: channelId, sheet: c }); }}>Dash</button>}
                 {canEdit && isEndurance && <button className="sh-mini" aria-label="Relentless Endurance: Schaden eingeben"
                   disabled={used >= u.max || c.currentHp <= 0 || exhaustion >= 6 || deathSaves.fail >= 3}
                   onClick={() => setSheet("hp")}>Schaden</button>}
@@ -2177,7 +2208,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -3174,6 +3205,27 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           </div>
         </div>
       )}
+      {rushSource && openingRush && canEdit && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setRushFor(undefined); }}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={ADRENALINE_KEY} onClick={e => e.stopPropagation()}>
+            <div className="sh-sheet-head"><h3>{ADRENALINE_KEY}</h3></div>
+            <p>Dash als Bonusaktion · <strong>+{dash} ft</strong> in diesem Zug. Bewegung am Tisch ausführen.</p>
+            <div className="sh-sheet-hp"><strong>{openingRush.max}</strong> temporäre HP</div>
+            {!!rushSource.tempHp && <p>Du hast bereits {rushSource.tempHp} temporäre HP. Die Werte werden nicht addiert.
+              Auch wenn du die bisherigen HP behältst, verbrauchst du eine Nutzung.</p>}
+            <p>Übrig: {openingRush.max - openingRush.used} von {openingRush.max} · Zurück nach kurzer oder langer Rast</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-sheet-btns">
+              {!!rushSource.tempHp && <button disabled={claimingRecovery || !!castError}
+                onClick={() => void applyRush("keep")}>Behalten</button>}
+              <button className="primary" disabled={claimingRecovery || !!castError}
+                onClick={() => void applyRush("replace")}>{rushSource.tempHp ? "Ersetzen" : "Einsetzen"}</button>
+              <button disabled={claimingRecovery} onClick={() => setRushFor(undefined)}>Abbrechen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {tempOffer && canEdit && (
         <div className="sh-sheet-backdrop">
           <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label="Tireless">
