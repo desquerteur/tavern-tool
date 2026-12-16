@@ -8,7 +8,7 @@ import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
-type ResourceSheet = Pick<Character, "className" | "species" | "ruleset" | "level" | "abilities"> & {
+type ResourceSheet = Pick<Character, "className" | "subclass" | "progression" | "species" | "ruleset" | "level" | "abilities"> & {
   usesUsed?: Record<string, number>;
 };
 
@@ -72,6 +72,9 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
           add("Focus Points", L, "short", "Flurry of Blows, Patient Defense, Step of the Wind");
           add("Uncanny Metabolism", 1, "long", "Bei Initiative Focus Points und HP zurück");
         }
+      }
+      if (L >= 6 && c.subclass === (old ? "Way of the Open Hand" : "Warrior of the Open Hand")) {
+        add("Wholeness of Body", old ? 1 : wis, "long", old ? "Aktion · Selbstheilung" : "Bonusaktion · Selbstheilung");
       }
       break;
     case "Paladin":

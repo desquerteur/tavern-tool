@@ -108,7 +108,7 @@ service cloud.firestore {
         && delta.removedKeys().hasOnly([
           'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
-          'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Lay on Hands', 'Paladins Smite',
+          'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Wholeness of Body', 'Lay on Hands', 'Paladins Smite',
           'Faithful Steed', 'Favored Enemy', 'Tireless', 'Natures Veil', 'Stroke of Luck',
           'Innate Sorcery', 'Sorcery Points', 'Sorcerous Restoration', 'Magical Cunning',
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
@@ -173,7 +173,7 @@ service cloud.firestore {
         : (delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
           && delta.removedKeys().hasOnly(['lr:circle-slots', 'Rage', 'Bardic Inspiration',
             'Channel Divinity', 'Wild Shape', 'Second Wind', 'Action Surge', 'Indomitable',
-            'Ki Points', 'Lay on Hands', 'Divine Sense', 'Cleansing Touch', 'Stroke of Luck',
+            'Ki Points', 'Wholeness of Body', 'Lay on Hands', 'Divine Sense', 'Cleansing Touch', 'Stroke of Luck',
             'Sorcery Points', 'Eldritch Master', 'Mystic Arcanum 6', 'Mystic Arcanum 7',
             'Mystic Arcanum 8', 'Mystic Arcanum 9', 'Breath Weapon', 'Relentless Endurance']));
     }

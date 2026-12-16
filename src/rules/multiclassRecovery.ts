@@ -13,7 +13,8 @@ export function multiclassResources(c: ResourceContext, tracks: readonly ClassLe
   const old = getRuleset(c) === "5e-2014";
   const uses: LimitedUse[] = [];
   for (const [index, track] of tracks.entries()) {
-    for (const use of limitedUses({ ...c, ...track, species: "" })) {
+    const subclass = index === 0 ? c.subclass : c.progression?.secondary?.[track.className]?.subclass;
+    for (const use of limitedUses({ ...c, ...track, subclass, species: "" })) {
       if (use.key !== CHANNEL) {
         uses.push(use);
       } else if (old) {

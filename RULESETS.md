@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -943,3 +943,24 @@ roll. A stale selection must be reopened. Manual counters remain available
 for table corrections.
 
 Tests: `monk-initiative`, `scripts/monk-initiative-e2e.mjs`.
+
+## Wholeness of Body
+
+Open Hand Monks unlock **Heilen** in the Actions tab at Monk level 6,
+including on secondary Monk tracks. The action requires positive HP and
+room to heal. It never uses Ki or Focus Points.
+
+- 2014 Way of the Open Hand (SRD 5.1 pp. 28–29): one action restores three
+  times Monk level in HP, once per Long Rest. No dice are rolled.
+- 2024 Warrior of the Open Hand (SRD 5.2.1, Monk): a Bonus Action heals
+  one Martial Arts die plus the effective Wisdom modifier, minimum 1 HP.
+  Uses per Long Rest equal the Wisdom modifier, minimum one. At Monk levels
+  6, 11 and 17 the die is d8, d10 and d12 respectively.
+
+The result shows the healing amount and the HP actually restored after
+applying the HP cap. The sheet commits HP and the spent use together.
+Counter boxes remain available for corrections. A Short Rest preserves the
+counter. Long Rests clear it, including group rests and mixed Hit Dice choices.
+
+Tests: `wholeness`, `class-resources`, `multiclass-rules`,
+`scripts/wholeness-e2e.mjs`.

@@ -499,3 +499,9 @@ Show a rolled initiative total in the heading, then a 14px resource summary
 and the timing reminder. Stack the two alternatives vertically with 15px
 headings, 13px explanatory text and full-width 60px minimum action buttons.
 Reuse existing disabled, error and healing states; no new assets or colors.
+
+### Wholeness of Body
+Use the existing limited-use row, muted action and recovery labels, and
+compact Heilen button. Keep the amount and HP limits below the feature name
+so the counter and button fit together on mobile. Show actual HP gained
+and remaining uses in the standard healing toast.

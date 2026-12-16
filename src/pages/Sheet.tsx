@@ -42,6 +42,8 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { WHOLENESS_KEY, wholeness } from "../rules/wholeness";
+import { claimWholeness, wholenessPatch } from "../lib/wholenessPlay";
 import { MonkInitiativeDialog } from "./MonkInitiativeDialog";
 import { METABOLISM_KEY, monkGain, monkInitiative, type MonkChoice } from "../rules/monkInitiative";
 import { claimMonk, monkPatch } from "../lib/monkInitiativePlay";
@@ -1302,6 +1304,34 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     announce(result, label, heal ? "hp" : "other");
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
+  const body = wholeness(c);
+  const bodyHeal = !body ? "" : body.old ? 3 * body.level + " HP" : "1d" + body.die + fmtMod(body.wis);
+  const healBody = async () => {
+    if (!canEdit || !body?.available || recoveryBusy.current) return;
+    const roll = body.old ? undefined : rollDice(bodyHeal);
+    const face = roll?.rolls[0].value;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      const changes = wholenessPatch(c, face);
+      if (isDemo) patch(changes);
+      else if (ownerUid) await claimWholeness(characterRef(ownerUid, id), c, face);
+      else throw new Error("Charakter noch nicht geladen.");
+      const total = roll ? Math.max(1, roll.total) : 3 * body.level;
+      const toast = { label: WHOLENESS_KEY, kind: "heal" as const, total,
+        detail: (roll ? roll.expression + " · " : "") + "+" + (changes.currentHp - c.currentHp) + " HP · "
+          + (body.max - body.used - 1) + "/" + body.max + " übrig" };
+      if (roll) {
+        announce({ ...roll, total }, WHOLENESS_KEY, "hp");
+        rollToast(toast);
+      } else showToast(toast);
+    } catch (e) {
+      showToast({ label: WHOLENESS_KEY + " nicht eingesetzt", detail: (e as Error).message || "Heilung nicht verfügbar." });
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   const monk = monkInitiative(c);
   const openingMonk = monkFor?.id === channelId ? monkInitiative(monkFor.sheet) : undefined;
   const openMonk = (total?: number) => {
@@ -1982,6 +2012,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isBody = u.key === WHOLENESS_KEY;
             const isHands = u.key === "Lay on Hands";
             const isChannel = channel?.key === u.key;
             const isRite = u.key === "Magical Cunning" || u.key === "Eldritch Master";
@@ -1991,6 +2022,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
                   <small>{u.note} · {resetLabel(u.reset)}</small>
+                  {isBody && body && <small>{bodyHeal}{!body.old && " HP · mindestens 1 HP"}
+                    {c.currentHp === 0 ? " · Bei 0 HP nicht verfügbar" : c.currentHp >= effectiveMaxHp ? " · HP voll" : ""}</small>}
                   {u.key === WIND_KEY && shift && <small>{shift}</small>}
                   {recovery && <small>1 Minute · {recovery.used ? "Verbraucht" : recovery.amount
                     ? `Pact Slots: ${recovery.spent} verbraucht · +${recovery.amount} zurück` : "Keine Pact Slots verbraucht"}</small>}
@@ -2017,6 +2050,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isBody && <button className="sh-mini" aria-label="Wholeness of Body heilen"
+                  disabled={claimingRecovery || !body?.available} onClick={() => void healBody()}>Heilen</button>}
                 {canEdit && u.key === METABOLISM_KEY && <button className="sh-mini" aria-label="Monk-Initiative"
                   disabled={claimingRecovery || !monk} onClick={() => openMonk()}>Initiative</button>}
                 {canEdit && u.key === BARDIC_KEY && <button className="sh-mini" aria-label={BARDIC_KEY}
@@ -2037,7 +2072,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );

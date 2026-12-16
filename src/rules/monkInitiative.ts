@@ -5,6 +5,11 @@ import { projectClass } from "./multiclass";
 export const METABOLISM_KEY = "Uncanny Metabolism";
 export type MonkChoice = { kind: "perfect" } | { kind: "metabolism"; rolled: number };
 
+/** Revised Monk Martial Arts die, shared by class and subclass healing. */
+export function martialArtsDie(level: number) {
+  return level >= 17 ? 12 : level >= 11 ? 10 : level >= 5 ? 8 : 6;
+}
+
 function valid(n: number, max = Number.MAX_SAFE_INTEGER) {
   return Number.isSafeInteger(n) && n >= 0 && n <= max;
 }
@@ -30,7 +35,7 @@ export function monkInitiative(c: SurvivalSheet) {
   const { [key]: spent = 0, [METABOLISM_KEY]: count = 0 } = usesUsed;
   if (!valid(spent, level) || (!old && !valid(count, 1))) return;
   const used = !old && count === 1;
-  const die = old ? 10 : level >= 17 ? 12 : level >= 11 ? 10 : level >= 5 ? 8 : 6;
+  const die = old ? 10 : martialArtsDie(level);
   const remaining = level - spent;
   const perfect = old ? (remaining === 0 ? 4 : 0) : level >= 15 ? Math.max(0, 4 - remaining) : 0;
   return { level, old, key, spent, die, metabolism: !old && !used && spent > 0, perfect, used };

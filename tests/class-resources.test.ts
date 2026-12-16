@@ -78,6 +78,7 @@ test("special rest rule allowlist matches all revised resource keys", () => {
       for (const key of Object.keys(caps(cls, 20, false, species))) keys.add(key);
     }
   }
+  for (const use of limitedUses({ ...sheet("Monk", 20), subclass: "Warrior of the Open Hand" })) keys.add(use.key);
   const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
   const list = rules.split("delta.removedKeys().hasOnly([")[1].split("]);")[0];
   assert.deepEqual(new Set([...list.matchAll(/'([^']+)'/g)].map(m => m[1])), keys);
@@ -91,5 +92,31 @@ test("Fighter notes distinguish revised action and save restrictions", () => {
     assert.match(surge, /einmal pro Zug/);
     assert.equal(surge.includes("keine Magic-Aktion"), !old);
     assert.equal(reroll.includes("+17"), !old);
+  }
+});
+
+test("Wholeness follows the Monk subclass and resets only on a Long Rest", async () => {
+  const { multiclassResources } = await import("../src/rules/multiclassRecovery.ts");
+  const key = "Wholeness of Body";
+  for (const old of [true, false]) {
+    const subclass = old ? "Way of the Open Hand" : "Warrior of the Open Hand";
+    const usesUsed = { [key]: 1, custom: 2 };
+    const c = { ...sheet("Monk", 6, old), subclass, usesUsed };
+    const row = limitedUses(c).find(u => u.key === key);
+    assert.equal(row?.max, old ? 1 : 2);
+    assert.equal(row?.reset, "long");
+    assert.deepEqual(shortRestUses(c), {});
+    assert.deepEqual(longRestUses(c), { custom: 2 });
+    assert.deepEqual(longRestUses({ ...c, level: 5 }), usesUsed);
+    assert.deepEqual(longRestUses({ ...c, subclass: "Other" }), usesUsed);
+    const tracks = [{ className: "Rogue", level: 2 }, { className: "Monk", level: 6 }];
+    const mixed = { ...c, className: "Rogue", level: 8, subclass: undefined,
+      progression: { order: ["Rogue", "Monk"], levels: { Rogue: 2, Monk: 6 }, last: "Monk",
+        secondary: { Monk: { subclass, spells: [], features: [] } } } };
+    const result = multiclassResources(mixed, tracks);
+    assert.deepEqual(result.uses.find(u => u.key === key), row);
+    assert.deepEqual(result.shortRest, {});
+    assert.deepEqual(result.longRest, { custom: 2 });
+    assert.deepEqual(multiclassResources({ ...c, progression: undefined }, tracks).longRest, usesUsed);
   }
 });

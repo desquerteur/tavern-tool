@@ -607,6 +607,18 @@ test("secondary Hunter transaction detects a different Ranger level or newer unc
   assert.equal(sheet.hunterChoices, undefined);
 });
 
+for (const legacy of [false, true]) {
+  test("mixed dice recovery clears Open Hand uses but retains unrelated counters: " + (legacy ? 2014 : 2024), async () => {
+    const progression = { order: ["Fighter", "Monk"], levels: { Fighter: 1, Monk: 6 }, last: "Monk",
+      secondary: { Monk: { subclass: legacy ? "Way of the Open Hand" : "Warrior of the Open Hand", features: [], spells: [] } } };
+    await seed({ ...base, ruleset: legacy ? "5e-2014" : "5e-2024", level: 7, progression,
+      usesUsed: { "Wholeness of Body": 1, custom: 2 }, hitDiceSpent: { 8: 4, 10: 1 } }, null);
+    const rest = { pendingHitDiceRecovery: 3, slotsUsed: {}, spellCasts: {}, concentration: "" };
+    await deny(patch({ ...rest, usesUsed: {} }));
+    await allow(patch({ ...rest, usesUsed: { custom: 2 } }));
+  });
+}
+
 test("2014 mixed dice choice clears Ki but cannot remove daily or custom uses", async () => {
   const progression = { order: ["Monk", "Fighter"], levels: { Monk: 2, Fighter: 1 }, last: "Fighter",
     secondary: { Fighter: { features: [], spells: [] } } };
