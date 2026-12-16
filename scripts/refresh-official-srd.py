@@ -223,11 +223,12 @@ def validate_document(d, edition, src):
 
 def compare_api(edition, src, records):
     key = src["open5eKey"]
-    doc = json.loads(fetch(f"{API}/documents/{key}/", 64_000))
+    # Open5e can serve the browsable HTML page even with an explicit JSON Accept header.
+    doc = json.loads(fetch(f"{API}/documents/{key}/?format=json", 64_000))
     validate_document(doc, edition, src)
     if "cc-by-40" not in [license["key"] for license in doc["licenses"]]:
         raise ValueError("Open5e document no longer identifies CC-BY-4.0")
-    params = dict(document__key__in=key, limit="1000", fields="key,name,document,armor_class,hit_points,challenge_rating")
+    params = dict(document__key__in=key, format="json", limit="1000", fields="key,name,document,armor_class,hit_points,challenge_rating")
     url = f"{API}/creatures/?{urlencode(params)}"
     seen = set()
     compare = {}
