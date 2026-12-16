@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage and Relentless Rage, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -904,6 +904,21 @@ reject stale submissions. Other effects such as death prevention, resistance,
 and knockouts remain with the table.
 
 Tests: `hit-point-change`, `scripts/hit-point-change-e2e.mjs`.
+
+## Relentless Endurance
+
+A Half-Orc (SRD 5.1) or Orc (SRD 5.2.1) can choose to stay at 1 HP when
+damage would reduce positive HP to zero without instant death. The action
+row opens the damage dialog without spending the trait. Confirm the choice
+for this hit before applying damage. Changing the amount clears the choice.
+If Relentless Rage is also offered, the sheet resolves one option per hit;
+it does not chain a second option after a failed roll. Other table rulings
+can use manual HP and resource corrections.
+
+Spending the trait and changing HP commit together. Since the character
+never reached zero, the ordinary concentration rules for damage still
+apply. Only a Long Rest restores this use. See tests/relentless-endurance.test.ts
+and scripts/relentless-endurance-e2e.mjs.
 
 ## Relentless Rage
 

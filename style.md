@@ -525,3 +525,9 @@ Reuse the HP sheet’s dark concentration panel and save controls. Place the
 current DC above a 44px confirmation row and show the success and failure
 HP preview above the panel. Keep Damage as the single commit button. No
 new assets, type, colors or spacing tokens.
+
+### Relentless Endurance
+The compact resource action opens the HP sheet. Place the optional 1 HP
+choice above any save panel, using the same dark surface and 44px checkbox
+row. When both survival options appear, keep the selected option visible
+and explain the single choice inline. Reuse existing colors and typography.

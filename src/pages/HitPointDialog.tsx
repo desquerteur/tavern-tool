@@ -3,6 +3,7 @@ import type { RulesEngine } from "../rules/index";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
 import { concentrationCheck } from "../rules/concentration";
+import { canEndure } from "../rules/relentlessEndurance";
 import { relentlessRage } from "../rules/relentlessRage";
 import type { SaveOptions } from "../lib/hitPointPlay";
 
@@ -23,7 +24,9 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const [amount, setAmount] = useState("");
   const [temporary, setTemporary] = useState(String(expected.tempHp ?? 0));
   const [critical, setCritical] = useState(false);
-  const [attempt, setAttempt] = useState(false);
+  const [survival, setSurvival] = useState<"rage" | "endurance" | null>(null);
+  const attempt = survival === "rage";
+  const endure = survival === "endurance";
   const [bonus, setBonus] = useState("");
   const [advantage, setAdvantage] = useState(false);
   const [disadvantage, setDisadvantage] = useState(false);
@@ -42,6 +45,7 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const options = { bonus: validBonus ? Number(bonus) : 0, advantage, disadvantage };
   let check: ReturnType<typeof concentrationCheck> = null;
   let rage: ReturnType<typeof relentlessRage> = null;
+  let offerEndurance = false;
   let invalidDamage = false;
   const submit = async (choice: HpAction) => {
     if (pending.current) return;
@@ -49,7 +53,10 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
     setBusy(true);
     setError("");
     try {
-      const save = rage && attempt ? { ...options, relentless: true } : check?.kind === "save" ? options : undefined;
+      let save: SaveOptions | undefined;
+      if (offerEndurance && endure) save = { ...options, endurance: true };
+      else if (rage && attempt) save = { ...options, relentless: true };
+      else if (check?.kind === "save") save = options;
       await commit(expected, choice, choice.kind === "damage" ? save : undefined);
       close();
     } catch (e) {
@@ -64,9 +71,11 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   if (ready) {
     try {
       const after = hpPatch(expected, rules, damage);
-      check = concentrationCheck(expected, rules, damage, options);
+      offerEndurance = canEndure(expected, rules, damage);
+      check = concentrationCheck(expected, rules, damage, options, offerEndurance && endure);
       rage = relentlessRage(expected, rules, damage, options);
-      preview = rage && attempt ? "Bei Erfolg: " + rage.hp + " HP · bei Fehlschlag: 0 HP."
+      preview = offerEndurance && endure ? "Nach Schaden: 1 HP · Relentless Endurance verbraucht."
+        : rage && attempt ? "Bei Erfolg: " + rage.hp + " HP · bei Fehlschlag: 0 HP."
         : after.deathSaves?.fail === 3 ? "Schaden wäre tödlich."
         : hp === 0 ? "Danach: " + after.deathSaves?.fail + " von 3 Fehlschlägen."
         : "Nach Schaden: " + (after.currentHp ?? hp) + " HP · " + (after.tempHp ?? expected.tempHp ?? 0) + " temp.";
@@ -93,15 +102,23 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
             </label>
           </>}
         <input type="number" inputMode="numeric" min={0} step={1} autoFocus={hp > 0} value={amount} placeholder="Betrag"
-          aria-label="Betrag" disabled={busy} onChange={e => { setAmount(e.target.value); setAttempt(false); }} />
+          aria-label="Betrag" disabled={busy} onChange={e => { setAmount(e.target.value); setSurvival(null); }} />
         {amount && !valid ? <p className="sh-error">Nur ganze Zahlen ab 0.</p>
           : preview && <p className="sh-hp-preview" aria-live="polite">{preview}</p>}
+        {offerEndurance && <section className="sh-focus-check" aria-label="Relentless Endurance">
+          <label className="sh-hp-critical">
+            <input aria-label="Relentless Endurance" type="checkbox" checked={endure} disabled={busy}
+              onChange={e => setSurvival(e.target.checked ? "endurance" : null)} />
+            <strong>Relentless Endurance</strong>
+          </label>
+          <small>1 HP statt 0, einmal pro langer Rast.{rage && " Wähle höchstens eine der beiden Fähigkeiten."}</small>
+        </section>}
         {(check || rage) && <section className="sh-focus-check" aria-label={rage ? "Relentless Rage" : "Konzentration"}>
           {rage && <>
             <strong>Relentless Rage · SG {rage.dc}</strong>
             <label className="sh-hp-critical">
               <input aria-label="Relentless Rage" type="checkbox" checked={attempt} disabled={busy}
-                onChange={e => setAttempt(e.target.checked)} />
+                onChange={e => setSurvival(e.target.checked ? "rage" : null)} />
               Rage ist aktiv – mit Damage würfeln
             </label>
             <small>Erfolg: {rage.hp} HP statt 0. Jeder Versuch erhöht den SG um 5 bis zur nächsten kurzen oder langen Rast.</small>

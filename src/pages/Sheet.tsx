@@ -52,6 +52,7 @@ import { claimRage, ragePatch } from "../lib/barbarianRagePlay";
 import { MonkInitiativeDialog } from "./MonkInitiativeDialog";
 import { METABOLISM_KEY, monkGain, monkInitiative, type MonkChoice } from "../rules/monkInitiative";
 import { claimMonk, monkPatch } from "../lib/monkInitiativePlay";
+import { RELENTLESS_ENDURANCE_KEY } from "../rules/relentlessEndurance";
 import { HitPointDialog } from "./HitPointDialog";
 import { claimHpChange, resolveHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
@@ -2104,6 +2105,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isEndurance = u.key === RELENTLESS_ENDURANCE_KEY;
             const isRage = u.key === "Rage" || u.key === "Persistent Rage";
             const isTireless = u.key === TIRELESS_KEY;
             const isBody = u.key === WHOLENESS_KEY;
@@ -2147,6 +2149,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isEndurance && <button className="sh-mini" aria-label="Relentless Endurance: Schaden eingeben"
+                  disabled={used >= u.max || c.currentHp <= 0 || exhaustion >= 6 || deathSaves.fail >= 3}
+                  onClick={() => setSheet("hp")}>Schaden</button>}
                 {isRage && rageButton(u.key === "Persistent Rage")}
                 {canEdit && isTireless && <button className="sh-mini" aria-label="Tireless einsetzen"
                   disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>Einsetzen</button>}
@@ -2172,7 +2177,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -2844,6 +2849,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
               : await claimHpChange(characterRef(ownerUid!, id), expected, R, action, options);
             if (isDemo) patch(result.patch);
             const { check, roll, relentless } = result;
+            if (result.endurance && !roll) {
+              showToast({ label: RELENTLESS_ENDURANCE_KEY, detail: "1 HP statt 0 · Verbraucht bis zur langen Rast" });
+            }
             if (roll) {
               let label: string;
               if (relentless) {

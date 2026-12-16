@@ -7,6 +7,7 @@ import { hpPatch, type HpAction } from "./hitPointChange";
 import { invocationDraft } from "./invocations";
 import { effectiveAbilities, rollBonuses, sum } from "./items";
 import { projectClass } from "./multiclass";
+import { canEndure } from "./relentlessEndurance";
 import type { RulesEngine } from "./types";
 
 type ConcentrationCheck =
@@ -27,12 +28,12 @@ function track(c: SurvivalSheet, name: "Ranger" | "Warlock") {
 /** SRD 5.1 and 5.2.1: one check per damage source, before temporary HP absorb any damage. */
 export function concentrationCheck(
   c: SurvivalSheet, R: RulesEngine, action: HpAction,
-  situational = { bonus: 0, advantage: false, disadvantage: false },
+  situational = { bonus: 0, advantage: false, disadvantage: false }, endure = false,
 ): ConcentrationCheck | null {
   const spell = c.concentration;
   if (action.kind !== "damage" || !spell) return null;
   const hp = hpPatch(c, R, action);
-  if ((hp.currentHp ?? c.currentHp) === 0) return { kind: "end", spell };
+  if ((hp.currentHp ?? c.currentHp) === 0 && !(endure && canEndure(c, R, action))) return { kind: "end", spell };
 
   const revised = R.id === "5e-2024";
   if (revised && spell === "Hunter's Mark" && (track(c, "Ranger")?.level ?? 0) >= 13) {

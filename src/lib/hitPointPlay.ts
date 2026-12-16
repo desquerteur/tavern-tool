@@ -5,24 +5,30 @@ import { concentrationCheck } from "../rules/concentration";
 import { rollD20 } from "../rules/fighterChampion";
 import { PERSISTENT_RAGE_KEY, RAGE_KEY } from "../rules/barbarianRage";
 import { RELENTLESS_RAGE_KEY, relentlessRage } from "../rules/relentlessRage";
+import { RELENTLESS_ENDURANCE_KEY, canEndure } from "../rules/relentlessEndurance";
 import type { RulesEngine } from "../rules/types";
 import { checkAdvancement } from "./advancement";
 
-export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> & { relentless?: boolean };
+export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> & { relentless?: boolean; endurance?: boolean };
 
 /** Prepare once, outside Firestore retries. Ordinary saves compare totals, not natural faces. */
 export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
   const hp = hpPatch(expected, R, action);
-  const check = concentrationCheck(expected, R, action, options);
+  const endurance = options?.endurance === true;
+  if (endurance && options.relentless) throw new Error("Wähle entweder Relentless Endurance oder Relentless Rage.");
+  if (endurance && !canEndure(expected, R, action)) throw new Error("Relentless Endurance ist nicht verfügbar.");
+  if (endurance) hp.currentHp = 1;
+  const check = concentrationCheck(expected, R, action, options, endurance);
   const relentless = options?.relentless ? relentlessRage(expected, R, action, options) : null;
   if (options?.relentless && !relentless) throw new Error("Relentless Rage ist nicht verfügbar.");
   const save = check?.kind === "save" ? check : relentless;
   const roll = save ? rollD20(save.bonus, save.mode) : undefined;
   if (relentless && roll && roll.total >= relentless.dc) hp.currentHp = relentless.hp;
-  const usesUsed = relentless ? { ...expected.usesUsed, [RELENTLESS_RAGE_KEY]: relentless.attempts + 1 } : undefined;
+  const usesUsed: SurvivalSheet["usesUsed"] = endurance ? { ...expected.usesUsed, [RELENTLESS_ENDURANCE_KEY]: 1 }
+    : relentless ? { ...expected.usesUsed, [RELENTLESS_RAGE_KEY]: relentless.attempts + 1 } : undefined;
   const ends = check?.kind === "end" || (check?.kind === "save" && roll && roll.total < check.dc);
   const patch = { ...hp, ...(ends ? { concentration: "" } : {}), ...(usesUsed ? { usesUsed } : {}) };
-  return { patch, check, relentless, roll };
+  return { patch, check, relentless, endurance, roll };
 }
 
 export async function claimHpChange(target: DocumentReference, expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
@@ -47,7 +53,12 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       ...(result.relentless ? { equipment: expected.equipment } : {}),
     } : {});
     const { usesUsed, ...hp } = result.patch;
-    if (usesUsed) {
+    if (result.endurance) {
+      if (current.species !== expected.species || current.usesUsed?.[RELENTLESS_ENDURANCE_KEY] !== expected.usesUsed?.[RELENTLESS_ENDURANCE_KEY]
+        || !canEndure(current, R, action)) {
+        throw new Error("Relentless Endurance geändert. Bitte erneut versuchen.");
+      }
+    } else if (result.relentless) {
       const keys = [RAGE_KEY, PERSISTENT_RAGE_KEY, RELENTLESS_RAGE_KEY];
       if (keys.some(key => current.usesUsed?.[key] !== expected.usesUsed?.[key])
         || !relentlessRage(current, R, action, options)) {
@@ -55,7 +66,8 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       }
     }
     // Merge the whole map only in the demo; never overwrite another feature's concurrent use.
-    const counter = usesUsed ? { [`usesUsed.${RELENTLESS_RAGE_KEY}`]: usesUsed[RELENTLESS_RAGE_KEY] } : {};
+    const key = result.endurance ? RELENTLESS_ENDURANCE_KEY : RELENTLESS_RAGE_KEY;
+    const counter = usesUsed ? { [`usesUsed.${key}`]: usesUsed[key] } : {};
     tx.update(target, { ...hp, ...counter, updatedAt: Date.now() });
     return result;
   });
