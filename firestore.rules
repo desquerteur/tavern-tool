@@ -96,6 +96,11 @@ service cloud.firestore {
         || (!('hunterChoices' in keys) && hunterLevel(request.resource.data) < 3)
         || hunterProgress(resource.data, request.resource.data));
     }
+    function relentlessRest(before) {
+      let level = 'progression' in before ? before.progression.levels.get('Barbarian', 0)
+        : before.className == 'Barbarian' ? before.level : 0;
+      return level is int && level >= 11 && level <= 20;
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -105,8 +110,9 @@ service cloud.firestore {
       let paladin = 'progression' in before ? 'Channel Divinity:Paladin' : 'Channel Divinity';
       return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
+        && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
         && delta.removedKeys().hasOnly([
-          'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage',
+          'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage', 'Relentless Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
           'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Wholeness of Body', 'Lay on Hands', 'Paladins Smite',
           'Faithful Steed', 'Favored Enemy', 'Tireless', 'Natures Veil', 'Stroke of Luck',
@@ -171,7 +177,8 @@ service cloud.firestore {
       let delta = d.usesUsed.diff(before.get('usesUsed', {}));
       return edition(before) != '5e-2014' ? restedUses(before, d)
         : (delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
-          && delta.removedKeys().hasOnly(['lr:circle-slots', 'Rage', 'Bardic Inspiration',
+          && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
+          && delta.removedKeys().hasOnly(['lr:circle-slots', 'Rage', 'Relentless Rage', 'Bardic Inspiration',
             'Channel Divinity', 'Wild Shape', 'Second Wind', 'Action Surge', 'Indomitable',
             'Ki Points', 'Wholeness of Body', 'Lay on Hands', 'Divine Sense', 'Cleansing Touch', 'Stroke of Luck',
             'Sorcery Points', 'Eldritch Master', 'Mystic Arcanum 6', 'Mystic Arcanum 7',
@@ -418,12 +425,14 @@ service cloud.firestore {
         // The starting class keeps the unsuffixed counter even if both classes qualify.
         let cleric = before.className == 'Cleric' ? 'Channel Divinity' : 'Channel Divinity:Cleric';
         let paladin = before.className == 'Paladin' ? 'Channel Divinity' : 'Channel Divinity:Paladin';
-        return keys.hasOnly(['Adrenaline Rush','Rage','Bardic Inspiration',cleric,paladin,
+        return keys.hasOnly(['Adrenaline Rush','Rage','Relentless Rage','Bardic Inspiration',cleric,paladin,
             'Wild Shape','Second Wind','Action Surge','Focus Points'])
           && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
           && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)
           && hunterRecharge(keys,'Action Surge',levels.get('Fighter',0) >= 2,0)
           && hunterRecharge(keys,'Focus Points',levels.get('Monk',0) >= 2,0)
+          && (!('Relentless Rage' in keys) || (relentlessRest(before) && old['Relentless Rage'] is int
+            && old['Relentless Rage'] > 0 && next['Relentless Rage'] == 0))
           && hunterPartial(keys,'Rage','Barbarian' in levels,old)
           && hunterPartial(keys,cleric,levels.get('Cleric',0) >= 2,old)
           && hunterPartial(keys,paladin,levels.get('Paladin',0) >= 3,old)

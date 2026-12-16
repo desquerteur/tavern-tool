@@ -2843,10 +2843,15 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const result = isDemo ? resolveHpChange(c, R, action, options)
               : await claimHpChange(characterRef(ownerUid!, id), expected, R, action, options);
             if (isDemo) patch(result.patch);
-            const { check, roll } = result;
-            if (check?.kind === "save" && roll) {
-              const outcome = roll.total >= check.dc ? "gehalten" : "verloren";
-              const label = ("Konzentration " + outcome + " · SG " + check.dc + " · " + check.spell).slice(0, 120);
+            const { check, roll, relentless } = result;
+            if (roll) {
+              let label: string;
+              if (relentless) {
+                label = "Relentless Rage · SG " + relentless.dc + " · " + result.patch.currentHp + " HP";
+              } else if (check?.kind === "save") {
+                const outcome = roll.total >= check.dc ? "gehalten" : "verloren";
+                label = ("Konzentration " + outcome + " · SG " + check.dc + " · " + check.spell).slice(0, 120);
+              } else return;
               announce(roll, label, "save");
               rollToast({ label, total: roll.total, detail: "CON · " + roll.expression + " · " + roll.rolls.map(d => d.value).join(", ") });
             }

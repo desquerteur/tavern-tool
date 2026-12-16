@@ -3,18 +3,26 @@ import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
 import { concentrationCheck } from "../rules/concentration";
 import { rollD20 } from "../rules/fighterChampion";
+import { PERSISTENT_RAGE_KEY, RAGE_KEY } from "../rules/barbarianRage";
+import { RELENTLESS_RAGE_KEY, relentlessRage } from "../rules/relentlessRage";
 import type { RulesEngine } from "../rules/types";
 import { checkAdvancement } from "./advancement";
 
-export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]>;
+export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> & { relentless?: boolean };
 
 /** Prepare once, outside Firestore retries. Ordinary saves compare totals, not natural faces. */
 export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
   const hp = hpPatch(expected, R, action);
   const check = concentrationCheck(expected, R, action, options);
-  const roll = check?.kind === "save" ? rollD20(check.bonus, check.mode) : undefined;
+  const relentless = options?.relentless ? relentlessRage(expected, R, action, options) : null;
+  if (options?.relentless && !relentless) throw new Error("Relentless Rage ist nicht verfügbar.");
+  const save = check?.kind === "save" ? check : relentless;
+  const roll = save ? rollD20(save.bonus, save.mode) : undefined;
+  if (relentless && roll && roll.total >= relentless.dc) hp.currentHp = relentless.hp;
+  const usesUsed = relentless ? { ...expected.usesUsed, [RELENTLESS_RAGE_KEY]: relentless.attempts + 1 } : undefined;
   const ends = check?.kind === "end" || (check?.kind === "save" && roll && roll.total < check.dc);
-  return { patch: { ...hp, ...(ends ? { concentration: "" } : {}) }, check, roll };
+  const patch = { ...hp, ...(ends ? { concentration: "" } : {}), ...(usesUsed ? { usesUsed } : {}) };
+  return { patch, check, relentless, roll };
 }
 
 export async function claimHpChange(target: DocumentReference, expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
@@ -34,10 +42,21 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       throw new Error("Konzentration geändert.");
     }
     // Compare the save inputs as well as identity, edition and class progression.
-    checkAdvancement(current, expected, damage && spell ? {
+    checkAdvancement(current, expected, damage && (spell || result.relentless) ? {
       abilities: expected.abilities, items: expected.items, savingThrows: expected.savingThrows, features: expected.features,
+      ...(result.relentless ? { equipment: expected.equipment } : {}),
     } : {});
-    tx.update(target, { ...result.patch, updatedAt: Date.now() });
+    const { usesUsed, ...hp } = result.patch;
+    if (usesUsed) {
+      const keys = [RAGE_KEY, PERSISTENT_RAGE_KEY, RELENTLESS_RAGE_KEY];
+      if (keys.some(key => current.usesUsed?.[key] !== expected.usesUsed?.[key])
+        || !relentlessRage(current, R, action, options)) {
+        throw new Error("Rage geändert. Bitte erneut versuchen.");
+      }
+    }
+    // Merge the whole map only in the demo; never overwrite another feature's concurrent use.
+    const counter = usesUsed ? { [`usesUsed.${RELENTLESS_RAGE_KEY}`]: usesUsed[RELENTLESS_RAGE_KEY] } : {};
+    tx.update(target, { ...hp, ...counter, updatedAt: Date.now() });
     return result;
   });
 }

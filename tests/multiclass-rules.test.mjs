@@ -509,6 +509,38 @@ const secondaryHunter = (ranger, fighter = 4) => ({
   slotsUsed: { pact: 1, 1: 1 },
 });
 
+test("locked Hunter rests reset Relentless Rage only at Barbarian 11 and preserve custom counters", async () => {
+  const hero = level => ({ ...base, ruleset: "5e-2024", className: "Ranger", subclass: "Hunter", level: level + 3,
+    hunterChoices: { prey: "Colossus Slayer" }, usesUsed: { Rage: 2, "Relentless Rage": 4, custom: 2 },
+    progression: { order: ["Ranger", "Barbarian"], last: "Barbarian", levels: { Ranger: 3, Barbarian: level },
+      secondary: { Barbarian: { features: [], spells: [] } } } });
+  const choice = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" } };
+  const short = { ...choice, "usesUsed.Rage": 1, "usesUsed.Relentless Rage": 0 };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  await seed(hero(10));
+  await deny(patch(short));
+  await deny(patch(long));
+  await seed(hero(11));
+  await deny(patch({ ...short, "usesUsed.Relentless Rage": 1 }));
+  await deny(patch({ ...short, "usesUsed.custom": 0 }));
+  await allow(patch(short));
+  await seed(hero(11));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await allow(patch(long));
+});
+
+for (const ruleset of ["5e-2014", "5e-2024"]) {
+  test(ruleset + " mixed dice rest clears Relentless Rage on a locked Barbarian", async () => {
+    const progression = { order: ["Barbarian", "Fighter"], levels: { Barbarian: 11, Fighter: 1 }, last: "Fighter",
+      secondary: { Fighter: { features: [], spells: [] } } };
+    await seed({ ...base, className: "Barbarian", level: 12, ruleset, progression,
+      usesUsed: { "Relentless Rage": 3, Rage: 2, custom: 2 }, hitDiceSpent: { 12: 8, 10: 1 } });
+    const rest = { pendingHitDiceRecovery: 6, slotsUsed: {}, spellCasts: {}, concentration: "" };
+    await deny(patch({ ...rest, usesUsed: {} }));
+    await allow(patch({ ...rest, usesUsed: { custom: 2 } }));
+  });
+}
+
 test("Hunter Short Rest permits one Tireless step for Ranger 10, including secondary tracks", async () => {
   for (const primary of [true, false]) {
     const make = level => primary ? { ...base, className: "Ranger", level, ruleset: "5e-2024",

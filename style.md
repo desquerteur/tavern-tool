@@ -519,3 +519,9 @@ unlimited Rage. Show one tall bottom sheet at a time: Monk before Barbarian
 on a shared initiative roll. Emphasize lost concentration and resource
 changes in bold above the primary confirmation and neutral cancel action.
 Use existing sheet typography, spacing and colors; no new assets.
+
+### Relentless Rage
+Reuse the HP sheet’s dark concentration panel and save controls. Place the
+current DC above a 44px confirmation row and show the success and failure
+HP preview above the panel. Keep Damage as the single commit button. No
+new assets, type, colors or spacing tokens.

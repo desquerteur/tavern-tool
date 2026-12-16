@@ -3,6 +3,7 @@ import type { RulesEngine } from "../rules/index";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
 import { concentrationCheck } from "../rules/concentration";
+import { relentlessRage } from "../rules/relentlessRage";
 import type { SaveOptions } from "../lib/hitPointPlay";
 
 type Props = {
@@ -22,6 +23,7 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const [amount, setAmount] = useState("");
   const [temporary, setTemporary] = useState(String(expected.tempHp ?? 0));
   const [critical, setCritical] = useState(false);
+  const [attempt, setAttempt] = useState(false);
   const [bonus, setBonus] = useState("");
   const [advantage, setAdvantage] = useState(false);
   const [disadvantage, setDisadvantage] = useState(false);
@@ -39,6 +41,7 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const validBonus = Number.isInteger(Number(bonus)) && Math.abs(Number(bonus)) <= 99;
   const options = { bonus: validBonus ? Number(bonus) : 0, advantage, disadvantage };
   let check: ReturnType<typeof concentrationCheck> = null;
+  let rage: ReturnType<typeof relentlessRage> = null;
   let invalidDamage = false;
   const submit = async (choice: HpAction) => {
     if (pending.current) return;
@@ -46,7 +49,8 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
     setBusy(true);
     setError("");
     try {
-      await commit(expected, choice, check?.kind === "save" && choice.kind === "damage" ? options : undefined);
+      const save = rage && attempt ? { ...options, relentless: true } : check?.kind === "save" ? options : undefined;
+      await commit(expected, choice, choice.kind === "damage" ? save : undefined);
       close();
     } catch (e) {
       setError((e as Error).message || "HP konnten nicht gespeichert werden.");
@@ -61,11 +65,14 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
     try {
       const after = hpPatch(expected, rules, damage);
       check = concentrationCheck(expected, rules, damage, options);
-      preview = after.deathSaves?.fail === 3 ? "Schaden wäre tödlich."
+      rage = relentlessRage(expected, rules, damage, options);
+      preview = rage && attempt ? "Bei Erfolg: " + rage.hp + " HP · bei Fehlschlag: 0 HP."
+        : after.deathSaves?.fail === 3 ? "Schaden wäre tödlich."
         : hp === 0 ? "Danach: " + after.deathSaves?.fail + " von 3 Fehlschlägen."
         : "Nach Schaden: " + (after.currentHp ?? hp) + " HP · " + (after.tempHp ?? expected.tempHp ?? 0) + " temp.";
     } catch (e) { invalidDamage = true; preview = (e as Error).message; }
   }
+  const save = check?.kind === "save" ? check : attempt ? rage : null;
   return (
     <div className="sh-sheet-backdrop" onClick={dismiss}>
       <div className="sh-sheet tall sh-hp-change" role="dialog" aria-label="Hit Points ändern" onClick={e => e.stopPropagation()}>
@@ -86,34 +93,45 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
             </label>
           </>}
         <input type="number" inputMode="numeric" min={0} step={1} autoFocus={hp > 0} value={amount} placeholder="Betrag"
-          aria-label="Betrag" disabled={busy} onChange={e => setAmount(e.target.value)} />
+          aria-label="Betrag" disabled={busy} onChange={e => { setAmount(e.target.value); setAttempt(false); }} />
         {amount && !valid ? <p className="sh-error">Nur ganze Zahlen ab 0.</p>
           : preview && <p className="sh-hp-preview" aria-live="polite">{preview}</p>}
-        {check && <section className="sh-focus-check" aria-label="Konzentration">
-          <strong>Konzentration · {check.spell}</strong>
-          {check.kind === "end" ? <p>Bei 0 HP endet die Konzentration ohne Wurf.</p>
-            : check.kind === "protected" ? <p>Relentless Hunter schützt die Konzentration vor Schaden.</p>
-            : <>
-              <p aria-live="polite">CON {check.bonus >= 0 ? "+" : ""}{check.bonus} · SG {check.dc}
-                {check.mode === "adv" ? " · Vorteil" : check.mode === "dis" ? " · Nachteil" : " · Normal"}
-                {check.eldritchMind && " · Eldritch Mind"}</p>
-              <small>Pro Schadensquelle einzeln eingeben. Damage würfelt automatisch, auch bei temporären HP.</small>
-              <div className="sh-focus-options">
-                <label className="sh-temp-edit">Situativer Bonus
-                  <input type="number" step={1} min={-99} max={99} placeholder="0" value={bonus}
-                    disabled={busy} onChange={e => setBonus(e.target.value)} />
-                </label>
-                <label className="sh-hp-critical"><input type="checkbox" checked={advantage}
-                  disabled={busy} onChange={e => setAdvantage(e.target.checked)} />Vorteil</label>
-                <label className="sh-hp-critical"><input type="checkbox" checked={disadvantage}
-                  disabled={busy} onChange={e => setDisadvantage(e.target.checked)} />Nachteil</label>
-              </div>
-              {!validBonus && <p className="sh-error">Nur ganze Zahlen von −99 bis 99.</p>}
-            </>}
+        {(check || rage) && <section className="sh-focus-check" aria-label={rage ? "Relentless Rage" : "Konzentration"}>
+          {rage && <>
+            <strong>Relentless Rage · SG {rage.dc}</strong>
+            <label className="sh-hp-critical">
+              <input aria-label="Relentless Rage" type="checkbox" checked={attempt} disabled={busy}
+                onChange={e => setAttempt(e.target.checked)} />
+              Rage ist aktiv – mit Damage würfeln
+            </label>
+            <small>Erfolg: {rage.hp} HP statt 0. Jeder Versuch erhöht den SG um 5 bis zur nächsten kurzen oder langen Rast.</small>
+          </>}
+          {check && <>
+            <strong>Konzentration · {check.spell}</strong>
+            {check.kind === "end" ? <p>Bei 0 HP endet die Konzentration ohne Wurf.</p>
+              : check.kind === "protected" ? <p>Relentless Hunter schützt die Konzentration vor Schaden.</p>
+              : <small>Pro Schadensquelle einzeln eingeben. Damage würfelt automatisch, auch bei temporären HP.</small>}
+          </>}
+          {save && <>
+            <p aria-live="polite">CON {save.bonus >= 0 ? "+" : ""}{save.bonus}{!rage && " · SG " + save.dc}
+              {save.mode === "adv" ? " · Vorteil" : save.mode === "dis" ? " · Nachteil" : " · Normal"}
+              {check?.kind === "save" && check.eldritchMind && " · Eldritch Mind"}</p>
+            <div className="sh-focus-options">
+              <label className="sh-temp-edit">Situativer Bonus
+                <input type="number" step={1} min={-99} max={99} placeholder="0" value={bonus}
+                  disabled={busy} onChange={e => setBonus(e.target.value)} />
+              </label>
+              <label className="sh-hp-critical"><input type="checkbox" checked={advantage}
+                disabled={busy} onChange={e => setAdvantage(e.target.checked)} />Vorteil</label>
+              <label className="sh-hp-critical"><input type="checkbox" checked={disadvantage}
+                disabled={busy} onChange={e => setDisadvantage(e.target.checked)} />Nachteil</label>
+            </div>
+            {!validBonus && <p className="sh-error">Nur ganze Zahlen von −99 bis 99.</p>}
+          </>}
         </section>}
         <div className="sh-sheet-btns">
           <button className="sh-heal" disabled={busy || !ready || hp >= max} onClick={() => void submit({ kind: "heal", amount: n })}>Heal</button>
-          <button className="sh-dmg" disabled={busy || !ready || invalidDamage || (check?.kind === "save" && !validBonus)} onClick={() => void submit(damage)}>Damage</button>
+          <button className="sh-dmg" disabled={busy || !ready || invalidDamage || (!!save && !validBonus)} onClick={() => void submit(damage)}>Damage</button>
         </div>
         {hp === 0 && !dead && !stable && <div className="sh-hp-line">
           <small>Nach erfolgreicher Hilfe, z. B. Medicine SG 10.</small>

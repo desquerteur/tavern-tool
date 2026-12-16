@@ -3,6 +3,7 @@ import type { Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
 import { hitDiceRecovery, multiclassResources } from "./multiclassRecovery";
+import { RELENTLESS_RAGE_KEY } from "./relentlessRage";
 import { withResurgenceSlot } from "./resurgenceSlots";
 import { longRestUses, shortRestUses } from "./classResources";
 
@@ -22,8 +23,23 @@ export function sheetClasses(c: PlaySheet, rules: RulesEngine) {
 }
 
 export const hasPact = (c: Character) => c.className === "Warlock" || !!c.progression?.levels.Warlock;
-export const rechargeShort = (c: PlaySheet) => c.progression ? multiclassResources(c, classLevels(c)).shortRest : shortRestUses(c);
-export const rechargeLong = (c: PlaySheet) => c.progression ? multiclassResources(c, classLevels(c)).longRest : longRestUses(c);
+// Relentless Rage tracks attempts, not a limited pool, even with unlimited Rage in 2014.
+function resetsRelentlessRage(c: PlaySheet) {
+  const level = c.progression ? c.progression.levels.Barbarian : c.className === "Barbarian" ? c.level : 0;
+  return Number.isInteger(level) && level >= 11 && level <= 20;
+}
+
+export function rechargeShort(c: PlaySheet) {
+  const next = c.progression ? multiclassResources(c, classLevels(c)).shortRest : shortRestUses(c);
+  if ((c.usesUsed?.[RELENTLESS_RAGE_KEY] ?? 0) > 0 && resetsRelentlessRage(c)) next[RELENTLESS_RAGE_KEY] = 0;
+  return next;
+}
+
+export function rechargeLong(c: PlaySheet) {
+  const next = c.progression ? multiclassResources(c, classLevels(c)).longRest : longRestUses(c);
+  if (resetsRelentlessRage(c)) delete next[RELENTLESS_RAGE_KEY];
+  return next;
+}
 
 export function mixedDiceRest(c: PlaySheet, rules: RulesEngine, mode: "all" | "half") {
   const tracks = classLevels(c);

@@ -39,18 +39,27 @@ export function concentrationCheck(
     return { kind: "protected", spell };
   }
 
+  const warlock = revised ? track(c, "Warlock") : undefined;
+  const eldritchMind = !!warlock && invocationDraft(warlock.features ?? []).picks.includes("Eldritch Mind");
+  const { bonus, mode } = constitutionSave(c, R, situational, eldritchMind);
+  const dc = Math.max(10, Math.floor(action.amount / 2));
+  return { kind: "save", spell, dc: revised ? Math.min(dc, 30) : dc, bonus, mode, eldritchMind };
+}
+
+/** Damage-triggered CON saves share modifiers, but Eldritch Mind only helps concentration. */
+export function constitutionSave(
+  c: SurvivalSheet, R: RulesEngine,
+  situational = { bonus: 0, advantage: false, disadvantage: false }, featureAdvantage = false,
+) {
   if (!Number.isInteger(situational.bonus) || Math.abs(situational.bonus) > 99) {
     throw new Error("Der situative Bonus muss eine ganze Zahl von −99 bis +99 sein.");
   }
-  const warlock = revised ? track(c, "Warlock") : undefined;
-  const eldritchMind = !!warlock && invocationDraft(warlock.features ?? []).picks.includes("Eldritch Mind");
   const exhaustion = R.exhaustionD20("save", c.exhaustion ?? 0);
   const items = c.items ?? [];
   const { con } = effectiveAbilities(R.id, c.abilities, items).abilities;
   const proficiency = c.savingThrows?.includes("con") ? profBonus(c.level) : 0;
   const bonus = mod(con) + proficiency + sum(rollBonuses(R.id, items).save("con")) + exhaustion.bonus + situational.bonus;
-  if (!Number.isSafeInteger(bonus)) throw new Error("Ungültiger Bonus für den Konzentrationswurf.");
-  const mode = d20Mode(eldritchMind || situational.advantage, exhaustion.disadvantage || situational.disadvantage);
-  const dc = Math.max(10, Math.floor(action.amount / 2));
-  return { kind: "save", spell, dc: revised ? Math.min(dc, 30) : dc, bonus, mode, eldritchMind };
+  if (!Number.isSafeInteger(bonus)) throw new Error("Ungültiger Bonus für den CON-Rettungswurf.");
+  const mode = d20Mode(featureAdvantage || situational.advantage, exhaustion.disadvantage || situational.disadvantage);
+  return { bonus, mode };
 }
