@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -917,3 +917,29 @@ damage prevention and special exceptions at the table. Use the spell
 tracker to end concentration manually.
 
 Tests: `concentration`, `hit-point-change`, `scripts/concentration-e2e.mjs`.
+
+## Monk initiative recovery
+
+Rolling Initiative on an editable sheet offers a choice when recovery is
+available. If the roll happened elsewhere, use **Initiative** in the Actions
+tab next to Uncanny Metabolism or Perfect Self. This reopens the picker
+without rolling initiative. The player confirms the timing and chooses at
+most one recovery per initiative roll; separate encounters are not tracked.
+
+- 2014 (SRD 5.1, Monk): Perfect Self at Monk 20 restores four Ki Points
+  only when no Ki remains.
+- 2024 (SRD 5.2.1, Monk): Uncanny Metabolism at Monk 2 restores all
+  spent Focus Points once per Long Rest. The sheet requires a spent point
+  for this recovery. Healing is Monk level plus the Martial Arts die
+  (d6, d8 at 5, d10 at 11, d12 at 17), limited by maximum HP. A Short Rest
+  restores points but not this use.
+- At Monk 15 in 2024, Perfect Focus instead restores just enough to reach
+  four Focus Points if below four. It does not heal or spend Uncanny
+  Metabolism and is available even after that feature has been spent.
+
+These thresholds use Monk level, not total level. The action commits the
+selected resource changes and any healing together before announcing the
+roll. A stale selection must be reopened. Manual counters remain available
+for table corrections.
+
+Tests: `monk-initiative`, `scripts/monk-initiative-e2e.mjs`.

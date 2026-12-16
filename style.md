@@ -492,3 +492,10 @@ Use the deep background, 10px corners, 10px vertical and 12px horizontal
 padding, 6px row gaps and muted 13px guidance. Wrap long spell names and
 the optional controls. Keep the bonus field at 16px with a 44px minimum
 height and reuse the critical-hit checkbox targets for situational effects.
+
+### Monk initiative recovery
+Use the existing compact action row and tall Inspiration bottom sheet.
+Show a rolled initiative total in the heading, then a 14px resource summary
+and the timing reminder. Stack the two alternatives vertically with 15px
+headings, 13px explanatory text and full-width 60px minimum action buttons.
+Reuse existing disabled, error and healing states; no new assets or colors.

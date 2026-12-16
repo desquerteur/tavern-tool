@@ -42,6 +42,9 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { MonkInitiativeDialog } from "./MonkInitiativeDialog";
+import { METABOLISM_KEY, monkGain, monkInitiative, type MonkChoice } from "../rules/monkInitiative";
+import { claimMonk, monkPatch } from "../lib/monkInitiativePlay";
 import { HitPointDialog } from "./HitPointDialog";
 import { claimHpChange, resolveHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
@@ -243,6 +246,7 @@ export default function Sheet() {
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
+  const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
   const [channelFor, setChannelFor] = useState<string>();
@@ -276,6 +280,7 @@ export default function Sheet() {
 
   useEffect(() => {
     setWizard(undefined);
+    setMonkFor(undefined);
     setLoreDraft(undefined);
     setArcanumDraft(undefined);
     setInitiateDraft(undefined);
@@ -553,6 +558,7 @@ export default function Sheet() {
     rollToast({ label, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
       criticalDamage: r.criticalHit ? options?.criticalDamage : undefined,
       detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${modeNote}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}${movement}` });
+    return r.total;
   };
   /** Damage or healing roll; returns the total. */
   const rollExpr = (label: string, expr: string, kind?: "heal", rollKind: RollKind = kind ? "hp" : "damage", min = kind ? 0 : 1) => {
@@ -1296,6 +1302,48 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     announce(result, label, heal ? "hp" : "other");
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
+  const monk = monkInitiative(c);
+  const openingMonk = monkFor?.id === channelId ? monkInitiative(monkFor.sheet) : undefined;
+  const openMonk = (total?: number) => {
+    if (!canEdit || !monk || recoveryBusy.current) return;
+    setCastError("");
+    setMonkFor({ id: channelId, sheet: c, initiative: total });
+  };
+  const rollInitiative = () => {
+    const total = d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage });
+    if (monk?.metabolism || monk?.perfect) afterRollShown(() => openMonk(total));
+  };
+  const applyMonk = async (kind: MonkChoice["kind"]) => {
+    const pool = openingMonk;
+    if (!canEdit || !pool || !monkFor || recoveryBusy.current || castError
+      || !(kind === "perfect" ? pool.perfect : pool.metabolism)) return;
+    const source = monkFor.sheet;
+    const result = kind === "metabolism" ? rollDice("1d" + pool.die + "+" + pool.level) : undefined;
+    const choice: MonkChoice = result ? { kind: "metabolism", rolled: result.rolls[0].value } : { kind: "perfect" };
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      const changes = monkPatch(source, choice);
+      if (isDemo) patch(changes);
+      else if (ownerUid) await claimMonk(characterRef(ownerUid, id), source, choice);
+      else throw new Error("Charakter noch nicht geladen.");
+      setMonkFor(undefined);
+      if (result) {
+        const healed = (changes.currentHp ?? source.currentHp) - source.currentHp;
+        const label = METABOLISM_KEY;
+        announce(result, label, "hp");
+        rollToast({ label, kind: "heal", total: result.total,
+          detail: result.expression + " · +" + healed + " HP · " + monkGain(pool.spent, false) });
+      } else {
+        showToast({ label: pool.old ? "Perfect Self" : "Perfect Focus", detail: monkGain(pool.perfect, pool.old) });
+      }
+    } catch (e) {
+      setCastError((e as Error).message || "Erholung nicht verfügbar.");
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   const inspiration = bardFor?.id === channelId ? bardicInspiration(bardFor.sheet) : undefined;
   const needed = peerlessGap === "" ? undefined : Number(peerlessGap);
   const invalidGap = needed !== undefined && (!Number.isSafeInteger(needed) || needed < 1);
@@ -1723,7 +1771,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           </button>
         )}
       </div>
-      <button className="sh-stat" onClick={() => d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage })}>
+      <button className="sh-stat" onClick={rollInitiative}>
         <strong className="sh-stat-val">{fmtMod(initiative)}</strong>
         <span className="sh-label">Initiative</span>
       </button>
@@ -1969,6 +2017,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && u.key === METABOLISM_KEY && <button className="sh-mini" aria-label="Monk-Initiative"
+                  disabled={claimingRecovery || !monk} onClick={() => openMonk()}>Initiative</button>}
                 {canEdit && u.key === BARDIC_KEY && <button className="sh-mini" aria-label={BARDIC_KEY}
                   disabled={claimingRecovery || !bardicInspiration(c)}
                   onClick={() => { setCastError(""); setPeerlessGap(""); setBardFor({ id: channelId, sheet: c, slots }); }}>Öffnen</button>}
@@ -1987,13 +2037,18 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isSurge && !isSave && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
           })}
         </>
       )}
+      {monk?.old && <div className="sh-use sh-mind">
+        <div className="sh-use-name"><strong>Perfect Self</strong><small>Bei Initiative · 4 Ki Points bei leerem Vorrat</small></div>
+        {canEdit && <button className="sh-mini" aria-label="Monk-Initiative" disabled={claimingRecovery}
+          onClick={() => openMonk()}>Initiative</button>}
+      </div>}
       {wind?.mind && <div className="sh-use sh-mind">
         <div className="sh-use-name">
           <strong>Tactical Mind</strong>
@@ -2966,6 +3021,11 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           </div>
         </div>
       )}
+      {openingMonk && monkFor && canEdit && (
+        <MonkInitiativeDialog pool={openingMonk} initiative={monkFor.initiative} busy={claimingRecovery}
+          error={castError} close={() => setMonkFor(undefined)} choose={kind => void applyMonk(kind)} />
+      )}
+
       {inspiration && bardFor && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setBardFor(undefined); }}>
           <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={BARDIC_KEY} onClick={e => e.stopPropagation()}>
