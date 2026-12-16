@@ -505,3 +505,10 @@ Use the existing limited-use row, muted action and recovery labels, and
 compact Heilen button. Keep the amount and HP limits below the feature name
 so the counter and button fit together on mobile. Show actual HP gained
 and remaining uses in the standard healing toast.
+
+### Tireless
+Use the limited-use row for the Magic action and its formula. For existing
+temporary HP, reuse the tall bottom sheet and 36px HP amount with a muted
+label. Explain the previous amount and spent use above the paired keep and
+replace buttons. Show the exhaustion change in a centered line beneath HP
+during a Short Rest. No new colors, fonts or assets.

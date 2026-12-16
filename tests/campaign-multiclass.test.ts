@@ -162,3 +162,17 @@ test("2014 party recovery preserves daily uses and converts a legacy spent count
   assert.equal(db.writes.get(target)?.hitDiceUsed, 1);
   assert.equal(Object.hasOwn(db.writes.get(target)!, "hitDiceSpent"), false);
 });
+
+test("party Short Rests reduce only a revised Ranger's nonterminal exhaustion, without spending Tireless", async () => {
+  for (const [level, exhaustion, old, expected] of [[10, 3, false, 2], [9, 3, false, undefined],
+    [10, 0, false, undefined], [10, 6, false, undefined], [10, 3, true, undefined]] as const) {
+    seed({ ...ch, campaignId: "a", ruleset: old ? "5e-2014" : "5e-2024", exhaustion, level: level + 3,
+      usesUsed: { Tireless: 1 }, progression: { order: ["Fighter", "Ranger"], levels: { Fighter: 3, Ranger: level },
+        last: "Ranger", secondary: { Ranger: { features: [], spells: [] } } } });
+    assert.deepEqual(await api.restParty(camp, "short"), []);
+    const result = db.writes.get(target)!;
+    assert.equal(result.exhaustion, expected);
+    assert.equal(result.usesUsed, undefined);
+    assert.equal(result.tempHp, undefined);
+  }
+});

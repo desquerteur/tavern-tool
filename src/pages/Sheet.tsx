@@ -42,6 +42,8 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { TIRELESS_KEY, tireless } from "../rules/tireless";
+import { claimTireless, claimTirelessReplacement, tirelessPatch } from "../lib/tirelessPlay";
 import { WHOLENESS_KEY, wholeness } from "../rules/wholeness";
 import { claimWholeness, wholenessPatch } from "../lib/wholenessPlay";
 import { MonkInitiativeDialog } from "./MonkInitiativeDialog";
@@ -103,7 +105,7 @@ import {
   ARMOR_NAMES, BASIC_ACTIONS, DEMO_CASTER, parseWeapon,
   type SheetCharacter,
 } from "./sheetData";
-import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
+import { sheetClasses, hasPact, mixedDiceRest, rechargeLong, rechargeShort, tirelessRest } from "../rules/sheetProgression";
 import { multiclassResources } from "../rules/multiclassRecovery";
 import { DiceRecovery } from "../components/DiceRecovery";
 import { entryTraining } from "../rules/multiclass";
@@ -248,6 +250,7 @@ export default function Sheet() {
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
   const [peerlessGap, setPeerlessGap] = useState("");
+  const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
@@ -283,6 +286,7 @@ export default function Sheet() {
   useEffect(() => {
     setWizard(undefined);
     setMonkFor(undefined);
+    setTempOffer(undefined);
     setLoreDraft(undefined);
     setArcanumDraft(undefined);
     setInitiateDraft(undefined);
@@ -761,6 +765,7 @@ export default function Sheet() {
       options: arcaneRecoveryOptions(c), selected: arcaneSlots, update: setArcaneSlots, daily: R.id === "5e-2014" },
   ].map(choice => ({ ...choice, cost: Object.entries(choice.selected)
     .reduce((sum, [key, count]) => sum + Number(key) * count, 0) }));
+  const fatigueAfterShort = sheet === "short" ? tirelessRest(c).exhaustion : undefined;
   const restoration = sheet === "short" ? sorcerousRestoration(c) : undefined;
   const hasRecoveryOptions = !!restoration?.max || recoveryChoices.some(choice => choice.options.length > 0);
   const recoveringSlots = recoveryChoices.some(choice => choice.cost > 0);
@@ -833,6 +838,7 @@ export default function Sheet() {
       await saveRest(current => {
         const next = rechargeShort(current);
         return {
+          ...tirelessRest(current),
           ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 }, ...(!current.progression && { spellCasts: {} }) }),
           ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
         };
@@ -988,6 +994,7 @@ export default function Sheet() {
       if (mode !== "short") return {};
       const next = rechargeShort(current);
       return {
+        ...tirelessRest(current),
         ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
         ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 } }),
       };
@@ -1303,6 +1310,49 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       : rolled < mindNeeded ? "Weiterhin misslungen · Nutzung behalten" : "Erfolg · Nutzung verbraucht";
     announce(result, label, heal ? "hp" : "other");
     rollToast({ label, detail, total: result.total, kind: heal ? "heal" : undefined });
+  };
+  const tempOffer = pendingTempOffer?.id === channelId ? pendingTempOffer : undefined;
+  const endurance = tireless(c);
+  const rollTireless = async () => {
+    if (!canEdit || !endurance?.available || recoveryBusy.current || tempOffer) return;
+    const roll = rollDice("1d8" + fmtMod(endurance.wis));
+    const face = roll.rolls[0].value;
+    const total = Math.max(1, roll.total);
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    setCastError("");
+    try {
+      if (isDemo) patch(tirelessPatch(c, face));
+      else if (ownerUid) await claimTireless(characterRef(ownerUid, id), c, face);
+      else throw new Error("Charakter noch nicht geladen.");
+    } catch (e) {
+      showToast({ label: "Tireless nicht eingesetzt", detail: (e as Error).message });
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    announce({ ...roll, total }, "Tireless", "hp");
+    // Rolling consumes the use. Declining a replacement never refunds it.
+    if (c.tempHp > 0) setTempOffer({ id: channelId, sheet: c, face, total });
+    else rollToast({ label: "Tireless", total, detail: roll.expression + " · Temporäre HP erhalten" });
+  };
+  const replaceTireless = async () => {
+    if (!canEdit || !tempOffer || recoveryBusy.current || castError) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch({ tempHp: tempOffer.total });
+      else if (ownerUid) await claimTirelessReplacement(characterRef(ownerUid, id), tempOffer.sheet, tempOffer.face);
+      else throw new Error("Charakter noch nicht geladen.");
+      setTempOffer(undefined);
+      showToast({ label: "Tireless", total: tempOffer.total, detail: "Temporäre HP ersetzt" });
+    } catch (e) {
+      setCastError((e as Error).message || "Temporäre HP konnten nicht ersetzt werden.");
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
   };
   const body = wholeness(c);
   const bodyHeal = !body ? "" : body.old ? 3 * body.level + " HP" : "1d" + body.die + fmtMod(body.wis);
@@ -2012,6 +2062,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             const grant = classGrants.find(g => g.key === u.key);
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
+            const isTireless = u.key === TIRELESS_KEY;
             const isBody = u.key === WHOLENESS_KEY;
             const isHands = u.key === "Lay on Hands";
             const isChannel = channel?.key === u.key;
@@ -2022,6 +2073,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 <div className="sh-use-name">
                   <strong>{u.name}</strong>
                   <small>{u.note} · {resetLabel(u.reset)}</small>
+                  {isTireless && endurance && <small>Magic-Aktion · 1d8{fmtMod(endurance.wis)} · mindestens 1 temp. HP</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && " HP · mindestens 1 HP"}
                     {c.currentHp === 0 ? " · Bei 0 HP nicht verfügbar" : c.currentHp >= effectiveMaxHp ? " · HP voll" : ""}</small>}
                   {u.key === WIND_KEY && shift && <small>{shift}</small>}
@@ -2050,6 +2102,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>Zum Zauber</button>}
+                {canEdit && isTireless && <button className="sh-mini" aria-label="Tireless einsetzen"
+                  disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>Einsetzen</button>}
                 {canEdit && isBody && <button className="sh-mini" aria-label="Wholeness of Body heilen"
                   disabled={claimingRecovery || !body?.available} onClick={() => void healBody()}>Heilen</button>}
                 {canEdit && u.key === METABOLISM_KEY && <button className="sh-mini" aria-label="Monk-Initiative"
@@ -2072,7 +2126,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   1d10+{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>Nutzen</button>}
               </div>
             );
@@ -2754,6 +2808,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           <div className="sh-sheet tall" role="dialog" aria-label="Kurze Rast" onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>Kurze Rast · {shortLabel}</h3><button className="sh-x" aria-label="Schließen" disabled={shortRestBusy || hunterBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} HP</div>
+            {fatigueAfterShort !== undefined && <p className="sh-center-text">Tireless · Exhaustion: {exhaustion} → {fatigueAfterShort}</p>}
             <p className="muted sh-center-text">Hit Dice übrig: <strong>{diceLabel ?? `${c.level - hitDiceUsed}/${c.level} · d${hitDie}`}</strong> (CON {fmtMod(mod(abil.con))})</p>
             {dice && !!c.pendingHitDiceRecovery ? <p>Wähle zuerst im Charakterbogen aus, welche Hit Dice zurückkehren.</p>
               : Object.entries(dice?.pools ?? { [hitDie]: c.level }).map(([size, total]) =>
@@ -3056,6 +3111,21 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           </div>
         </div>
       )}
+      {tempOffer && canEdit && (
+        <div className="sh-sheet-backdrop">
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label="Tireless">
+            <div className="sh-sheet-head"><h3>Tireless</h3></div>
+            <div className="sh-sheet-hp"><strong data-testid="tireless-amount">{tempOffer.total}</strong> neue temporäre HP</div>
+            <p>Du hattest {tempOffer.sheet.tempHp} temporäre HP. Die Werte werden nicht addiert. Die Nutzung ist bereits verbraucht.</p>
+            {castError && <p className="sh-error" role="alert">{castError}</p>}
+            <div className="sh-sheet-btns">
+              <button disabled={claimingRecovery} onClick={() => setTempOffer(undefined)}>Behalten</button>
+              <button className="primary" disabled={claimingRecovery || !!castError} onClick={() => void replaceTireless()}>Ersetzen</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {openingMonk && monkFor && canEdit && (
         <MonkInitiativeDialog pool={openingMonk} initiative={monkFor.initiative} busy={claimingRecovery}
           error={castError} close={() => setMonkFor(undefined)} choose={kind => void applyMonk(kind)} />

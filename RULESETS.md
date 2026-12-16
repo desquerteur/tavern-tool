@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -964,3 +964,27 @@ counter. Long Rests clear it, including group rests and mixed Hit Dice choices.
 
 Tests: `wholeness`, `class-resources`, `multiclass-rules`,
 `scripts/wholeness-e2e.mjs`.
+
+## Tireless
+
+At Ranger level 10 in 2024 (SRD 5.2.1, Ranger), **Tireless** in Actions
+uses a Magic action to grant 1d8 + effective Wisdom modifier temporary HP,
+minimum one. The modifier also sets the number of uses per Long Rest,
+minimum one. Only Ranger levels count, including on secondary tracks.
+
+The roll spends one use. With no temporary HP the grant is immediate.
+Otherwise **Behalten** keeps the existing value and **Ersetzen** replaces it;
+the values never stack. Leaving the sheet without accepting keeps the old
+value and the use remains spent. A conflicting change to health, equipment
+or the counter can prevent replacement. Correct exceptional cases manually
+using the HP dialog and resource boxes.
+
+Finishing a Short Rest independently reduces Exhaustion by one (levels
+1–5). This includes party rests, Hunter choices and individual spell or
+Sorcery Point recovery. Spending a Hit Die alone is not finishing a rest.
+The action does not spend a Hit Die, and a Short Rest does not recover
+Tireless uses. Long Rests use the normal recovery rules, not a second
+Tireless reduction. No 2014 Ranger receives either benefit.
+
+Tests: `tireless`, `campaign-multiclass`, `sorcerous-restoration`,
+`multiclass-rules`, `scripts/tireless-e2e.mjs`.

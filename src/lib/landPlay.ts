@@ -1,3 +1,4 @@
+import { tirelessRest } from "../rules/sheetProgression";
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverRestSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
 import { getRules } from "../rules";
@@ -7,6 +8,7 @@ import type { Campaign, Character } from "./types";
 import type { CampaignSettings } from "./campaigns";
 
 type LandSheet = Character & {
+  exhaustion?: number;
   usesUsed?: Record<string, number>;
   spellCasts?: Record<string, number>;
   concentration?: string;
@@ -145,6 +147,7 @@ export function recoveryRestPatch(
   const slotsUsed = land || arcane ? recoverRestSlots(current, choice, arcaneChoice)
     : { ...current.slotsUsed, ...(current.progression?.levels.Warlock && { pact: 0 }) };
   return {
+    ...tirelessRest(current),
     slotsUsed,
     usesUsed: {
       ...current.usesUsed, ...resetShortUses(current),

@@ -436,7 +436,9 @@ service cloud.firestore {
       }
       function hunterShortRest(before, after, field) {
         let keys = changed();
-        return keys.hasOnly([field,'hunterRestAt','updatedAt','usesUsed','slotsUsed'])
+        return keys.hasOnly([field,'hunterRestAt','updatedAt','usesUsed','slotsUsed','exhaustion'])
+          && (!('exhaustion' in keys) || (before.get('progression',{}).get('levels',{}).get('Ranger',before.level) >= 10
+            && before.exhaustion in [1,2,3,4,5] && after.exhaustion == before.exhaustion - 1))
           && (!('usesUsed' in keys) || hunterRestUses(before, after.usesUsed))
           && (!('slotsUsed' in keys) || ('Warlock' in before.get('progression',{}).get('levels',{})
             && after.slotsUsed.pact == 0

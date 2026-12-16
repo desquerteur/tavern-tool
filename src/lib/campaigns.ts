@@ -3,7 +3,7 @@ import { revisedLandTrack } from "../rules/druidLand";
 import { getRuleset, loadRules, meetsMulticlass } from "../rules";
 import { MULTICLASS_REQ } from "../rules/common";
 import { classLevels, type AdvancementPolicy } from "../rules/multiclass";
-import { hasPact, mixedDiceRest, rechargeLong, rechargeShort } from "../rules/sheetProgression";
+import { hasPact, mixedDiceRest, rechargeLong, rechargeShort, tirelessRest } from "../rules/sheetProgression";
 import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
   query, runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where,
@@ -734,6 +734,7 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
         const patch: Record<string, unknown> = { updatedAt: Date.now() };
         if (kind === "short") {
           if (ch.slotsUsed?.pact && hasPact(ch)) patch.slotsUsed = { ...ch.slotsUsed, pact: 0 };
+          Object.assign(patch, tirelessRest(ch));
           const recharge = rechargeShort(ch);
           if (Object.keys(recharge).length) patch.usesUsed = { ...ch.usesUsed, ...recharge };
         } else {

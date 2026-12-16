@@ -509,6 +509,21 @@ const secondaryHunter = (ranger, fighter = 4) => ({
   slotsUsed: { pact: 1, 1: 1 },
 });
 
+test("Hunter Short Rest permits one Tireless step for Ranger 10, including secondary tracks", async () => {
+  for (const primary of [true, false]) {
+    const make = level => primary ? { ...base, className: "Ranger", level, ruleset: "5e-2024",
+      subclass: "Hunter", hunterChoices: hunterSwap } : secondaryHunter(level);
+    const rest = { hunterRestAt: serverTimestamp(), exhaustion: 2 };
+    await seed({ ...make(9), exhaustion: 3 });
+    await deny(patch(rest));
+    await seed({ ...make(10), exhaustion: 6 });
+    await deny(patch({ ...rest, exhaustion: 5 }));
+    await seed({ ...make(10), exhaustion: 3 });
+    for (const exhaustion of [0, 1, 4, deleteField()]) await deny(patch({ ...rest, exhaustion }));
+    await allow(patch(rest));
+  }
+});
+
 test("secondary Hunter short rest isolates the Ranger row, class level and recharge", async () => {
   await seed(secondaryHunter(3));
   const picks = { prey: hunterSwap.prey };

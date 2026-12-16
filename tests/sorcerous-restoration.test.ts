@@ -108,3 +108,12 @@ test("the live transaction validates all three claims together on the latest she
   await assert.rejects(finishLandRecoveryRest(target, "player", null, {}, rechargeShort, {}, 1));
   assert.equal(db.writes, 1);
 });
+
+test("a single Short Rest can apply Tireless alongside Sorcerous Restoration", () => {
+  const c = { ...sorcerer, level: 15, exhaustion: 1, usesUsed: { [points]: 3, Tireless: 2 },
+    progression: { order: ["Sorcerer", "Ranger"], levels: { Sorcerer: 5, Ranger: 10 },
+      last: "Ranger", secondary: { Ranger: { features: [], spells: [] } } } };
+  const result = recoveryRestPatch(c, {}, rechargeShort, {}, 2);
+  assert.equal(result.exhaustion, 0);
+  assert.deepEqual(result.usesUsed, { [points]: 1, Tireless: 2, [restoration]: 1 });
+});

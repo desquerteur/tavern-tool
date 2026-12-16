@@ -1,3 +1,4 @@
+import { getRuleset } from "./index";
 import type { Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
@@ -32,4 +33,17 @@ export function mixedDiceRest(c: PlaySheet, rules: RulesEngine, mode: "all" | "h
   const hitDiceSpent = dice.needsChoice ? dice.spent : dice.recover();
   return { hitDiceSpent, hitDiceUsed: Object.values(hitDiceSpent).reduce((a, b) => a + b, 0),
     pendingHitDiceRecovery: dice.needsChoice ? dice.recoverable : 0 };
+}
+
+/** SRD 5.2.1: finishing a Short Rest reduces Exhaustion independently of the Magic action. */
+export function tirelessRest(c: Pick<Character, "level" | "className" | "ruleset" | "progression"> & { exhaustion?: number }): { exhaustion?: number } {
+  const fatigue = c.exhaustion ?? 0;
+  if (getRuleset(c) !== "5e-2024" || !Number.isInteger(fatigue) || fatigue < 1 || fatigue >= 6
+    || (c.className !== "Ranger" && !c.progression?.levels?.Ranger)) return {};
+  try {
+    if (classLevels(c).some(t => t.className === "Ranger" && t.level >= 10)) return { exhaustion: fatigue - 1 };
+  } catch {
+    // Invalid progression must not grant features based on the total level.
+  }
+  return {};
 }
