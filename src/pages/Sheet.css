@@ -410,3 +410,12 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-mind .sh-mini, .sh-turn .sh-mini { min-height: 44px; }
 .sh-slotpick.sh-reroll { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .sh-reroll strong { font-size: 18px; }
+.sh-hp-change > * { flex-shrink: 0; }
+.sh-hp-change p { margin: 0; font-size: 14px; }
+.sh-hp-preview { text-align: center; color: var(--gold); }
+.sh-hp-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sh-hp-line small, .sh-hp-line label { color: var(--muted); font-size: 13px; }
+.sh-hp-line button { min-height: 44px; }
+.sh-hp-critical { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.sh-hp-critical input { width: 20px; height: 20px; accent-color: var(--accent); }
+.sh-hp-line input { min-width: 0; width: 100%; }

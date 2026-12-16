@@ -478,3 +478,10 @@ turn-start heading. Reuse the two-column Tactical Mind row with a flexible
 label, 12px muted guidance and a 44px minimum action target. Keep Defy Death,
 exhaustion and terminal status inside the existing death-save panel. Show the
 optional critical-hit move in the roll toast. No new fonts, colors or assets.
+
+### Hit point changes
+Use the existing scrollable tall HP sheet. Place the 14px gold damage
+preview above the paired Heal and Damage actions. Show a 20px accent
+checkbox in a 44px critical-hit row only at zero HP. Separate stabilization,
+absolute correction and temporary HP with line-color borders, 10px top
+padding, 12px grid gaps, muted 13px labels and 44px minimum buttons.

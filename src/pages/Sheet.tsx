@@ -42,6 +42,9 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { HitPointDialog } from "./HitPointDialog";
+import { hpPatch } from "../rules/hitPointChange";
+import { claimHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
@@ -189,7 +192,6 @@ export default function Sheet() {
   const [restSlots, setRestSlots] = useState<Record<string, number>>({});
   const [shortRestBusy, setShortRestBusy] = useState(false);
   const [shortRestError, setShortRestError] = useState("");
-  const [amount, setAmount] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [prepDraft, setPrepDraft] = useState<{ expected: Sheet; track: PreparationClass }>();
@@ -576,20 +578,6 @@ export default function Sheet() {
 
   const healBy = (n: number, extra: Partial<Sheet> = {}) =>
     patch({ currentHp: Math.min(effectiveMaxHp, c.currentHp + n), ...(c.currentHp === 0 && n > 0 ? { deathSaves: { success: 0, fail: 0 } } : {}), ...extra });
-
-  const amountNum = Math.max(0, Math.floor(Number(amount) || 0));
-  // Damage consumes temporary Hit Points first.
-  const damage = () => {
-    if (!amountNum) return;
-    const absorbed = Math.min(tempHp, amountNum);
-    patch({ tempHp: tempHp - absorbed, currentHp: Math.max(0, c.currentHp - (amountNum - absorbed)) });
-    setAmount(""); setSheet("");
-  };
-  const heal = () => {
-    if (!amountNum) return;
-    healBy(amountNum);
-    setAmount(""); setSheet("");
-  };
 
   const applySurvival = async (choice: "heroic" | "rally" | "death") => {
     if (!canEdit || recoveryBusy.current) return;
@@ -2656,22 +2644,12 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       </div>
 
       {sheet === "hp" && canEdit && (
-        <div className="sh-sheet-backdrop" onClick={() => setSheet("")}>
-          <div className="sh-sheet" role="dialog" aria-label="Hit Points ändern" onClick={(e) => e.stopPropagation()}>
-            <div className="sh-sheet-head"><h3>Hit Points</h3><button className="sh-x" aria-label="Schließen" onClick={() => setSheet("")}>×</button></div>
-            <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp}{tempHp > 0 && <span className="sh-temp"> +{tempHp} temp</span>}</div>
-            <input type="number" inputMode="numeric" min={0} autoFocus value={amount} placeholder="Betrag"
-              aria-label="Betrag" onChange={(e) => setAmount(e.target.value)} />
-            <div className="sh-sheet-btns">
-              <button className="sh-heal" onClick={heal} disabled={!amountNum}>Heal</button>
-              <button className="sh-dmg" onClick={damage} disabled={!amountNum}>Damage</button>
-            </div>
-            <label className="sh-temp-edit">Temporary Hit Points
-              <input type="number" inputMode="numeric" min={0} value={tempHp}
-                onChange={(e) => patch({ tempHp: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
-            </label>
-          </div>
-        </div>
+        <HitPointDialog key={channelId} current={c} rules={R} close={() => setSheet("")}
+          commit={async (expected, action) => {
+            if (isDemo) patch(hpPatch(c, R, action));
+            else if (ownerUid) await claimHpChange(characterRef(ownerUid, id), expected, R, action);
+            else throw new Error("Charakter noch nicht geladen.");
+          }} />
       )}
 
       {sheet === "short" && canEdit && (

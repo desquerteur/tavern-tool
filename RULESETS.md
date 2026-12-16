@@ -862,11 +862,33 @@ The sheet does not infer a new turn from page loads or the initiative tracker.
   bonuses. Legacy exhaustion 3–5 imposes disadvantage; revised exhaustion
   subtracts twice the level. Exhaustion 6 precludes a roll.
 - Three successes mark Stable on existing sheets (three filled boxes,
-  failures cleared); healing from zero clears the counters. Damage at zero
-  and instant death are not adjudicated by this roll.
+  failures cleared); healing from zero clears the counters. See the HP dialog below for damage at zero and massive damage.
 - Live sheets commit the result before announcing it. A campaign that marks
   death saves private receives no shared roll-log entry for that save. The
   roller still sees the result, and sheet readers still see HP and counters.
   This does not create a separate private log for the DM.
 
 Tests: `champion-survival`, `survival-play`, `scripts/champion-survival-e2e.mjs`.
+
+## Damage and stabilization
+
+SRD 5.1 pp. 97–99 and 5.2.1 pp. 17–18. Tap the HP panel. Enter the final
+damage for **one** source after applying reductions. Temporary HP absorb
+damage before HP loss. Dropping from positive HP to zero does not itself
+mark a failed save; remaining damage at least equal to the effective HP
+maximum is fatal. At zero, a hit adds one failure (two on a critical hit)
+and ends stability. Damage equal to or above the maximum at zero is fatal.
+The sheet treats damage taken at zero as a trigger even when temporary HP
+absorb the entire loss. Use corrections for a different table ruling.
+
+After a successful check or other stabilizing effect, choose Stabilisieren.
+The helper makes the Medicine check; the sheet does not roll it for them.
+The three-success marker pauses further saves. Recovery after 1d4 hours
+is timed by the table. Temporary HP replace the old value without healing.
+HP setzen sets an absolute value and clears the save markers for corrections
+or revival; it does not remove exhaustion. Regular healing in this dialog
+does not revive a dead character. Changes use the opening HP snapshot and
+reject stale submissions. Other effects such as death prevention, resistance,
+knockouts and concentration checks remain with the table.
+
+Tests: `hit-point-change`, `scripts/hit-point-change-e2e.mjs`.
