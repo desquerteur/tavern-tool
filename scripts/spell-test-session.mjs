@@ -40,7 +40,19 @@ async function login(email, width) {
   const p = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, serviceWorkers: "block", isMobile: width <= 390, hasTouch: width <= 390 });
   p.setDefaultTimeout(25000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
-  p.on("dialog", dialog => dialog.accept());
+  // Older recovery tests automatically accepted native rest prompts. Keep that
+  // convention only for simple rests. The dialog suite tests user choices explicitly.
+  if (!process.argv[1].endsWith("app-dialogs-e2e.mjs")) {
+    await p.addInitScript(() => {
+      new MutationObserver(records => {
+        for (const record of records) for (const panel of record.addedNodes) {
+          if (!(panel instanceof HTMLDialogElement) || !panel.matches(".tt-confirm[open]")) continue;
+          const action = panel.querySelector("button.primary");
+          if (["Lange Rast", "Long Rest", "Short Rest"].includes(action?.textContent)) action.click();
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+  }
   p.on("pageerror", e => errors.push(e.message));
   await p.goto(base + "/login?next=/characters");
   await p.locator("input[type=email]").fill(email);

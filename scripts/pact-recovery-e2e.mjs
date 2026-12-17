@@ -85,11 +85,9 @@ async function recover(page, sheet, remaining) {
   const amount = count(sheet.initial.slotsUsed, "pact") - remaining;
   await row(page, sheet.key).getByText("+" + amount + " zurück").waitFor();
   await shot(page, "pact-" + sheet.id, row(page, sheet.key));
-  // The shared session accepts native dialogs; ensure the rite actually requests confirmation.
-  let type;
-  page.once("dialog", dialog => { type = dialog.type(); });
   await button.click();
-  assert.equal(type, "confirm");
+  const confirm = page.getByRole("dialog", { name: "Ritual abschließen", exact: true });
+  await b(confirm, "Ritual abschließen").click();
   await persisted(sheet, remaining, 1);
   await page.reload();
   await button.waitFor();
@@ -136,6 +134,7 @@ try {
     await b(desktop, "Slot Grad 1 1 frei").click();
     await b(desktop, "Slot Grad 1 1 verbraucht").waitFor();
     await action(mobile, cunning).click();
+    await b(mobile.locator("dialog.tt-confirm"), "Ritual abschließen").click();
     await persisted(party, 0, 1, true); // Capped at the one spent slot.
   } finally {
     await desktop.context().setOffline(false);

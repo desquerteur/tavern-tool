@@ -554,3 +554,10 @@ The catalog and inventory picker use the same secondary button and dark in-app d
 Center the 460px panel with 12px minimum side clearance, 18px padding and a 65% black backdrop.
 Use the existing heading font, deep surface, border and shadow tokens, 14px field spacing,
 16px inputs and 44px actions. Keep the primary action last and the private review notice visible.
+
+### In-app confirmations
+Use a centered, top-layer panel matching the HP dialog: 440px maximum, 12px minimum side clearance,
+20px padding, deep background, standard large radius and heading font. Limit height to 88dvh.
+Dim the page by 65%. Never place focus on destructive actions: focus Cancel and restore focus on close.
+Wrap 44px actions with a 10px gap. Removal actions use #ffb3ad on #481e21 with a #a53b38 border.
+Preserve line breaks and wrap long names; render user content only as text.

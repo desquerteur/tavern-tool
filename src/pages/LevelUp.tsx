@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { SkilledChoice } from "../components/SkilledChoice";
 import { isSkill, lessonInput, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../rules/skilled";
 import { WarriorStyle } from "../components/WarriorStyle";
@@ -143,6 +144,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   // ---- choices ----
   const [rolled, setRolled] = useState<number>();
   const [rolling, setRolling] = useState(false);
+  const ask = useConfirm([root, c, rolled, rolling, mode]);
   const [subclassId, setSubclassId] = useState<string>();
   const [hunterDraft, setHunterDraft] = useState<HunterChoices>();
   const [terrain, setTerrain] = useState<LandTerrain | undefined>(c.landTerrain);
@@ -551,8 +553,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   };
 
   const touched = !!warrior?.changed || !!fighter?.changed || !!orderEdit || !!powerEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || initiateChanges.length > 0 || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
-  const close = () => {
-    if (touched && !window.confirm(`Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`)) return;
+  const close = async () => {
+    if (touched && !await ask("Auswahl verwerfen", `Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`, true)) return;
     p.onClose();
   };
 
@@ -987,8 +989,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       </div>
       <div className="lu-bar">
         {stepIdx === 0 && p.onReselect && (!p.lockHp || rolled === undefined)
-          ? <button disabled={rolling} onClick={() => {
-              if (!touched || window.confirm("Klasse wechseln und bisherige Auswahl verwerfen?")) p.onReselect?.();
+          ? <button disabled={rolling} onClick={async () => {
+              if (!touched || await ask("Klasse wechseln", "Klasse wechseln und bisherige Auswahl verwerfen?", true)) p.onReselect?.();
             }}>Klassenwahl</button>
           : <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? "Abbrechen" : "Zurück"}</button>}
         <span className="bld-bar-pos">{stepIdx + 1}/{steps.length}</span>

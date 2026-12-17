@@ -1,0 +1,12 @@
+.tt-confirm {
+  width: min(440px, calc(100vw - 24px)); max-height: 88dvh; overflow-y: auto;
+  margin: auto; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--bg-deep); color: var(--text); box-shadow: var(--shadow);
+  overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+.tt-confirm::backdrop { background: rgb(0 0 0 / 65%); }
+.tt-confirm h2 { font: 700 1.3rem var(--font-head); margin: 0; }
+.tt-confirm p { white-space: pre-line; line-height: 1.5; margin: 12px 0 20px; }
+.tt-confirm > div { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.tt-confirm button { min-height: 44px; flex: 1 1 auto; }
+.tt-confirm .danger { color: #ffb3ad; border-color: #a53b38; background: #481e21; }

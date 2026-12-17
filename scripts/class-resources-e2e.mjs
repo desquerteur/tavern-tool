@@ -36,7 +36,6 @@ async function account(kind, width) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width <= 390, hasTouch: width <= 390 });
   p.setDefaultTimeout(10000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
-  p.on("dialog", dialog => dialog.accept());
   await p.addInitScript(() => localStorage.setItem("tavern.diceAnim", JSON.stringify({ anim: "off", sound: false })));
   p.on("pageerror", e => errors.push(e.message));
   const email = `resources-${kind}-${run}@example.test`;
@@ -106,6 +105,7 @@ try {
     await persisted(doc(solo), player, d => amount(d, "Second Wind") === (old ? 0 : 1)
       && !amount(d, "Action Surge") && amount(d, "Indomitable") === 1 && amount(d, "custom.points") === 9);
     await b(mobile, "☀ Lange Rast").click();
+    await b(mobile.locator("dialog.tt-confirm"), "Lange Rast").click();
     const saved = await persisted(doc(solo), player, d => !amount(d, "Second Wind") && !amount(d, "Indomitable")
       && amount(d, "custom.points") === 9 && Number(d.currentHp.integerValue) === 80);
     assert.equal(saved.notes.stringValue, "Keep");
@@ -123,6 +123,7 @@ try {
     assert(await b(mobile, "☀ Lange Rast").isDisabled());
     await desk.goto(base + "/campaigns/" + cid);
     await b(desk, "Short Rest").click();
+    await b(desk.locator("dialog.tt-confirm"), "Short Rest").click();
     await desk.getByText("Short Rest für die Gruppe ausgeführt").waitFor();
     await persisted(doc(group), player, d => amount(d, "Second Wind") === (old ? 0 : 3)
       && !amount(d, "Action Surge") && amount(d, "Indomitable") === 1 && amount(d, "custom.points") === 9);
@@ -131,6 +132,7 @@ try {
     assert.equal(await wind.locator(".sh-box.on").count(), old ? 0 : 3);
     await shot(mobile, ruleset + "-dm-short-390");
     await b(desk, "Long Rest").click();
+    await b(desk.locator("dialog.tt-confirm"), "Long Rest").click();
     await desk.getByText("Long Rest für die Gruppe ausgeführt").waitFor();
     await persisted(doc(group), player, d => !amount(d, "Second Wind") && !amount(d, "Indomitable") && amount(d, "custom.points") === 9);
     await mobile.reload();

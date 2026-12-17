@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { pactRecovery, pactRecoveryPatch } from "../rules/pactRecovery";
 import { claimPactRecovery } from "../lib/pactRecoveryPlay";
 import { SpellPreparation, type PreparationClass } from "./SpellPreparation";
@@ -291,6 +292,7 @@ export default function Sheet() {
   const [settingsCampaign, setSettingsCampaign] = useState<string>();
   const [campLevel, setCampLevel] = useState<number>();
   const [dmRolls, setDmRolls] = useState<RollRecord[]>([]);
+  const ask = useConfirm([ownerUid, user?.uid, id, c, settings, campOwner, sheet, lvlDraft, dmRolls]);
   const [changeLog, setChangeLog] = useState<HistoryEntry[]>([]);
   const [homebrew, setHomebrew] = useState<ContentEntry[]>([]);
   const toastTimer = useRef<number>(undefined);
@@ -748,8 +750,8 @@ export default function Sheet() {
     setSheet("");
   };
   /** Closing the spell sheet during a level-up asks before dropping it. */
-  const closeManage = () => {
-    if (lvlDraft && !window.confirm("Level Up abbrechen? Ohne „Level Up abschließen“ wird nichts gespeichert.")) return;
+  const closeManage = async () => {
+    if (lvlDraft && !await ask("Auswahl verwerfen", "Level Up abbrechen? Ohne „Level Up abschließen“ wird nichts gespeichert.", true)) return;
     setLvlDraft(null);
     setSheet("");
   };
@@ -764,9 +766,9 @@ export default function Sheet() {
     if (!pending || !ownerUid || !id || !user) return;
     rejectPendingEdit(ownerUid, id, pending, user.uid, dmName).catch((e: Error) => setError(e.message));
   };
-  const resetPlayerRolls = (list: RollRecord[]) => {
+  const resetPlayerRolls = async (list: RollRecord[]) => {
     if (!campaignId || !paramUid || !list.length) return;
-    if (!window.confirm(`${list.length === 1 ? "Diesen Wurf" : `${list.length} Würfe`} zurücksetzen? Der Spieler darf dann genau einmal neu würfeln; das alte Ergebnis bleibt im Verlauf.`)) return;
+    if (!await ask("Zurücksetzen", `${list.length === 1 ? "Diesen Wurf" : `${list.length} Würfe`} zurücksetzen? Der Spieler darf dann genau einmal neu würfeln; das alte Ergebnis bleibt im Verlauf.`, true)) return;
     resetRolls(campaignId, paramUid, list).catch((e: Error) => setError(e.message));
   };
   const withdrawPending = () => patch({ pendingEdit: null });
@@ -998,12 +1000,14 @@ export default function Sheet() {
     ? { label: "Hunter-Optionen", open: () => { prepareHunterChoice(); setHunterDialog("long"); } }
     : canChooseLand ? { label: "Circle of the Land", open: () => openLand("rest") }
     : activeMasteries.length > 0 && !isDm ? { label: "Weapon Mastery", open: () => openMastery("rest") } : undefined;
-  const longRest = () => {
+  const longRest = async () => {
     if (!mayRest) return;
     setMenuOpen(false);
     if (wizardRestChoices(c)) { setWizardRest(c); return; }
     if (restAlternative) { restAlternative.open(); return; }
-    if (!window.confirm(restText)) return;
+    const recovery = longRestHp === "all" ? "alle Trefferpunkte" : "bis zur Hälfte deiner maximalen Trefferpunkte";
+    const dice = longRestHitDice === "all" ? "alle Trefferwürfel" : "die Hälfte deiner Trefferwürfel";
+    if (!await ask("Lange Rast", `Dauer: ${longLabel}. Du erhältst ${recovery}, ${dice} und alle Zauberplätze zurück. Temporäre Trefferpunkte und Konzentration enden.`)) return;
     void saveLongRest().then(restToast).catch((err: Error) => setError(err.message));
   };
   const finishHunterChoice = async (mode: "short" | "long" | "repair") => {
@@ -1117,7 +1121,7 @@ export default function Sheet() {
   const performRite = async () => {
     if (!canEdit || pactBusy || !rite || !rite.amount || rite.used) return;
     const gain = rite.amount === 1 ? "1 Pact Slot" : `${rite.amount} Pact Slots`;
-    if (!window.confirm(`${rite.key}: Hast du das einminütige Ritual beendet?
+    if (!await ask("Ritual abschließen", `${rite.key}: Hast du das einminütige Ritual beendet?
 ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauchen?`)) return;
     setPactBusy(true);
     try {
@@ -1177,7 +1181,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
 
   async function remove() {
     setMenuOpen(false);
-    if (!ownerUid || !window.confirm(`„${c!.name}“ wirklich löschen?`)) return;
+    if (!ownerUid || !await ask("Charakter löschen", `„${c!.name}“ wirklich löschen?`, true)) return;
     await removeCharacter(ownerUid, id!);
     navigate("/characters");
   }

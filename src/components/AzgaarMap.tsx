@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 // Full-screen world map: self-hosted Azgaar's Fantasy Map Generator (MIT, public/azgaar/) in a same-origin
 // iframe. Azgaar's own tab menu is hidden (public/azgaar/tavern/, see AZGAAR-PATCHES.md); Tavern Tool shows
 // its controls instead, ordered by what a DM does: Erstellen → Ebenen → Bearbeiten → Stil → Kampagne.
@@ -92,6 +93,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   const [style, setStyle] = useState("default");
   const [info, setInfo] = useState({ seed: "", world: "" });
   const mapSince = useRef(0);
+  const ask = useConfirm([ready, busy, sizeId, seed, presetId, pins]);
   // Kampagne
   const [campaignList, setCampaigns] = useState<CampaignDoc[]>([]);
   const [sel, setSel] = useState<string>(campaignId ?? ME);
@@ -200,7 +202,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
 
   const generate = async () => {
     if (Date.now() - mapSince.current > 60_000
-      && !window.confirm("Neue Karte erzeugen? Nicht gespeicherte Änderungen an der aktuellen Karte gehen verloren.")) return;
+      && !await ask("Karte neu erzeugen", "Neue Karte erzeugen? Nicht gespeicherte Änderungen an der aktuellen Karte gehen verloren.", true)) return;
     const size = MAP_SIZES.find((s) => s.id === sizeId) ?? MAP_SIZES[0];
     if (!isDesktop()) setOpen(false);
     setStatus(null);

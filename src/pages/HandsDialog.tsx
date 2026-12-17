@@ -9,7 +9,7 @@ type Props = {
   confirm: (choice: HandsChoice) => void;
 };
 
-export function HandsDialog({ pool, busy, error, close, confirm }: Props) {
+export function HandsDialog({ pool, busy, error, close, confirm: applyChoice }: Props) {
   const [self, setSelf] = useState(false);
   const [amount, setAmount] = useState("");
   const [diseases, setDiseases] = useState("");
@@ -63,7 +63,7 @@ export function HandsDialog({ pool, busy, error, close, confirm }: Props) {
         </fieldset>
         <strong aria-live="polite">Heilvorrat: {remaining}/{pool.max}{cost ? " → " + (remaining - cost) + " übrig" : ""}</strong>
         {(error || invalid) && <p className="sh-error" role="alert">{error ? error + " Schließe Lay on Hands und öffne es erneut." : invalid}</p>}
-        <button className="sh-heal" disabled={busy || !!error || !cost || !!invalid} onClick={() => confirm(choice)}>Bestätigen</button>
+        <button className="sh-heal" disabled={busy || !!error || !cost || !!invalid} onClick={() => applyChoice(choice)}>Bestätigen</button>
       </div>
     </div>
   );

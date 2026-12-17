@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, where } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -183,6 +184,7 @@ export default function Maps() {
   const [campaigns, setCampaigns] = useState<{ id: string; name: string }[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [saved, setSaved] = useState<SavedMap[]>([]);
+  const ask = useConfirm([user?.uid, campaignId, saved]);
   const [name, setName] = useState("");
   const [status, setStatus] = useState("");
 
@@ -252,7 +254,7 @@ export default function Maps() {
   };
 
   const remove = async (m: SavedMap) => {
-    if (!m.id || !window.confirm(`Karte „${m.name}“ löschen?`)) return;
+    if (!m.id || !await ask("Karte löschen", `Karte „${m.name}“ löschen?`, true)) return;
     try { await deleteDoc(doc(db, path, m.id)); }
     catch (e) { setStatus(`Löschen fehlgeschlagen: ${(e as Error).message}`); }
   };

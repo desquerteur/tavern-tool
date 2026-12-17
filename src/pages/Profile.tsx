@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { isFeedbackAdmin } from "../lib/feedback";
@@ -197,11 +198,14 @@ function LinkGoogle({ user, onDone }: { user: User; onDone: () => void }) {
 }
 
 function UnlinkButton({ user, providerId, onDone }: { user: User; providerId: string; onDone: () => void }) {
+  const ask = useConfirm([user.uid, providerId, user.providerData]);
+  const [unlinkError, setUnlinkError] = useState("");
   const go = async () => {
-    if (!confirm("Diese Anmeldemethode wirklich entfernen?")) return;
-    try { await unlink(user, providerId); onDone(); } catch (err) { alert(authError(err)); }
+    if (!await ask("Methode entfernen", "Diese Anmeldemethode wirklich entfernen?", true)) return;
+    try { await unlink(user, providerId); onDone(); } catch (err) { setUnlinkError(authError(err)); }
   };
-  return <button type="button" className="ghost method-remove" onClick={go}>Entfernen</button>;
+  return <><button type="button" className="ghost method-remove" onClick={go}>Entfernen</button>
+    {unlinkError && <span role="alert">{unlinkError}</span>}</>;
 }
 
 /** Add an email+password or phone+password login to a Google-only account. */

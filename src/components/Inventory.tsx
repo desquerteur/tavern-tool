@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import ItemRequest from "../components/ItemRequest";
 import { statLine } from "../lib/itemStats";
 // Inventory tab of the character sheet: structured items (SRD presets and custom items) with
@@ -57,6 +58,7 @@ interface Props {
 }
 
 export default function Inventory({ edition, items, legacy, catalog, needCatalog, canEdit, legacyIcon, acLine, onItems, onLegacy, onBoth }: Props) {
+  const ask = useConfirm([edition, items, canEdit]);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | "new">();
   const [open, setOpen] = useState<string>();
@@ -87,8 +89,8 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
     update(item.id, { attuned: item.attuned ? undefined : true, ...(!item.attuned && { equipped: true }) },
       `${item.name} ${item.attuned ? "nicht mehr eingestimmt" : "eingestimmt"}`);
   };
-  const remove = (item: InventoryItem) => {
-    if (!window.confirm(`„${item.name}“ aus dem Inventar entfernen?`)) return;
+  const remove = async (item: InventoryItem) => {
+    if (!await ask("Entfernen", `„${item.name}“ aus dem Inventar entfernen?`, true)) return;
     onItems(items.filter((i) => i.id !== item.id), `${item.name} entfernt`);
   };
   const add = (list: InventoryItem[], summary: string) => {

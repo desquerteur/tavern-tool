@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { onSnapshot } from "firebase/firestore";
@@ -61,6 +62,7 @@ export default function Characters() {
   const user = useUser();
   const navigate = useNavigate();
   const [list, setList] = useState<Character[]>();
+  const ask = useConfirm([user?.uid, list]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -77,7 +79,7 @@ export default function Characters() {
 
   async function remove(c: Character) {
     if (!user || !c.id) return;
-    if (!window.confirm(`„${c.name}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`)) return;
+    if (!await ask("Charakter löschen", `„${c.name}“ wirklich löschen? Das kann nicht rückgängig gemacht werden.`, true)) return;
     try { await removeCharacter(user.uid, c.id); } catch (e) { setError((e as Error).message); }
   }
 

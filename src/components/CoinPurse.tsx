@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useState, type ReactNode } from "react";
 import {
   COIN_KEYS, COIN_LABEL, COIN_NAME, COIN_VALUE, coinWeight, fmtDelta, fmtGp, pay, totalGp, diff,
@@ -27,6 +28,7 @@ export function CoinPurse({ title, coins, log = [], onChange, onUndo, canAdd = t
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const ask = useConfirm([coins, amount, denom, note, busy, canSpend]);
   const editable = canAdd || canSpend;
 
   const run = async (p: () => Promise<unknown>) => {
@@ -39,11 +41,11 @@ export function CoinPurse({ title, coins, log = [], onChange, onUndo, canAdd = t
   };
   const n = Math.max(0, Math.floor(Number(amount) || 0));
   const doAdd = () => n > 0 && run(async () => { await onChange({ [denom]: n }, note || undefined); setAmount(""); setNote(""); });
-  const doPay = () => {
+  const doPay = async () => {
     if (n <= 0) return;
     const r = pay(coins, n, denom);
     if (!r) { setErr(`Nicht genug Geld: ${n} ${COIN_LABEL[denom]} kosten ${fmtGp((n * COIN_VALUE[denom]) / 100)} GM, im Beutel sind ${fmtGp(totalGp(coins))} GM.`); return; }
-    if (r.changed && !confirm(`Nicht genug ${COIN_NAME[denom]}münzen – Wechselgeld machen?\n${fmtDelta(diff(coins, r.coins))}`)) return;
+    if (r.changed && !await ask("Wechseln und bezahlen", `Nicht genug ${COIN_NAME[denom]}münzen – Wechselgeld machen?\n${fmtDelta(diff(coins, r.coins))}`)) return;
     run(async () => { await onChange(diff(coins, r.coins), note || undefined); setAmount(""); setNote(""); });
   };
 

@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { User } from "firebase/auth";
@@ -422,6 +423,7 @@ interface Ctx {
 }
 
 function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
+  const ask = useConfirm([data.campaign, data.uid]);
   const { campaign, uid } = data;
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find(([k]) => k === params.get("tab"))?.[0] ?? "uebersicht") as Tab;
@@ -474,12 +476,12 @@ function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
           <button onClick={() => (data.demo ? toast.show("Demo: Link nicht verfügbar") : copyInvite(campaign, toast.show))}>Einladen</button>
           {isDm && <button onClick={() => setParams({ ...Object.fromEntries(params), setup: "1" })}>Einstellungen</button>}
           {!isDm && !data.demo && (
-            <button className="danger" onClick={() => {
+            <button className="danger" onClick={async () => {
               const mine = (campaign.characterRefs ?? []).filter((r) => r.uid === uid).map((r) => r.name);
               const what = mine.length
                 ? `Deine Charaktere ${mine.join(", ")} werden aus der Gruppe entfernt (ihre Bögen bleiben erhalten).`
                 : "Du hast hier keinen Charakter.";
-              if (confirm(`Kampagne „${campaign.name}“ verlassen?\n${what}\nZurück kommst du nur mit einem neuen Einladungslink.`)) run(actions.leave());
+              if (await ask("Kampagne verlassen", `Kampagne „${campaign.name}“ verlassen?\n${what}\nZurück kommst du nur mit einem neuen Einladungslink.`, true)) run(actions.leave());
             }}>Verlassen</button>
           )}
         </div>
@@ -558,6 +560,7 @@ function Overview({ ctx, goto }: { ctx: Ctx; goto: (t: Tab) => void }) {
 }
 
 function LevelCard({ ctx }: { ctx: Ctx }) {
+  const ask = useConfirm(ctx.d.campaign);
   const { d, a, run, toast } = ctx;
   const level = d.campaign.level ?? 1;
   return (
@@ -570,8 +573,8 @@ function LevelCard({ ctx }: { ctx: Ctx }) {
         <button aria-label="Level erhöhen" disabled={level >= 20} onClick={() => run(a.setLevel(level + 1))}>+</button>
       </div>
       <p className="muted">Neue Charaktere starten auf diesem Level.</p>
-      <button className="primary" disabled={level >= 20} onClick={() => {
-        if (!confirm(`Gruppe auf Level ${level + 1} heben? Jeder Spieler bekommt auf seinem Bogen den Stufenaufstieg-Assistenten (HP, Unterklasse, Attribute/Feat, Zauber).`)) return;
+      <button className="primary" disabled={level >= 20} onClick={async () => {
+        if (!await ask("Stufenaufstieg freigeben", `Gruppe auf Level ${level + 1} heben? Jeder Spieler bekommt auf seinem Bogen den Stufenaufstieg-Assistenten (HP, Unterklasse, Attribute/Feat, Zauber).`)) return;
         run(a.levelUp().then((failed) => toast(failed.length
           ? `Freigegeben – nicht erreicht: ${failed.join(", ")}`
           : `Stufenaufstieg auf Level ${level + 1} freigegeben`)));
@@ -582,12 +585,13 @@ function LevelCard({ ctx }: { ctx: Ctx }) {
 }
 
 function RestControls({ ctx }: { ctx: Ctx }) {
+  const ask = useConfirm(ctx.d.campaign);
   const { d, a, run, toast } = ctx;
   const s = settingsOf(d.campaign);
   const v = REST_VARIANTS[s.rest.variant];
-  const rest = (kind: "short" | "long") => {
+  const rest = async (kind: "short" | "long") => {
     const label = kind === "short" ? "Short Rest" : "Long Rest";
-    if (!confirm(`${label} für die ganze Gruppe ausführen?`)) return;
+    if (!await ask(label, `${label} für die ganze Gruppe ausführen?`)) return;
     run(a.rest(kind).then((failed) => toast(failed.length
       ? `${label} – nicht aktualisiert: ${failed.join(", ")}`
       : `${label} für die Gruppe ausgeführt`)));
@@ -605,6 +609,7 @@ function RestControls({ ctx }: { ctx: Ctx }) {
 }
 
 function InviteCard({ ctx, controls }: { ctx: Ctx; controls?: boolean }) {
+  const ask = useConfirm(ctx.d.campaign);
   const { d, a, isDm, run, toast } = ctx;
   const c = d.campaign;
   const inv = c.invite;
@@ -644,8 +649,8 @@ function InviteCard({ ctx, controls }: { ctx: Ctx; controls?: boolean }) {
             <span>Einladungslink aktiv</span>
             <input type="checkbox" checked={inv.active} onChange={(e) => run(a.setInviteActive(e.target.checked))} />
           </label>
-          <button onClick={() => {
-            if (!confirm("Neuen Link erzeugen? Der alte Link funktioniert danach nicht mehr.")) return;
+          <button onClick={async () => {
+            if (!await ask("Link erneuern", "Neuen Link erzeugen? Der alte Link funktioniert danach nicht mehr.", true)) return;
             run(a.regenerateInvite().then(() => toast("Neuer Einladungslink erzeugt")));
           }}>Neuen Link erzeugen</button>
           <label className="inv-expiry">
@@ -776,6 +781,7 @@ function JoinRequests({ ctx }: { ctx: Ctx }) {
 /* Party */
 
 function PartyCards({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
+  const ask = useConfirm(ctx.d.campaign);
   const { d, a, isDm, run } = ctx;
   const { campaign, uid } = d;
   // Players, plus the DM when they attached characters of their own (e.g. testing or an NPC party member).
@@ -788,9 +794,9 @@ function PartyCards({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
         const refs = campaign.characterRefs?.filter((r) => r.uid === m) ?? [];
         const player = campaign.memberNames?.[m] ?? "Unbekannt";
         const remove = isDm && !compact && (
-          <button className="danger camp-remove" onClick={() => {
+          <button className="danger camp-remove" onClick={async () => {
             const names = refs.map((r) => r.name);
-            confirm(`${player} aus der Kampagne entfernen?${names.length ? `\nIhre Charaktere ${names.join(", ")} verlassen die Gruppe (die Bögen bleiben erhalten).` : ""}`)
+            await ask("Spieler entfernen", `${player} aus der Kampagne entfernen?${names.length ? `\nIhre Charaktere ${names.join(", ")} verlassen die Gruppe (die Bögen bleiben erhalten).` : ""}`, true)
               && run(a.removeMember(m));
           }}>Entfernen</button>
         );
@@ -819,7 +825,7 @@ function PartyCards({ ctx, compact }: { ctx: Ctx; compact?: boolean }) {
               </div>
               {!compact && (r.uid === uid || isDm) && (
                 <button className="ghost camp-detach" aria-label={`${r.name} lösen`} title="Charakter lösen"
-                  onClick={() => confirm(`Nur ${r.name} aus der Gruppe nehmen?\nDer Bogen bleibt erhalten${refs.length > 1 ? `, ${player}s andere Charaktere bleiben in der Gruppe` : ""}.`) && run(a.detach(r))}>✕</button>
+                  onClick={async () => await ask("Charakter lösen", `Nur ${r.name} aus der Gruppe nehmen?\nDer Bogen bleibt erhalten${refs.length > 1 ? `, ${player}s andere Charaktere bleiben in der Gruppe` : ""}.`, true) && run(a.detach(r))}>✕</button>
               )}
               {remove}
             </div>
@@ -902,6 +908,7 @@ function Inventory({ ctx }: { ctx: Ctx }) {
 
 /** Gruppenkasse: DM manages it, gives coins to players and splits loot; players use it only if the DM allows. */
 function GroupFunds({ ctx }: { ctx: Ctx }) {
+  const ask = useConfirm([ctx.d.campaign, ctx.d.inventory]);
   const { d, a, isDm, toast } = ctx;
   const settings = settingsOf(d.campaign);
   const playersUse = settings.playersUseFunds === true;
@@ -928,7 +935,7 @@ function GroupFunds({ ctx }: { ctx: Ctx }) {
       const funds0 = normalizeCoins(d.inventory.coins);
       const p = payCoins(funds0, n, denom);
       if (!p) { setErr("Nicht genug Münzen in der Gruppenkasse."); return; }
-      if (p.changed && !confirm(`Nicht genug ${COIN_NAME[denom]}münzen in der Gruppenkasse – Wechselgeld machen?\n${fmtDelta(coinDiff(funds0, p.coins))}`)) return;
+      if (p.changed && !await ask("Wechseln und bezahlen", `Nicht genug ${COIN_NAME[denom]}münzen in der Gruppenkasse – Wechselgeld machen?\n${fmtDelta(coinDiff(funds0, p.coins))}`)) return;
       funds = coinDiff(funds0, p.coins);
     }
     setBusy(true); setErr("");
@@ -938,7 +945,7 @@ function GroupFunds({ ctx }: { ctx: Ctx }) {
   const doSplit = async () => {
     if (n <= 0 || !refs.length) return;
     const { each, rest } = splitCoins(n, denom, refs.length);
-    if (!confirm(`${n} ${COIN_LABEL[denom]} aufteilen: je ${each[denom]} ${COIN_LABEL[denom]} an ${refs.length} Charaktere, ${rest[denom]} ${COIN_LABEL[denom]} in die Gruppenkasse?`)) return;
+    if (!await ask("Münzen aufteilen", `${n} ${COIN_LABEL[denom]} aufteilen: je ${each[denom]} ${COIN_LABEL[denom]} an ${refs.length} Charaktere, ${rest[denom]} ${COIN_LABEL[denom]} in die Gruppenkasse?`)) return;
     setBusy(true); setErr("");
     const label = note.trim() || "Beute";
     const failed: string[] = [];
@@ -999,6 +1006,7 @@ function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal, noCoi
   ctx: Ctx; title: string; inv: PartyInventory; editable: boolean; save: (inv: PartyInventory) => void;
   hidden?: boolean; reveal?: (item: PartyItem) => void; noCoins?: boolean;
 }) {
+  const ask = useConfirm([inv, editable]);
   const [editing, setEditing] = useState<PartyItem | null>(null);
   const [filter, setFilter] = useState("all");
   const holders = useMemo(() => ["party", ...ctx.d.campaign.members.filter((m) => m !== ctx.d.campaign.ownerId)], [ctx.d.campaign]);
@@ -1058,8 +1066,8 @@ function InventoryPanel({ ctx, title, inv, editable, save, hidden, reveal, noCoi
       <p className="muted camp-weight">Gesamtgewicht: {+weight.toFixed(2)} lb</p>
       {editing && (
         <ItemSheet item={editing} holders={holders} holderName={ctx.holderName} onSave={upsert} onClose={() => setEditing(null)}
-          onDelete={inv.items.some((i) => i.id === editing.id)
-            ? () => { save({ ...inv, items: inv.items.filter((i) => i.id !== editing.id) }); setEditing(null); }
+          onDelete={editable && inv.items.some((i) => i.id === editing.id)
+            ? async () => { if (!await ask("Gegenstand löschen", `„${editing.name}“ löschen?`, true)) return; save({ ...inv, items: inv.items.filter((i) => i.id !== editing.id) }); setEditing(null); }
             : undefined} />
       )}
     </section>
@@ -1087,7 +1095,7 @@ function ItemSheet({ item, holders, holderName, onSave, onClose, onDelete }: {
         <label>Notizen<textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
         <div className="row">
           <button className="primary">Speichern</button>
-          {onDelete && <button type="button" className="danger" onClick={() => confirm("Gegenstand löschen?") && onDelete()}>Löschen</button>}
+          {onDelete && <button type="button" className="danger" onClick={onDelete}>Löschen</button>}
         </div>
       </form>
     </Sheet>

@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { login } from "../lib/firebase";
@@ -11,6 +12,7 @@ export default function Content() {
   const user = useUser();
   const uid = user?.uid;
   const [packs, setPacks] = useState<ContentPack[]>([]);
+  const ask = useConfirm([uid, packs]);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -75,8 +77,8 @@ export default function Content() {
     });
   }
 
-  function onDelete(pack: ContentPack) {
-    if (!confirm(`Paket „${pack.name}“ wirklich löschen?`)) return;
+  async function onDelete(pack: ContentPack) {
+    if (!await ask("Paket löschen", `Paket „${pack.name}“ wirklich löschen?`, true)) return;
     void run(async () => {
       await deletePack(uid!, pack.id);
       return `„${pack.name}“ gelöscht.`;

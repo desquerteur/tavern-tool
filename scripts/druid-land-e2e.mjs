@@ -38,7 +38,6 @@ async function account(kind, width) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width <= 390, hasTouch: width <= 390 });
   p.setDefaultTimeout(30000);
   await p.context().route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
-  p.on("dialog", dialog => dialog.accept());
   p.on("pageerror", e => console.error("pageerror", e));
   const email = `land-${kind}-${run}@example.test`;
   const r = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
@@ -203,6 +202,7 @@ try {
   await b(short(mobile), "Rast beenden").click();
   await persisted(doc("legacy"), player, c => used(c, "lr:circle-slots") === 1);
   await b(mobile, "☀ Lange Rast").click();
+  await b(mobile.locator("dialog.tt-confirm"), "Lange Rast").click();
   await persisted(doc("legacy"), player, c => used(c, "lr:circle-slots") === 0 && spent(c, "1") === 0);
   assert.equal(old.notes.stringValue, "Keep these notes");
   assert.equal(old.coins.mapValue.fields.gp.integerValue, "17");
@@ -218,12 +218,14 @@ try {
   assert(await b(mobile, "☾ Kurze Rast").isDisabled());
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Long Rest").click();
+  await b(desk.locator("dialog.tt-confirm"), "Long Rest").click();
   await desk.getByText("Long Rest für die Gruppe ausgeführt").waitFor();
   const firstGrant = await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid && !c.slotsUsed?.mapValue?.fields?.["2"]);
   await b(mobile, "Landtyp nach Rast wählen").click();
   const stale = mobile.getByRole("dialog");
   await stale.getByLabel("Landtyp").selectOption("Tropical");
   await b(desk, "Long Rest").click();
+  await b(desk.locator("dialog.tt-confirm"), "Long Rest").click();
   const secondGrant = await persisted(doc("group"), player, c => c.landRestAt?.timestampValue
     && c.landRestAt.timestampValue !== firstGrant.landRestAt.timestampValue);
   await b(stale, "Auswahl speichern").click();
@@ -356,6 +358,7 @@ try {
   await persisted(doc("group"), player, c => used(c, "lr:circle-slots") === 1 && spent(c, "3") === 0);
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Short Rest").click();
+  await b(desk.locator("dialog.tt-confirm"), "Short Rest").click();
   await desk.getByText("Short Rest für die Gruppe ausgeführt").waitFor();
   await persisted(doc("group"), player, c => used(c, "lr:circle-slots") === 1);
 
@@ -363,6 +366,7 @@ try {
   // a terrain key). The signed-in DM applies it through the sheet UI.
   await desk.goto(base + "/campaigns/" + cid);
   await b(desk, "Long Rest").click();
+  await b(desk.locator("dialog.tt-confirm"), "Long Rest").click();
   await persisted(doc("group"), player, c => c.landRestCampaign?.stringValue === cid
     && used(c, "lr:circle-slots") === 0 && used(c, "lr:circle-spell") === 0);
   await request(doc("group") + "?updateMask.fieldPaths=pendingEdit", player, { pendingEdit: {

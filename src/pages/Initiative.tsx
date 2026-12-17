@@ -1,3 +1,4 @@
+import { useConfirm } from "../components/useConfirm";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -46,6 +47,7 @@ function withList(s: State, list: Combatant[]): State {
 
 export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   const [state, setState] = useState<State>(() => (campaignId ? EMPTY : loadLocal()));
+  const ask = useConfirm([campaignId, state]);
   const [ready, setReady] = useState(!campaignId);
   const [error, setError] = useState("");
   const current = useRef(state);
@@ -118,7 +120,7 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
       {state.combatants.length > 0 && (
         <>
           <button className="ghost tracker-clear"
-            onClick={() => confirm("Alle Teilnehmer entfernen?") && update(() => EMPTY)}>
+            onClick={async () => await ask("Kampf beenden", "Alle Teilnehmer entfernen?", true) && update(() => EMPTY)}>
             Kampf beenden
           </button>
           <div className="turn-bar">
