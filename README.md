@@ -169,6 +169,20 @@ Verification: `npm run test:rules` (includes `tests/account-rules.test.mjs`: own
 data, nothing left that mentions the uid) and the emulator browser test `scripts/account-e2e.mjs` (390 / 1440 px,
 setup in its header).
 
+## Requests for the shared item catalog
+
+From the rules catalog or inventory picker, choose **Gegenstand anfragen**. Sign in, enter the item
+name and optionally a source and your own note. The request uses the selected edition. No automatic
+publication, inventory edits, diagnostic context or screenshots. Only the author and feedback admin
+can read it. Follow the receipt link or filter **Mein Feedback** by **Gegenstandsanfrage**.
+
+The existing private poll routes these reports to the same reviewer. Check for duplicates and verify
+the original source and open license independently before adding, crediting, testing and releasing an
+entry. Record a decision in the admin inbox or use `node ops/pull-feedback.mjs --mark ID STATUS OUTCOME`.
+Use `erledigt added` only after release, `erledigt available` for existing entries, or `abgelehnt`
+with `license`, `source` or `scope`. Reopen with `in_arbeit` without an outcome. The player sees
+the reason and instructions for private custom items when a request is declined.
+
 ## Private in-app feedback
 Desktop entry is next to the profile; mobile entry is in the menu only. Reports are private
 Firestore documents (`feedback/{id}`), readable by their author and the allowlisted admin.
@@ -186,7 +200,7 @@ is acknowledged. Failures retry next poll. Screenshots and acknowledgement state
 
 After review, from the final production checkout, run `ops/register-feedback-poll.ps1` to
 register **Tavern Tool private feedback poll** every 10 minutes under the current Windows user,
-without elevation. It does not start Autark or poll while the PC is off; pending data is picked
+without elevation. It runs headlessly on AC and battery power. It does not start Autark or poll while the PC is off; pending data is picked
 up when the PC/app returns. Register only once; remove with
 `Unregister-ScheduledTask -TaskName 'Tavern Tool private feedback poll' -Confirm:$false`.
 This registration is deliberately separate from deployment and is not run by the build.

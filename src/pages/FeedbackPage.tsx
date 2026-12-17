@@ -1,13 +1,18 @@
+import { outcomes, tr, resultLabel } from "../lib/itemRequest";
 // /feedback: the admin inbox (all reports, filters, status) or "Mein Feedback" for everyone else.
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useSearchParams } from "react-router-dom";
 import { useUser } from "../lib/useUser";
 import {
-  isFeedbackAdmin, loadShot, setFeedbackStatus, STATUS_LABELS, TYPE_LABELS, watchFeedback,
+  isFeedbackAdmin, loadShot, setFeedbackStatus, setItemDecision, STATUS_LABELS, TYPE_LABELS, watchFeedback,
   type Feedback, type FeedbackStatus, type FeedbackType,
 } from "../lib/feedback";
 import { openFeedback } from "../components/Feedback";
 import "../components/Feedback.css";
+
+const statusLabel = (f: Feedback) => f.type === "item" && f.outcome
+  ? f.outcome === "added" ? tr("Hinzugefügt", "Added") : f.outcome === "available" ? tr("Bereits vorhanden", "Already available") : tr("Abgelehnt", "Declined")
+  : STATUS_LABELS[f.status] ?? f.status;
 
 const when = (f: Feedback) => {
   const ms = f.createdAt?.toMillis?.();
@@ -84,7 +89,7 @@ export default function FeedbackPage() {
                 <button key={f.id} className="fbp-item" onClick={() => setParams({ ...(mine && admin ? { mine: "1" } : {}), id: f.id })}>
                   <div className="fbp-top">
                     <span className={`fbp-badge ${f.type}`}>{TYPE_LABELS[f.type] ?? f.type}</span>
-                    <span className={`fbp-badge st-${f.status}`}>{STATUS_LABELS[f.status] ?? f.status}</span>
+                    <span className={`fbp-badge st-${f.status}`}>{statusLabel(f)}</span>
                     <span>{when(f)}</span>
                     {!mine && <span>· {f.name}</span>}
                     {f.shotChunks > 0 && <span aria-label="mit Screenshot">· 🖼</span>}
@@ -104,6 +109,7 @@ export default function FeedbackPage() {
 function Detail({ f, admin, onBack }: { f: Feedback; admin: boolean; onBack: () => void }) {
   const [shot, setShot] = useState<string | null>(null);
   const [zoom, setZoom] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -119,18 +125,32 @@ function Detail({ f, admin, onBack }: { f: Feedback; admin: boolean; onBack: () 
       <button className="ghost" style={{ alignSelf: "flex-start" }} onClick={onBack}>‹ Zurück</button>
       <div className="fbp-top">
         <span className={`fbp-badge ${f.type}`}>{TYPE_LABELS[f.type] ?? f.type}</span>
-        <span className={`fbp-badge st-${f.status}`}>{STATUS_LABELS[f.status] ?? f.status}</span>
+        <span className={`fbp-badge st-${f.status}`}>{statusLabel(f)}</span>
         <span>{when(f)} · {f.name}</span>
       </div>
       {f.title && <h2 style={{ margin: 0 }}>{f.title}</h2>}
-      <pre>{f.text}</pre>
+      {f.type === "item" && <>
+        <strong>{tr("Gemeinsamer Katalog", "Shared catalog")} · {c.edition?.slice(3)}</strong>
+        {f.outcome && <p role="status">{resultLabel(f.outcome)}</p>}
+        {f.status === "abgelehnt" ? <p>{tr("Privat kannst du den Gegenstand im Charakterbogen unter Inventar → Eigener Gegenstand anlegen.", "For personal use, open Inventory → Custom item on your character sheet.")}</p>
+          : <NavLink to={"/rules?tab=items&edition=" + c.edition}>{tr("Zum Katalog", "View catalog")}</NavLink>}
+      </>}
+      {f.text && <pre>{f.text}</pre>}
+      {failed && <p role="alert">{tr("Status konnte nicht gespeichert werden.", "Could not save status.")}</p>}
       {admin && (
         <label className="fb-field" style={{ maxWidth: 260 }}>Status
-          <select value={f.status} disabled={busy} onChange={async (e) => {
-            setBusy(true);
-            try { await setFeedbackStatus(f.id, e.target.value as FeedbackStatus); } finally { setBusy(false); }
+          <select value={f.outcome ?? f.status} disabled={busy} onChange={async (e) => {
+            setBusy(true); setFailed(false);
+            try {
+              if (f.type === "item") await setItemDecision(f.id, e.target.value);
+              else await setFeedbackStatus(f.id, e.target.value as FeedbackStatus);
+            } catch { setFailed(true); } finally { setBusy(false); }
           }}>
-            {(Object.keys(STATUS_LABELS) as FeedbackStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+            {f.type === "item" ? <>
+              <option value="neu">{STATUS_LABELS.neu}</option>
+              <option value="in_arbeit">{STATUS_LABELS.in_arbeit}</option>
+              {outcomes.map(code => <option key={code} value={code}>{resultLabel(code)}</option>)}
+            </> : (Object.keys(STATUS_LABELS) as FeedbackStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
           </select>
         </label>
       )}
@@ -139,14 +159,14 @@ function Detail({ f, admin, onBack }: { f: Feedback; admin: boolean; onBack: () 
           {shot ? <img src={shot} alt="Screenshot" onClick={() => setZoom(true)} /> : <p className="muted">Screenshot lädt…</p>}
         </div>
       )}
-      <dl className="fbp-ctx">
+      {f.type !== "item" && <dl className="fbp-ctx">
         <dt>Seite</dt><dd>{c.path}</dd>
         <dt>Version</dt><dd>{c.version}</dd>
         <dt>Browser</dt><dd>{c.userAgent}</dd>
         <dt>Fenster</dt><dd>{c.viewport} · Bildschirm {c.screen}</dd>
         {c.campaignId && <><dt>Kampagne</dt><dd><NavLink to={`/campaigns/${c.campaignId}`}>{c.campaignId}</NavLink></dd></>}
         {c.characterId && <><dt>Charakter</dt><dd>{c.characterName ?? c.characterId}</dd></>}
-      </dl>
+      </dl>}
       {c.errors && c.errors.length > 0 && (
         <>
           <strong>Letzte Fehlermeldungen</strong>

@@ -1,3 +1,4 @@
+import ItemRequest from "../components/ItemRequest";
 import { statLine } from "../lib/itemStats";
 // Inventory tab of the character sheet: structured items (SRD presets and custom items) with
 // equip / attunement, the SRD picker ("Aus Regelwerk hinzufügen"), the custom item editor with
@@ -291,6 +292,7 @@ function ItemPicker({ edition, catalog, attunedFull, onClose, onAdd }: {
                 onClick={() => { setCat(c.id); setLimit(60); }}>{c.label}</button>
             ))}
           </div>
+          <ItemRequest edition={edition} query={query} />
           {!catalog ? <p className="muted" role="status">Lädt SRD-Gegenstände…</p> : (
             <>
               <small className="muted">{list.length} Gegenstände · {catalog.source}</small>

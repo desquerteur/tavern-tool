@@ -1,9 +1,11 @@
+import { decision, tr, type Outcome } from "./itemRequest";
+import type { Ruleset } from "../rules/types";
 // In-app feedback (bug reports, feature requests) on the Spark plan: feedback/{id} holds the report,
 // an optional screenshot is a WebP (~1280 px wide) split into Bytes chunks < 900 KB in
 // feedback/{id}/shot/{n}. Chunks are written first, then the report doc (firestore.rules lets the
 // author create chunks only while the report doc does not exist yet). Admins read and triage all.
 import {
-  Bytes, collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
+  Bytes, collection, deleteField, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
@@ -14,14 +16,15 @@ import { CHUNK_BYTES, joinChunks, splitBytes, toBytes } from "./chunks";
 export const FEEDBACK_ADMINS = ["ly7aHqjna7ZoQ4E2SAh5WVvmLve2"];
 export const isFeedbackAdmin = (uid?: string | null) => !!uid && FEEDBACK_ADMINS.includes(uid);
 
-export type FeedbackType = "bug" | "feature" | "other";
+export type FeedbackType = "bug" | "feature" | "other" | "item";
 export type FeedbackStatus = "neu" | "in_arbeit" | "erledigt" | "abgelehnt";
-export const TYPE_LABELS: Record<FeedbackType, string> = { bug: "Bug", feature: "Feature", other: "Sonstiges" };
+export const TYPE_LABELS: Record<FeedbackType, string> = { bug: "Bug", feature: "Feature", other: "Sonstiges", get item() { return tr("Gegenstandsanfrage", "Item request"); } };
 export const STATUS_LABELS: Record<FeedbackStatus, string> = {
   neu: "Neu", in_arbeit: "In Arbeit", erledigt: "Erledigt", abgelehnt: "Abgelehnt",
 };
 
 export interface FeedbackContext {
+  edition?: Ruleset;
   path: string;
   url: string;
   version: string;
@@ -42,8 +45,9 @@ export interface Feedback {
   type: FeedbackType;
   title: string;
   text: string;
-  context: FeedbackContext;
+  context: Partial<FeedbackContext>;
   status: FeedbackStatus;
+  outcome?: Outcome;
   shotChunks: number;
   shotBytes: number;
   createdAt?: { toMillis(): number } | null;
@@ -132,7 +136,7 @@ export interface SubmitInput {
   type: FeedbackType;
   title: string;
   text: string;
-  context: FeedbackContext;
+  context: Partial<FeedbackContext>;
   shot?: Uint8Array | null;
 }
 
@@ -159,6 +163,11 @@ export async function submitFeedback(user: User, input: SubmitInput): Promise<st
 
 export const setFeedbackStatus = (id: string, status: FeedbackStatus) =>
   updateDoc(doc(db, "feedback", id), { status, updatedAt: serverTimestamp() });
+
+export function setItemDecision(id: string, value: string) {
+  const { status, outcome } = decision(value);
+  return updateDoc(doc(db, "feedback", id), { status, outcome: outcome ?? deleteField(), updatedAt: serverTimestamp() });
+}
 
 /* ---------- reads ---------- */
 

@@ -1,3 +1,4 @@
+import ItemRequest from "../components/ItemRequest";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import chapters from "../data/officialSrd/chapters.json";
@@ -101,6 +102,7 @@ export function CatalogSearch({ edition }: { edition: Ruleset }) {
       </select>
       <span role="status" className="muted">{error ? "Laden fehlgeschlagen. Bitte neu laden." : !rows ? "Lädt …" : (found.length === 1 ? "1 Eintrag" : found.length + " Einträge") + " · SRD " + sources[edition].version}</span>
     </div>
+    <ItemRequest edition={edition} query={query} />
     <div className="rules-list">
       {found.slice(0, limit).map(({ item, meta }) => <details className="card rules-entry" key={item.id}>
         <summary className="rules-entry-head"><strong>{item.name}</strong><span className="muted">{meta}</span></summary>

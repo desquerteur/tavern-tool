@@ -1529,7 +1529,14 @@ service cloud.firestore {
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'name', 'type', 'title', 'text', 'context', 'status',
              'shotChunks', 'shotBytes', 'createdAt'])
-        && request.resource.data.type in ['bug', 'feature', 'other']
+        && request.resource.data.type in ['bug', 'feature', 'other', 'item']
+        && (request.resource.data.type != 'item' || (
+          request.resource.data.context.keys().hasOnly(['edition'])
+          && request.resource.data.context.edition in ['5e-2014', '5e-2024']
+          && request.resource.data.title.matches('.*[^ ].*')
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.text.size() <= 1600
+          && request.resource.data.shotChunks == 0 && request.resource.data.shotBytes == 0))
         && request.resource.data.status == 'neu'
         && request.resource.data.name is string && request.resource.data.name.size() <= 80
         && request.resource.data.title is string && request.resource.data.title.size() <= 140
@@ -1540,8 +1547,16 @@ service cloud.firestore {
       allow get: if isFeedbackAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow list: if isFeedbackAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update: if isFeedbackAdmin()
-        && changed().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in ['neu', 'in_arbeit', 'erledigt', 'abgelehnt'];
+        && request.resource.data.status in ['neu', 'in_arbeit', 'erledigt', 'abgelehnt']
+        && (resource.data.type == 'item'
+          ? changed().hasOnly(['status', 'updatedAt', 'outcome']) && itemDecision(request.resource.data)
+          : changed().hasOnly(['status', 'updatedAt']));
+
+      function itemDecision(d) {
+        return d.status == 'erledigt' ? d.outcome in ['added', 'available']
+          : d.status == 'abgelehnt' ? d.outcome in ['license', 'source', 'scope']
+          : !('outcome' in d);
+      }
       allow delete: if isFeedbackAdmin() || (ownData() && accountDeleting());
 
       match /shot/{n} {

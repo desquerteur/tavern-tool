@@ -4,6 +4,7 @@
 //   node ops/pull-feedback.mjs --new-json      → only reports not seen before, as JSON (remembers ids in ops/feedback/seen.json)
 //   node ops/pull-feedback.mjs --mark <id> <neu|in_arbeit|erledigt|abgelehnt>
 // Screenshots are saved to ops/feedback/<id>.webp (gitignored – users' data never goes into git).
+import { decision } from "../src/lib/itemRequest.ts";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
@@ -59,12 +60,21 @@ const plain = (v) => {
 const toObj = (d) => ({ id: d.name.split("/").pop(), ...plain({ mapValue: { fields: d.fields ?? {} } }) });
 
 if (args[0] === "--mark") {
-  const [, id, status] = args;
-  if (!id || !STATUSES.includes(status)) { console.error(`usage: --mark <id> <${STATUSES.join("|")}>`); process.exit(1); }
-  await api(`${BASE}/feedback/${id}?updateMask.fieldPaths=status&updateMask.fieldPaths=updatedAt`, {
-    method: "PATCH",
-    body: JSON.stringify({ fields: { status: { stringValue: status }, updatedAt: { timestampValue: new Date().toISOString() } } }),
-  });
+  const [, id, status, code] = args;
+  if (!/^[A-Za-z0-9_-]+$/.test(id ?? "") || !STATUSES.includes(status)) throw Error("Invalid report or status");
+  const url = `${BASE}/feedback/${id}`;
+  const current = await api(url);
+  const item = toObj(current).type === "item";
+  const fields = { status: { stringValue: status }, updatedAt: { timestampValue: new Date().toISOString() } };
+  const query = new URLSearchParams({ "currentDocument.updateTime": current.updateTime });
+  if (item) {
+    const next = decision(code ?? status);
+    if (next.status !== status) throw Error("Choose a matching item outcome");
+    if (next.outcome) fields.outcome = { stringValue: next.outcome };
+    query.append("updateMask.fieldPaths", "outcome");
+  } else if (code) throw Error("Not an item request");
+  for (const key of ["status", "updatedAt"]) query.append("updateMask.fieldPaths", key);
+  await api(url + "?" + query, { method: "PATCH", body: JSON.stringify({ fields }) });
   console.log(`${id} → ${status}`);
   process.exit(0);
 }

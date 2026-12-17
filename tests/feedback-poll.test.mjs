@@ -15,3 +15,14 @@ test('retries use stable idempotency key and correct private routing', async () 
   assert.equal(calls[0].params.conversationId, 'ch_247fvqm9');
   assert.deepEqual(ack,['abc','abc']);
 });
+
+test("item review gets a private, edition-specific task and close-out guidance", async () => {
+  const calls = [];
+  await deliver([{ id:"req1", type:"item", title:"Lantern", context:{edition:"5e-2014"}, text:"Notes" }],
+    async (_, params) => calls.push(params), id => calls.push(id));
+  assert.equal(calls[1], "req1");
+  assert.match(calls[0].notes, /5e-2014/);
+  assert.match(calls[0].notes, /open license/);
+  assert.match(calls[0].doneWhen, /outcome/);
+  assert.equal(calls[0].clientId, "tavern-feedback-req1");
+});

@@ -548,3 +548,9 @@ Use the existing tall action sheet with a 44px room confirmation row,
 bold Speed bonus and paired cancel/confirm controls. Keep the active state,
 benefits and timing reminder in the resource row beside the end button.
 Reuse sheet typography, spacing and colors; no separate timer or artwork.
+
+### Item requests
+The catalog and inventory picker use the same secondary button and dark in-app dialog.
+Center the 460px panel with 12px minimum side clearance, 18px padding and a 65% black backdrop.
+Use the existing heading font, deep surface, border and shadow tokens, 14px field spacing,
+16px inputs and 44px actions. Keep the primary action last and the private review notice visible.

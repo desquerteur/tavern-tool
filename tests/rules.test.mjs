@@ -482,6 +482,26 @@ describe("in-app feedback", () => {
     await setDoc(doc(a, "feedback/f1/shot/0"), { i: 0, uid: "p1", data: Bytes.fromUint8Array(new Uint8Array([1, 2])) });
   });
   const bytes = () => ({ i: 0, uid: "p1", data: Bytes.fromUint8Array(new Uint8Array([1, 2, 3])) });
+  const item = (extra = {}) => fb("p1", { type: "item", context: { edition: "5e-2024" }, ...extra });
+  const createItem = () => set("p1", "feedback/item", item());
+  ok("player requests an item privately", createItem);
+  no("unknown item edition", () => set("p1", "feedback/item", item({ context: { edition: "legacy" } })));
+  no("item name cannot be blank", () => set("p1", "feedback/item", item({ title: "   " })));
+  no("cannot preselect an item outcome", () => set("p1", "feedback/item", item({ outcome: "added" })));
+  no("another player cannot read an item request", async () => { await createItem(); await read("p2", "feedback/item"); });
+  no("author cannot approve an item", async () => { await createItem(); await update("p1", "feedback/item", { status: "erledigt", outcome: "added" }); });
+  const decide = async (status, outcome) => {
+    await createItem();
+    await update(ADMIN, "feedback/item", { status, ...(outcome && { outcome }), updatedAt: serverTimestamp() });
+  };
+  ok("admin adds a requested item", () => decide("erledigt", "added"));
+  ok("admin explains an item license refusal", () => decide("abgelehnt", "license"));
+  ok("admin starts item review", () => decide("in_arbeit"));
+  no("admin cannot decline an item without a reason", () => decide("abgelehnt"));
+  no("item outcome must match status", () => decide("erledigt", "license"));
+  no("ordinary feedback does not accept an item outcome", async () => {
+    await seedFb(); await update(ADMIN, "feedback/f1", { status: "erledigt", outcome: "added" });
+  });
   ok("user creates own feedback", () => set("p1", "feedback/n1", fb("p1")));
   no("user creates feedback for someone else", () => set("p1", "feedback/n2", fb("p2")));
   no("signed-out user creates feedback", () => setDoc(doc(env.unauthenticatedContext().firestore(), "feedback/n3"), fb("p1")));
