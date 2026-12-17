@@ -101,8 +101,8 @@ service cloud.firestore {
         : before.className == 'Barbarian' ? before.level : 0;
       return level is int && level >= 11 && level <= 20;
     }
-    function timedTraitRest(d, species) {
-      return d.get('species', '') == species && d.level is int && d.level >= 5 && d.level <= 20
+    function timedTraitRest(d, species, minLevel) {
+      return d.get('species', '') == species && d.level is int && d.level >= minLevel && d.level <= 20
         && edition(d) in ['5e-2024','2024'];
     }
     // A special Long Rest may remove reserved counters, never add/change values or erase
@@ -110,16 +110,18 @@ service cloud.firestore {
     function restedUses(before, after) {
       let next = after.usesUsed;
       let delta = next.diff(before.get('usesUsed', {}));
+      let removed = delta.removedKeys();
       let cleric = 'progression' in before ? 'Channel Divinity:Cleric' : 'Channel Divinity';
       let paladin = 'progression' in before ? 'Channel Divinity:Paladin' : 'Channel Divinity';
       return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
-        && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
-        && (!delta.removedKeys().hasAny(['Large Form','Large Form:active'])
-          || (timedTraitRest(before,'Goliath') && !next.keys().hasAny(['Large Form','Large Form:active'])))
-        && (!delta.removedKeys().hasAny(['Draconic Flight','Draconic Flight:active'])
-          || (timedTraitRest(before,'Dragonborn') && !next.keys().hasAny(['Draconic Flight','Draconic Flight:active'])))
-        && delta.removedKeys().hasOnly([
+        && (!('Relentless Rage' in removed) || relentlessRest(before))
+        && (!('Stonecunning' in removed) || timedTraitRest(before,'Dwarf',1))
+        && (!removed.hasAny(['Large Form','Large Form:active'])
+          || (timedTraitRest(before,'Goliath',5) && !next.keys().hasAny(['Large Form','Large Form:active'])))
+        && (!removed.hasAny(['Draconic Flight','Draconic Flight:active'])
+          || (timedTraitRest(before,'Dragonborn',5) && !next.keys().hasAny(['Draconic Flight','Draconic Flight:active'])))
+        && removed.hasOnly([
           'Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell', 'Rage', 'Persistent Rage', 'Relentless Rage',
           'Bardic Inspiration', 'Channel Divinity', cleric, paladin, 'Wild Shape', 'Second Wind', 'Action Surge',
           'Indomitable', 'Focus Points', 'Uncanny Metabolism', 'Wholeness of Body', 'Lay on Hands', 'Paladins Smite',
@@ -128,7 +130,7 @@ service cloud.firestore {
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
           'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
           'Relentless Endurance', 'Giant Ancestry', 'Large Form', 'Large Form:active',
-          'Draconic Flight', 'Draconic Flight:active'
+          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning'
         ]);
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
@@ -446,9 +448,9 @@ service cloud.firestore {
         let paladin = before.className == 'Paladin' ? 'Channel Divinity' : 'Channel Divinity:Paladin';
         return keys.hasOnly(['Adrenaline Rush','Rage','Relentless Rage','Bardic Inspiration',cleric,paladin,
             'Wild Shape','Second Wind','Action Surge','Focus Points','Large Form:active','Draconic Flight:active'])
-          && (!('Large Form:active' in keys) || (timedTraitRest(before,'Goliath') && old['Large Form'] == 1
+          && (!('Large Form:active' in keys) || (timedTraitRest(before,'Goliath',5) && old['Large Form'] == 1
             && old['Large Form:active'] == 1 && next['Large Form:active'] == 0))
-          && (!('Draconic Flight:active' in keys) || (timedTraitRest(before,'Dragonborn') && old['Draconic Flight'] == 1
+          && (!('Draconic Flight:active' in keys) || (timedTraitRest(before,'Dragonborn',5) && old['Draconic Flight'] == 1
             && old['Draconic Flight:active'] == 1 && next['Draconic Flight:active'] == 0))
           && hunterRecharge(keys,'Adrenaline Rush',before.get('species','') == 'Orc',0)
           && hunterRecharge(keys,'Bardic Inspiration',levels.get('Bard',0) >= 5,0)

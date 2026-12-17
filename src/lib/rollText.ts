@@ -57,6 +57,9 @@ export function rollLabelText(label: string, edition: Ruleset = "5e-2024", kind?
   const die = /^Trefferwürfel \((d\d+)\)$/.exec(label);
   if (die) return tr(label, "Hit die (" + die[1] + ")");
 
+  if ((!kind || kind === "skill") && edition === "5e-2014" && label === "Stonecunning · History") {
+    return rule("Stonecunning") + " · " + rule("History");
+  }
   const skill = skills.get(label);
   if (skill && (!kind || kind === "skill")) return rule(skill);
   if (kind === "skill" && Object.hasOwn(SKILL_DE, label)) return rule(label);

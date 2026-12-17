@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { localeStore } from "../src/i18n/locale.ts";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { SPECIES } from "../src/data/srd.ts";
 import { limitedUses, longRestUses, shortRestUses, spentCount } from "../src/rules/classResources.ts";
 
 const sheet = (className: string, level: number, legacy = false, species = "Human") => ({
@@ -71,6 +72,35 @@ test("legacy Sorcerous Restoration is automatic; revised use is optional", () =>
   assert.deepEqual(sorc(9, false), {});
 });
 
+test("revised Dwarves get one localized Stonecunning pool at total proficiency bonus", async ctx => {
+  const { multiclassResources } = await import("../src/rules/multiclassRecovery.ts");
+  assert.deepEqual(SPECIES.find(row => row.name === "Dwarf")?.traits,
+    ["Darkvision", "Dwarven Resilience", "Dwarven Toughness", "Stonecunning"]);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  const hero = { ...sheet("Rogue", 5, false, "Dwarf"), usesUsed: Object.freeze({ Stonecunning: 2, custom: 3 }) };
+  const tracks = [{ className: "Rogue", level: 2 }, { className: "Fighter", level: 3 }];
+  for (const locale of ["de", "en"] as const) {
+    localeStore.choose(locale);
+    const note = locale === "de" ? "Bonusaktion · 60 ft · 10 Minuten" : "Bonus action · 60 ft · 10 minutes";
+    const row = { key: "Stonecunning", name: "Stonecunning", max: 3, reset: "long", note };
+    assert.deepEqual(limitedUses(hero), [row]);
+    const mixed = multiclassResources(hero, tracks);
+    assert.deepEqual(mixed.uses.filter(u => u.key === row.key), [row]);
+    assert.deepEqual(mixed.shortRest, {});
+    assert.deepEqual(mixed.longRest, { custom: 3 });
+  }
+  for (const [level, max] of [[1, 2], [4, 2], [5, 3], [9, 4], [13, 5], [17, 6], [20, 6]]) {
+    assert.equal(caps("Rogue", level, false, "Dwarf").Stonecunning, max);
+  }
+  for (const change of [{ species: "Elf" }, { ruleset: "5e-2014", species: "Hill Dwarf" },
+    { ruleset: "5e-2014" }, { ruleset: "future" }, { level: 0 }, { level: 1.5 }, { level: 21 }]) {
+    const c = { ...hero, ...change };
+    assert.equal(limitedUses(c).some(u => u.key === "Stonecunning"), false);
+    assert.deepEqual(longRestUses(c), hero.usesUsed);
+  }
+});
+
 for (const [species, trait] of [["Goliath", "Large Form"], ["Dragonborn", "Draconic Flight"]]) {
   const active = trait + ":active";
   test(`${trait} expires on a Short Rest but only a Long Rest renews the use`, () => {
@@ -101,13 +131,14 @@ test("special rest rule allowlist matches all revised resource keys", () => {
   const keys = new Set(["Relentless Rage", "Large Form:active", "Draconic Flight:active", "lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate",
     "Magic Initiate: Cleric", "Magic Initiate: Druid", "Magic Initiate: Wizard"]);
   for (const cls of ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"]) {
-    for (const species of ["Orc", "Dragonborn", "Goliath"]) {
+    for (const species of ["Orc", "Dragonborn", "Goliath", "Dwarf"]) {
       for (const key of Object.keys(caps(cls, 20, false, species))) keys.add(key);
     }
   }
   for (const use of limitedUses({ ...sheet("Monk", 20), subclass: "Warrior of the Open Hand" })) keys.add(use.key);
   const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
-  const list = rules.split("delta.removedKeys().hasOnly([")[1].split("]);")[0];
+  const list = rules.split("function restedUses(")[1].split(".hasOnly([")[1].split("]);")[0];
+  assert.match(list, /'Stonecunning'/);
   assert.deepEqual(new Set([...list.matchAll(/'([^']+)'/g)].map(m => m[1])), keys);
 });
 

@@ -64,6 +64,7 @@ import { BACKGROUND_META, SPECIES_META, classMeta } from "../data/classMeta";
 import { DEFAULT_RULESET, RULESETS, fitsRuleset, normalizeRuleset, loadRules, useRules, type Ruleset } from "../rules";
 import { add as addCoins, normalize as normalizeCoins, splitEquipment } from "../lib/coins";
 import { useItemCatalog } from "../lib/itemCatalog";
+import { rebuildHp } from "../rules/rebuildHp";
 import { characterArmorClass } from "../rules/items";
 import { backgroundPackages, chosenSlots, classPackages, resolveEquipment, type EquipSelection } from "../rules/startingEquipment";
 import { chosenMasteries, masteryCount, masteryWeapon } from "../rules/weaponMastery";
@@ -526,23 +527,13 @@ export default function Builder() {
 
   // --- hit points per campaign hpMethod (default: average) ---
   const hpMethod = settings.hpMethod ?? "average";
-  const conMod = mod(abilities.con || 10);
-  const avgHp = R.maxHitPoints(className, level, abilities.con || 10, speciesName, chosenSubclass);
-  const avgPerLevel = cls ? Math.max(1, cls.hitDie / 2 + 1 + conMod) : 0;
-  // An edit that leaves class, level, subclass and CON alone keeps the stored max HP (sheet level-ups, DM changes).
-  const keepRolledHp = Boolean(existing && existing.className === className && existing.level === level);
-  const keepHp = Boolean(keepRolledHp && existing && (existing.subclass ?? undefined) === chosenSubclass
-    && (existing.abilities?.con === abilities.con || (sameProgression && mod(existing.abilities.con) === conMod)));
   // Locked HP rolls for levels 2..level (stored die value capped to this class's die).
   const hpRolls = cls ? Array.from({ length: level - 1 }, (_, i) => live(hpKey(i + 2))?.total)
     .map((v) => (v === undefined ? undefined : Math.min(v, cls.hitDie))) : [];
+  const { maxHp, keepRolledHp } = rebuildHp(R, {
+    className, level, con: abilities.con || 10, species: speciesName, subclass: chosenSubclass, method: hpMethod, rolls: hpRolls,
+  }, existing);
   const hpRollsMissing = Boolean(hpMethod === "roll" && cls && level > 1 && !keepRolledHp && hpRolls.some((v) => v === undefined));
-  const maxHp = !cls ? 0
-    : keepHp ? existing!.maxHp
-    : hpMethod === "max" ? avgHp + (level - 1) * (Math.max(1, cls.hitDie + conMod) - avgPerLevel)
-    : hpMethod === "roll" ? (keepRolledHp ? existing!.maxHp
-      : avgHp + hpRolls.reduce<number>((s, r) => s + (r === undefined ? 0 : Math.max(1, r + conMod) - avgPerLevel), 0))
-    : avgHp;
   const [hpBusy, setHpBusy] = useState(false);
 
   /** Rolls the missing HP dice once each and locks them. */

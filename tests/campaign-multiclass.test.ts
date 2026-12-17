@@ -165,6 +165,17 @@ test("party short rest recharges Pact and class counters without touching other 
   assert.equal(Object.hasOwn(patch, "hitDiceSpent"), false);
 });
 
+test("party rests renew a multiclass Dwarf's Stonecunning only on a Long Rest", async () => {
+  const usesUsed = { Stonecunning: 3, "Action Surge": 1, custom: 2 };
+  const hero = { ...ch, campaignId: "a", species: "Dwarf", usesUsed };
+  seed(hero);
+  assert.deepEqual(await api.restParty(camp, "short"), []);
+  assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Action Surge": 0 });
+  seed(hero);
+  assert.deepEqual(await api.restParty(camp, "long"), []);
+  assert.deepEqual(db.writes.get(target)?.usesUsed, { custom: 2 });
+});
+
 for (const [species, trait] of [["Goliath", "Large Form"], ["Dragonborn", "Draconic Flight"]]) {
   const active = trait + ":active";
   test(`party rests respect the ten-minute duration of ${trait} at total level five`, async () => {

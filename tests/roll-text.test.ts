@@ -104,3 +104,14 @@ test("Breath Weapon damage and saved success amounts stay bilingual without rewr
   localeStore.choose("en");
   assert.equal(detail(), "2d6 · 15 ft cone · CON save DC 13 · On success: 4");
 });
+
+test("Stonecunning labels only identify the legacy History check", () => {
+  const label = "Stonecunning · History";
+  localeStore.choose("de");
+  assert.equal(rollLabelText(label, "5e-2014", "skill"), "Steingespür · Geschichte");
+  assert.equal(rollLabelText(label, "5e-2014"), "Steingespür · Geschichte");
+  assert.equal(rollLabelText(label, "5e-2024", "skill"), label);
+  assert.equal(rollLabelText(label, "5e-2014", "other"), label);
+  localeStore.choose("en");
+  assert.equal(rollLabelText(label, "5e-2014", "skill"), label);
+});

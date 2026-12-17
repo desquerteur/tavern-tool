@@ -594,3 +594,11 @@ note. Repeat the current Fly Speed below Speed on the same parchment
 tile, using its centered 10 px label and 4 px gap. Keep stat labels within
 their tiles with balanced wrapping. German stat labels use 0.2 px tracking and
 soft hyphens at compound boundaries on narrow screens. No additional modal.
+
+### Stonecunning
+
+In the legacy Skills panel, use a separate 40 px check row with the
+gold Expertise dot, INT abbreviation, signed modifier and a muted explanation
+below. In revised Actions, reuse the limited-use boxes and in-app confirmation
+dialog. Put range and duration before the stone-contact requirement. Do not
+show a real-time countdown for game time.

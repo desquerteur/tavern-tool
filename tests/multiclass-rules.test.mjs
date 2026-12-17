@@ -509,6 +509,19 @@ const secondaryHunter = (ranger, fighter = 4) => ({
   slotsUsed: { pact: 1, 1: 1 },
 });
 
+test("locked Hunter rests can only clear Stonecunning for a revised Dwarf on a Long Rest", async () => {
+  const hero = { ...secondaryHunter(3, 1), species: "Dwarf", usesUsed: { Stonecunning: 3, custom: 2 } };
+  const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  await seed({ ...hero, species: "Elf" });
+  await deny(patch(long));
+  await seed(hero);
+  await deny(patch({ ...choice, "usesUsed.Stonecunning": 0 }));
+  await deny(patch({ ...long, usesUsed: { custom: 2, Stonecunning: 1 } }));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await allow(patch(long, "dm"));
+});
+
 for (const [species, trait] of [["Goliath", "Large Form"], ["Dragonborn", "Draconic Flight"]]) {
   const active = trait + ":active";
   test(`locked Hunter rests can end ${trait} but cannot refund it early or erase unrelated counters`, async () => {

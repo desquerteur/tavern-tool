@@ -51,6 +51,8 @@ import { breathPatch, claimBreath } from "../lib/breathWeaponPlay";
 import { breathResult, breathSave, dragonName, type BreathShape } from "../i18n/dragonborn";
 import BreathDialog from "./BreathDialog";
 import { GIANT_KEY, giantAncestry } from "../rules/giantAncestry";
+import { stonecunning, stoneHistory, STONE_KEY } from "../rules/stonecunning";
+import { claimStone, stonePatch } from "../lib/stonecunningPlay";
 import { largeForm, LARGE_FORM, LARGE_ACTIVE, draconicFlight, FLIGHT, FLIGHT_ACTIVE } from "../rules/largeForm";
 import { largeFormPatch, claimLargeForm, flightPatch, claimFlight } from "../lib/largeFormPlay";
 import { giantPatch, claimGiant } from "../lib/giantAncestryPlay";
@@ -548,6 +550,8 @@ export default function Sheet() {
   const skillMod = (s: string) => mod(abil[SKILLS[s]]) + checkItem
     + orderBonus(orders, s, mod(abil.wis))
     + (expertise.includes(s) ? 2 * prof : skillProfs.includes(s) ? prof : jack + champion.checkBonus(SKILLS[s], prof, jack > 0));
+  const stoneCheck = stoneHistory(c, abil.int, checkItem);
+  const stonePool = stonecunning(c);
   const expertiseMax = paths.reduce((sum, t) => sum + R.expertiseCount(t.className, t.level), 0);
   const expertiseOptions = skillProfs.filter((s) =>
     !expertise.includes(s) && (c.className !== "Wizard" || SCHOLAR_SKILLS.includes(s)));
@@ -1472,6 +1476,30 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setClaimingRecovery(false);
     }
   };
+  const stoneAction = tr("Steingespür einsetzen", "Use Stonecunning");
+  const activateStonecunning = async () => {
+    if (!canEdit || recoveryBusy.current || !stonePool?.available) return;
+    if (!await ask(stoneAction, tr(
+      "Als Bonusaktion erhältst du 10 Minuten lang Erschütterungssinn (60 ft). Dafür musst du natürlichen oder bearbeiteten Stein berühren. Du ortest Kreaturen und bewegte Objekte auf derselben Oberfläche oder in derselben Flüssigkeit. Das ist keine Sicht und erfasst nichts in der Luft.",
+      "As a Bonus Action, gain Tremorsense (60 ft) for 10 minutes. To use it, stay in contact with natural or worked stone. Locate creatures and moving objects touching the same surface or liquid. This isn’t sight and can’t detect airborne targets.",
+    )) || recoveryBusy.current) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(stonePatch(c));
+      else if (ownerUid) await claimStone(characterRef(ownerUid, id), c);
+      else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
+      showToast({ label: noticeRule(STONE_KEY), detail: notice(
+        "Erschütterungssinn · 60 ft · 10 Spielminuten · Nur mit Steinkontakt",
+        "Tremorsense · 60 ft · 10 in-game minutes · Requires contact with stone",
+      ) });
+    } catch (e) {
+      showToast({ label: noticeRule(STONE_KEY), detail: (e as Error).message });
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
   const changeFlight = async () => {
     if (!canEdit || recoveryBusy.current || !flight || (!flight.active && !flight.available)) return;
     recoveryBusy.current = true;
@@ -2088,6 +2116,16 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             </button>
           );
         })}
+        {stoneCheck !== undefined && <>
+          <button className="sh-row" aria-label={rule(STONE_KEY)} aria-describedby="stone-history"
+            onClick={() => d20("Stonecunning · History", stoneCheck, "skill")}>
+            <span className="sh-dot exp" aria-hidden="true" />
+            <span className="sh-row-abbr">{rule("INT")}</span>
+            <span className="sh-row-name">{rule(STONE_KEY)}</span>
+            <strong className="sh-row-val">{fmtMod(stoneCheck)}</strong>
+          </button>
+          <small className="muted" id="stone-history">{tr("Geschichte · Herkunft von Steinarbeiten · Doppelter Übungsbonus", "History · Origin of stonework · Double Proficiency Bonus")}</small>
+        </>}
         {expertiseMax > 0 && (
           <div className="sh-expertise">
             <small className="muted">{tr("◆ Expertise", "◆ Expertise")} {expertise.length}/{expertiseMax}</small>
@@ -2367,6 +2405,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
             const isForm = u.key === LARGE_FORM;
+            const isStone = u.key === STONE_KEY;
             const isFlight = u.key === FLIGHT;
             const isBreath = u.key === BREATH_KEY;
             const isGiant = u.key === GIANT_KEY;
@@ -2387,6 +2426,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? tr("Schwere Rüstung: keine Kampfrausch-Vorteile", "Heavy armor: no Rage benefits") : tr("Schwere Rüstung verhindert Kampfrausch", "Heavy armor prevents Rage")}</small>}
                   {isForm && form?.active && <small>{tr("Aktiv · Groß · +10 ft · Vorteil auf Stärkeproben. Nach 10 Spielminuten beenden.", "Active · Large · +10 ft · Advantage on Strength checks. End after 10 in-game minutes.")}</small>}
+                  {isStone && <small>{tr("Erschütterungssinn bei Steinkontakt", "Tremorsense while touching stone")}</small>}
                   {isFlight && flying && <small>{tr(
                     `Aktiv · Flug: ${speed} ft. Nach 10 Spielminuten oder bei Kampfunfähigkeit beenden. Keine Aktion nötig.`,
                     `Active · Fly Speed: ${speed} ft. End after 10 in-game minutes or when Incapacitated. No action required.`,
@@ -2426,6 +2466,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>{tr("Zum Zauber", "Go to spell")}</button>}
+                {canEdit && isStone && <button className="sh-mini" aria-label={stoneAction}
+                  disabled={claimingRecovery || !stonePool?.available} onClick={() => void activateStonecunning()}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && isFlight && <button className="sh-mini"
                   aria-label={flight?.active ? tr("Drakonischen Flug beenden", "End Draconic Flight") : rule(FLIGHT)}
                   disabled={claimingRecovery || (!flight?.active && !flight?.available)}
@@ -2473,7 +2515,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   {tr("1d10+", "1d10+")}{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isForm && !isFlight && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isForm && !isFlight && !isStone && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{tr("Nutzen", "Use")}</button>}
               </div>
             );
@@ -2803,6 +2845,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <>
           <h4 className="sh-sub">{rule(species.name)} {legacyRules ? tr("– Volksmerkmale", "– Racial Traits") : tr("– Speziesmerkmale", "– Species Traits")}</h4>
           <ul className="sh-list">{species.traits.map((t) => <li key={t}>{rule(t)}
+            {t === "Dwarven Toughness" && tr(`: +1 TP pro Stufe (+${c.level} TP)`, `: +1 HP per level (+${c.level} HP)`)}
+            {t === "Darkvision" && (species.name === "Dwarf" || species.name === "Hill Dwarf") && (legacyRules ? tr(": 60 ft", ": 60 ft") : tr(": 120 ft", ": 120 ft"))}
+            {t === STONE_KEY && (legacyRules
+              ? tr(": Unter Fertigkeiten für die Herkunft von Steinarbeiten würfeln.", ": Roll under Skills for the origin of stonework.")
+              : tr(": Unter Aktionen Erschütterungssinn einsetzen.", ": Use Tremorsense under Actions."))}
             {ancestor && t === "Draconic Ancestry" && ": " + dragonName(ancestor.id)}
             {ancestor && t === "Damage Resistance" && ": " + rule(ancestor.type)}
           </li>)}</ul>
