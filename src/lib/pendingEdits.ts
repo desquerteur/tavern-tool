@@ -7,6 +7,7 @@ import { checkFighterStyles } from "../rules/fighterStyles";
 import { checkOrders } from "../rules/classOrder";
 import { checkPowers } from "../rules/classPower";
 import { giantChoice, isGiantMarker } from "../rules/giantAncestry";
+import { dragonChoice, isDragonMarker } from "../rules/dragonborn";
 import { getRuleset } from "../rules";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
@@ -80,6 +81,12 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
       if (!goliath(after) || !giantChoice(after.features)) throw invalidEdit();
     } else if (goliath(after) && (!goliath(current) || current.features.some(isGiantMarker))) {
       // Only a previously unchosen Goliath can defer this selection.
+      throw invalidEdit();
+    }
+    if (after.features.some(isDragonMarker)) {
+      if (after.species !== "Dragonborn" || !dragonChoice(after.features)
+        || (after.ruleset !== undefined && !["2014", "5e-2014", "2024", "5e-2024"].includes(after.ruleset))) throw invalidEdit();
+    } else if (after.species === "Dragonborn" && (current.species !== "Dragonborn" || current.features.some(isDragonMarker))) {
       throw invalidEdit();
     }
   }

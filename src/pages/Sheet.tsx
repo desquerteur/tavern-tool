@@ -46,6 +46,10 @@ import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { claimWind, windPatch } from "../lib/secondWindPlay";
 import { BARDIC_KEY, bardicInspiration, keepsPeerless, type BardicChoice } from "../rules/bardicInspiration";
 import { bardicPatch, claimBardic } from "../lib/bardicInspirationPlay";
+import { BREATH_KEY, breathWeapon, dragonChoice, dragonFeature } from "../rules/dragonborn";
+import { breathPatch, claimBreath } from "../lib/breathWeaponPlay";
+import { breathResult, breathSave, dragonName, type BreathShape } from "../i18n/dragonborn";
+import BreathDialog from "./BreathDialog";
 import { GIANT_KEY, giantAncestry } from "../rules/giantAncestry";
 import { largeForm, LARGE_FORM, LARGE_ACTIVE } from "../rules/largeForm";
 import { largeFormPatch, claimLargeForm } from "../lib/largeFormPlay";
@@ -292,6 +296,7 @@ export default function Sheet() {
   const [peerlessGap, setPeerlessGap] = useState("");
   const [pendingTempOffer, setTempOffer] = useState<{ id: string; sheet: Sheet; face: number; total: number }>();
   const [formFor, setFormFor] = useState<{ id: string; sheet: Sheet; room: boolean }>();
+  const [breathFor, setBreathFor] = useState<{ id: string; sheet: Sheet }>();
   const [giantFor, setGiantFor] = useState<{ id: string; sheet: Sheet; critical: boolean }>();
   const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
@@ -330,6 +335,7 @@ export default function Sheet() {
   useEffect(() => {
     setWizard(undefined);
     setFormFor(undefined);
+    setBreathFor(undefined);
     setGiantFor(undefined);
     setRushFor(undefined);
     setRageFor(undefined);
@@ -1464,6 +1470,32 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setClaimingRecovery(false);
     }
   };
+  const ancestor = c.species === "Dragonborn" ? dragonChoice(c.features) : undefined;
+  const breath = breathWeapon(c);
+  const openingBreath = breathFor?.id === channelId ? breathWeapon(breathFor.sheet) : undefined;
+  const applyBreath = async (shape: BreathShape) => {
+    if (!canEdit || !breathFor || !openingBreath?.available || recoveryBusy.current || castError) return;
+    if (openingBreath.shape && openingBreath.shape !== shape) return;
+    const { choice, save, dc, expression } = openingBreath;
+    const roll = rollDice(expression);
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(breathPatch(breathFor.sheet));
+      else if (ownerUid) await claimBreath(characterRef(ownerUid, id), breathFor.sheet);
+      else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
+      setBreathFor(undefined);
+    } catch (e) {
+      setCastError((e as Error).message || tr("Odemwaffe nicht verfügbar.", "Breath Weapon unavailable."));
+      return;
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+    const label = BREATH_KEY + " · " + choice.type;
+    announce(roll, label, "damage");
+    rollToast({ label, rollTitle: true, total: roll.total, detail: breathResult(expression, shape, save, dc, roll.total) });
+  };
   const giant = giantAncestry(c);
   const boon = giantFor?.id === channelId ? giantAncestry(giantFor.sheet) : undefined;
   const giantHit = boon?.choice.id === "Fire" || boon?.choice.id === "Frost";
@@ -2317,6 +2349,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
             const isForm = u.key === LARGE_FORM;
+            const isBreath = u.key === BREATH_KEY;
             const isGiant = u.key === GIANT_KEY;
             const isRush = u.key === ADRENALINE_KEY;
             const isEndurance = u.key === RELENTLESS_ENDURANCE_KEY;
@@ -2335,6 +2368,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? tr("Schwere Rüstung: keine Kampfrausch-Vorteile", "Heavy armor: no Rage benefits") : tr("Schwere Rüstung verhindert Kampfrausch", "Heavy armor prevents Rage")}</small>}
                   {isForm && form?.active && <small>{tr("Aktiv · Groß · +10 ft · Vorteil auf Stärkeproben. Nach 10 Spielminuten beenden.", "Active · Large · +10 ft · Advantage on Strength checks. End after 10 in-game minutes.")}</small>}
+                  {isBreath && <small>{breath
+                    ? dragonName(breath.choice.id) + " · " + breath.expression + " " + rule(breath.choice.type) + " · " + breathSave(breath.save, breath.dc)
+                    : ancestor ? tr("Nutzungen manuell verwalten", "Track uses manually")
+                    : tr("Keine eindeutige Abstammung · Nutzungen manuell verwalten", "No clear ancestry · Track uses manually")}</small>}
                   {isGiant && <small>{giant ? rule(giant.choice.name) : tr("Keine eindeutige Auswahl · Nutzungen manuell verwalten", "No clear choice · Track uses manually")}</small>}
                   {isRush && <small>{u.max} {tr("temporäre TP · nicht kumulativ", "temporary HP · don’t stack")}</small>}
                   {isTireless && endurance && <small>{tr("Magie-Aktion · 1d8", "Magic action · 1d8")}{fmtMod(endurance.wis)} {tr("· mindestens 1 temp. TP", "· minimum 1 temporary HP")}</small>}
@@ -2372,6 +2409,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                     if (form?.active) void changeForm(false);
                     else { setCastError(""); setFormFor({ id: channelId, sheet: c, room: false }); }
                   }}>{form?.active ? tr("Beenden", "End") : tr("Einsetzen", "Use")}</button>}
+                {canEdit && isBreath && breath && <button className="sh-mini" aria-label={tr("Odemwaffe einsetzen", "Use Breath Weapon")}
+                  disabled={claimingRecovery || !breath.available}
+                  onClick={() => { setCastError(""); setBreathFor({ id: channelId, sheet: c }); }}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && isGiant && giant && <button className="sh-mini" aria-label={tr("Riesische Abstammung einsetzen", "Use Giant Ancestry")}
                   disabled={claimingRecovery || !giant.available}
                   onClick={() => { setCastError(""); setGiantFor({ id: channelId, sheet: c, critical: false }); }}>{tr("Einsetzen", "Use")}</button>}
@@ -2406,7 +2446,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   {tr("1d10+", "1d10+")}{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isForm && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isForm && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{tr("Nutzen", "Use")}</button>}
               </div>
             );
@@ -2685,7 +2725,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const role = orders.find(o => o && label === orderTitle(o) + ": " + o);
     return role ? <><strong>{featureTerms(label)}</strong> · {orderDescription(role)}</> : featureTerms(label);
   };
-  const speciesOnly = otherFeatures.filter(f => !species?.traits.some(t => f === t || f === t + " (" + species.name + ")"));
+  const speciesOnly = otherFeatures.filter(f => (!ancestor || f !== dragonFeature(ancestor.id)) && !species?.traits.some(t => f === t || f === t + " (" + species.name + ")"));
   const featuresPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">{characterText(R, "className", c.className)}{c.subclass ? ` · ${characterText(R, "subclass", c.subclass, c.className)}` : ""}</h4>
@@ -2735,7 +2775,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       {species && (
         <>
           <h4 className="sh-sub">{rule(species.name)} {legacyRules ? tr("– Volksmerkmale", "– Racial Traits") : tr("– Speziesmerkmale", "– Species Traits")}</h4>
-          <ul className="sh-list">{species.traits.map((t) => <li key={t}>{rule(t)}</li>)}</ul>
+          <ul className="sh-list">{species.traits.map((t) => <li key={t}>{rule(t)}
+            {ancestor && t === "Draconic Ancestry" && ": " + dragonName(ancestor.id)}
+            {ancestor && t === "Damage Resistance" && ": " + rule(ancestor.type)}
+          </li>)}</ul>
         </>
       )}
       {human && <section aria-label={tr("Vielseitig", "Versatile")}>
@@ -3437,6 +3480,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           </div>
         </div>
       )}
+      {openingBreath && canEdit && <BreathDialog pool={openingBreath} busy={claimingRecovery} error={castError}
+        close={() => { if (!recoveryBusy.current) setBreathFor(undefined); }} onRoll={shape => void applyBreath(shape)} />}
       {boon && giantFor && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setGiantFor(undefined); }}>
           <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={rule(GIANT_KEY)} onClick={e => e.stopPropagation()}>

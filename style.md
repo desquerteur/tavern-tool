@@ -575,3 +575,13 @@ Use the existing 13 px sheet log type, muted secondary text and row dividers. Re
 least 48 px for the total or time. Place the full breakdown below the title in the second
 column with a 2 px row gap and an 8 px column gap. Wrap long expressions and names
 instead of truncating them, including on mobile. Keep the DM change log separate.
+
+### Dragonborn ancestry and Breath Weapon
+
+Use the species options card and its full-width select for ancestry. Pair every
+color name with its damage type in text, not a color swatch. On the sheet, use
+the limited-use row and the standard 480 px sheet surface, 3 px accent edge,
+60% black backdrop and 12 px vertical gap. The modal sits at the bottom on
+phones and centers at 700 px. Revised area choices use 44 px radio rows in
+a fieldset with an 8 px radius and line border. Keep the 14 px legend bold,
+the save DC beside the damage dice and the remaining uses in muted text.

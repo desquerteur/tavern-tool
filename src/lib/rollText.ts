@@ -97,6 +97,8 @@ function featureLabel(label: string, rule: (name: string) => string) {
   if (label === "Peerless Skill · addieren") return rule("Peerless Skill") + tr(" · addieren", " · add");
   if (label === "Colossus Slayer (Critical Hit)") return rule("Colossus Slayer") + tr(" (Kritischer Treffer)", " (Critical Hit)");
   if (["Second Wind", "Tactical Mind", "Tireless", "Wholeness of Body", "Uncanny Metabolism", "Colossus Slayer"].includes(label)) return rule(label);
+  const breath = /^Breath Weapon · (Acid|Lightning|Fire|Poison|Cold)$/.exec(label);
+  if (breath) return rule("Breath Weapon") + " · " + rule(breath[1]);
   const effect = /^(Divine Spark|Sear Undead|Stone’s Endurance|Fire’s Burn|Frost’s Chill|Storm’s Thunder)( · Kritischer Treffer)? · (Fire|Cold|Thunder|Radiant|Necrotic|Heilung|Schadensreduktion)$/.exec(label);
   if (effect) {
     const what = effect[3] === "Heilung" ? tr("Heilung", "Healing")

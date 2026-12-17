@@ -160,3 +160,44 @@ test("rebuilds end Large Form only on loss of eligibility, without refunding or 
   }
   assert.deepEqual(formRebuildFields({ ...current, usesUsed: {} }, { species: "Elf" }), {});
 });
+
+for (const ruleset of ["5e-2014", "5e-2024"] as const) {
+  const traits = [...(ruleset === "5e-2014" ? ["Draconic Ancestry (Dragonborn)"] : []),
+    "Breath Weapon (Dragonborn)", "Damage Resistance (Dragonborn)"];
+  const black = "Draconic Ancestry: Black (Dragonborn)";
+  const gold = "Draconic Ancestry: Gold (Dragonborn)";
+  function approve(changes: Record<string, unknown>, before: Partial<Character> = {}) {
+    const request = makeRequest(changes);
+    const sheet = makeSheet(request, { ruleset, className: "Barbarian", subclass: undefined,
+      landTerrain: undefined, landRestCampaign: undefined, species: "Dragonborn", features: [...traits, black], ...before });
+    const inPlay = { ...sheet, usesUsed: { "Breath Weapon": 1 } };
+    return pendingEditFields(inPlay, request, "player");
+  }
+
+  test(`${ruleset}: only existing unchosen Dragonborn can defer ancestry on review`, () => {
+    const elf = { species: "Elf", features: ["Fey Ancestry (Elf)"] };
+    assert.throws(() => approve({ species: "Dragonborn", features: traits }, elf), /ungültige Felder/);
+    const later = { features: [...traits, "Rage"] };
+    assert.deepEqual(approve(later, { features: traits }), later);
+    for (const id of ["Black", "Blue", "Brass", "Bronze", "Copper", "Gold", "Green", "Red", "Silver", "White"]) {
+      const chosen = { species: "Dragonborn", features: [...traits, `Draconic Ancestry: ${id} (Dragonborn)`] };
+      assert.deepEqual(approve(chosen, elf), chosen);
+    }
+    const advance = { features: [...traits, black, "Extra Attack"], level: 5 };
+    assert.deepEqual(approve(advance), advance);
+    const rebuild = { features: [...traits, gold, "Extra Attack"], level: 5 };
+    assert.deepEqual(approve(rebuild), rebuild);
+    assert.deepEqual(approve(rebuild, { features: traits }), rebuild);
+    assert.deepEqual(approve(elf), elf);
+  });
+
+  test(`${ruleset}: reject erased, duplicate, malformed and misplaced Draconic Ancestry`, () => {
+    for (const choices of [[], [black, black], [gold, black], ["Draconic Ancestry: Pink (Dragonborn)"],
+      [gold, "Draconic Ancestry: Black"], ["Draconic Ancestry: Schwarz (Dragonborn)"]]) {
+      assert.throws(() => approve({ features: [...traits, ...choices] }), /ungültige Felder/);
+    }
+    assert.throws(() => approve({ species: "Elf" }), /ungültige Felder/);
+    assert.throws(() => approve({ ruleset: "other" }), /ungültige Felder/);
+    assert.throws(() => approve({ features: [gold] }, { species: "Elf", features: [] }), /ungültige Felder/);
+  });
+}

@@ -426,3 +426,12 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-hp-critical { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .sh-hp-critical input { width: 20px; height: 20px; accent-color: var(--accent); }
 .sh-hp-line input { min-width: 0; width: 100%; }
+
+/* Match the sheet drawers while keeping focus and Escape in the native modal. */
+dialog.sh-breath { color: var(--text); margin: auto auto 0; max-width: min(100vw, 480px); border: 0; border-top: 3px solid var(--accent); }
+dialog.sh-breath:not([open]) { display: none; }
+dialog.sh-breath::backdrop { background: rgba(0,0,0,.6); }
+.sh-breath fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px; min-width: 0; margin: 0; }
+.sh-breath legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
+.sh-breath .sh-sheet-btns button { white-space: normal; min-height: 44px; }
+@media (min-width: 700px) { dialog.sh-breath { margin: auto; } }

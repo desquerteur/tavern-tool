@@ -85,3 +85,22 @@ test("tray diagnostics switch languages without rolling again or changing notati
   assert.throws(() => roll(""), /Enter a dice expression/);
   assert.throws(() => roll("101d6"), /1–100 dice/);
 });
+
+test("Breath Weapon damage and saved success amounts stay bilingual without rewriting custom labels", async () => {
+  const { dragonName, breathShape, breathResult } = await import("../src/i18n/dragonborn");
+  const detail = breathResult("2d6", "cone", "CON", 13, 9);
+  const title = "Breath Weapon · Poison";
+  localeStore.choose("en");
+  assert.equal(rollLabelText(title, "5e-2014", "damage"), title);
+  assert.equal(dragonName("Green"), "Green");
+  assert.equal(detail(), "2d6 · 15 ft cone · CON save DC 13 · On success: 4");
+  localeStore.choose("de");
+  assert.equal(rollLabelText(title, "5e-2014", "damage"), "Odemwaffe · Gift");
+  assert.equal(rollLabelText("Breath Weapon · Fire"), "Odemwaffe · Feuer");
+  assert.equal(rollLabelText("Breath Weapon · My blade"), "Breath Weapon · My blade");
+  assert.equal(dragonName("Green"), "Grün");
+  assert.equal(breathShape("line"), "Linie (30 × 5 Fuß)");
+  assert.equal(detail(), "2d6 · Kegel (15 Fuß) · KON-Rettungswurf SG 13 · Bei Erfolg: 4");
+  localeStore.choose("en");
+  assert.equal(detail(), "2d6 · 15 ft cone · CON save DC 13 · On success: 4");
+});

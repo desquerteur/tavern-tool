@@ -15,8 +15,8 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Character creation | Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -922,6 +922,28 @@ effect. Rebuilding out of eligibility also ends the effect without a refund.
 
 Tests: `large-form`, `class-resources`, `campaign-multiclass`, `pending-edits`,
 `multiclass-rules`, `scripts/large-form-e2e.mjs`.
+
+## Dragonborn: Draconic Ancestry and Breath Weapon
+
+New Dragonborn choose one of ten ancestors in the builder. Both editions use
+the same stable feature marker (for example, `Draconic Ancestry: Green (Dragonborn)`).
+Older sheets with no choice keep the manual counter and can choose later. Changing
+ancestry does not refund uses. The Traits tab shows the corresponding resistance;
+apply it manually before entering incoming damage.
+
+- **2014 (SRD 5.1, pp. 5–6):** an action, once per Short or Long Rest. The ancestor
+  determines the area and save. Green, Silver and White require Constitution; all
+  others require Dexterity. Damage is 2d6, rising to 3d6, 4d6 and 5d6 at levels 6, 11 and 16.
+- **2024 (SRD 5.2.1, p. 84):** replace one attack of the Attack action on your turn.
+  Choose a 15-foot cone or a 30-foot line (5 feet wide) each time. Dexterity save;
+  1d10, rising to 2d10, 3d10 and 4d10 at levels 5, 11 and 17. Uses equal Proficiency
+  Bonus and recover on a Long Rest.
+
+The sheet uses total character level and effective Constitution for DC
+(8 + Constitution modifier + Proficiency Bonus). Each use rolls damage once and
+shows half damage rounded down on success. Players resolve targets, saving throws
+and damage application. See `tests/dragonborn.test.ts`, `tests/pending-edits.test.ts`,
+`tests/roll-text.test.ts` and `scripts/dragonborn-e2e.mjs`.
 
 ## Giant Ancestry
 
