@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 const here = dirname(fileURLToPath(import.meta.url));
 const pull = (...args) => execFileSync(process.execPath, [join(here, 'pull-feedback.mjs'), ...args], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024, windowsHide: true });
 export async function deliver(reports, rpc, ack) {
-  for (const f of reports) {
+  // Leave the rest unacknowledged for future runs.
+  for (const f of reports.slice(0, 10)) {
     const item = f.type === 'item';
     const review = item
       ? `Item request (${f.context?.edition === '5e-2014' ? '5e-2014' : '5e-2024'}). Verify catalog, source and open license independently. Do not copy restricted text. Add eligible items with attribution and tests; mark added only after release. Use --mark with an outcome: added, available, license, source or scope.\n`

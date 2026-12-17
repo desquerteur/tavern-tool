@@ -26,3 +26,10 @@ test("item review gets a private, edition-specific task and close-out guidance",
   assert.match(calls[0].doneWhen, /outcome/);
   assert.equal(calls[0].clientId, "tavern-feedback-req1");
 });
+
+test("large queues leave remaining reports pending for the next run", async () => {
+  const ids = [];
+  await deliver(Array.from({ length: 14 }, (_, id) => ({ id: String(id), type: "item" })),
+    async () => {}, id => ids.push(id));
+  assert.deepEqual(ids, Array.from({ length: 10 }, (_, n) => String(n)));
+});

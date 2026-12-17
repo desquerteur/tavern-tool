@@ -29,7 +29,27 @@ try {
     await field.fill(name);
     await dialog.getByLabel(/Hinweis/).fill("Für unsere nächste Reise.");
     await shot(page, "item-request", dialog);
-    await send.click();
+    if (mobile) {
+      // Suspend only the demo Firestore transport, keeping the local page online.
+      await page.evaluate(async () => {
+        const { db } = await import("/src/lib/firebase.ts");
+        const { disableNetwork, enableNetwork } = await import(performance.getEntriesByType("resource").find(r => r.name.includes("/firebase_firestore.js")).name);
+        await disableNetwork(db);
+        window.resumeStore = () => enableNetwork(db);
+      });
+      await send.click();
+      await dialog.getByText(/Bestätigung des Servers/).waitFor();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await search.fill("Other search");
+      await click("Gegenstand anfragen");
+      assert.equal(await field.inputValue(), name);
+      assert(await dialog.locator("button[type=submit]").isDisabled());
+      await dialog.locator("footer button[type=button]").click();
+      await dialog.waitFor({ state: "hidden" });
+      await click("Gegenstand anfragen");
+      await page.evaluate(() => window.resumeStore());
+    } else await send.click();
     await dialog.getByText("Anfrage ansehen").click();
     await page.locator(".fbp-detail").waitFor();
     const id = new URL(page.url()).searchParams.get("id");
