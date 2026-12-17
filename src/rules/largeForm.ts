@@ -3,11 +3,23 @@ import { classLevels } from "./multiclass";
 
 export const LARGE_FORM = "Large Form";
 export const LARGE_ACTIVE = "Large Form:active";
+export const FLIGHT = "Draconic Flight";
+export const FLIGHT_ACTIVE = "Draconic Flight:active";
 
-// SRD 5.2.1 p. 86: character level, independent of any Giant Ancestry choice.
-export function isLargeFormEligible({ species, ruleset, level }: { species: string; ruleset?: unknown; level: number }) {
-  return species === "Goliath" && (ruleset === undefined || ruleset === "5e-2024" || ruleset === "2024")
+type SpeciesLevel = { species: string; ruleset?: unknown; level: number };
+
+// Both revised traits use character level, independent of the ancestry choice.
+function revisedLevelFive({ ruleset, level }: SpeciesLevel) {
+  return (ruleset === undefined || ruleset === "5e-2024" || ruleset === "2024")
     && Number.isInteger(level) && level >= 5 && level <= 20;
+}
+
+export function isLargeFormEligible(c: SpeciesLevel) {
+  return c.species === "Goliath" && revisedLevelFive(c);
+}
+
+export function isFlightEligible(c: SpeciesLevel) {
+  return c.species === "Dragonborn" && revisedLevelFive(c);
 }
 
 function valid(n: number, max = Number.MAX_SAFE_INTEGER) {
@@ -15,7 +27,14 @@ function valid(n: number, max = Number.MAX_SAFE_INTEGER) {
 }
 
 export function largeForm(c: SurvivalSheet) {
-  if (!isLargeFormEligible(c)) return;
+  if (isLargeFormEligible(c)) return formState(c, LARGE_FORM, LARGE_ACTIVE);
+}
+
+export function draconicFlight(c: SurvivalSheet) {
+  if (isFlightEligible(c)) return formState(c, FLIGHT, FLIGHT_ACTIVE);
+}
+
+function formState(c: SurvivalSheet, useKey: string, activeKey: string) {
   try {
     classLevels(c);
   } catch {
@@ -23,7 +42,7 @@ export function largeForm(c: SurvivalSheet) {
   }
   const { usesUsed = {}, currentHp, maxHp, tempHp = 0, exhaustion = 0, deathSaves = { success: 0, fail: 0 } } = c;
   if (!usesUsed || typeof usesUsed !== "object" || Array.isArray(usesUsed)) return;
-  const { [LARGE_FORM]: spent = 0, [LARGE_ACTIVE]: active = 0 } = usesUsed;
+  const { [useKey]: spent = 0, [activeKey]: active = 0 } = usesUsed;
   if (!valid(spent, 1) || !valid(active, spent)) return;
 
   // Only activation costs a Bonus Action. Ending never refunds the Long Rest use.

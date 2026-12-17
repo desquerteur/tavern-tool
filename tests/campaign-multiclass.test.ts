@@ -165,24 +165,27 @@ test("party short rest recharges Pact and class counters without touching other 
   assert.equal(Object.hasOwn(patch, "hitDiceSpent"), false);
 });
 
-test("five-minute Epic Heroism rests leave the remaining Large Form duration to the table", async () => {
-  const usesUsed = { "Large Form": 1, "Large Form:active": 1, "Action Surge": 1 };
-  seed({ ...ch, campaignId: "a", species: "Goliath", usesUsed },
-    { ...allowed, rest: { ...allowed.rest, variant: "heroic", shortHours: 1 / 12 } });
-  assert.deepEqual(await api.restParty(camp, "short"), []);
-  assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Action Surge": 0 });
-});
-
-test("party rests end Large Form at total level five without a Short Rest refund", async () => {
-  const usesUsed = { "Large Form": 1, "Large Form:active": 1, "Giant Ancestry": 2, "Action Surge": 1, custom: 3 };
-  const hero = { ...ch, campaignId: "a", species: "Goliath", usesUsed };
-  seed(hero);
-  assert.deepEqual(await api.restParty(camp, "short"), []);
-  assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Large Form:active": 0, "Action Surge": 0 });
-  seed(hero);
-  assert.deepEqual(await api.restParty(camp, "long"), []);
-  assert.deepEqual(db.writes.get(target)?.usesUsed, { custom: 3 });
-});
+for (const [species, trait] of [["Goliath", "Large Form"], ["Dragonborn", "Draconic Flight"]]) {
+  const active = trait + ":active";
+  test(`party rests respect the ten-minute duration of ${trait} at total level five`, async () => {
+    const ancestry = species === "Dragonborn" ? "Breath Weapon" : "Giant Ancestry";
+    const usesUsed = { [trait]: 1, [active]: 1, [ancestry]: 2, "Action Surge": 1, custom: 3 };
+    const hero = { ...ch, campaignId: "a", species, usesUsed };
+    for (const timing of [{ variant: "heroic" as const, shortHours: 1 / 12 }, { shortHours: 9 / 60 }]) {
+      seed(hero, { ...allowed, rest: { ...allowed.rest, ...timing } });
+      assert.deepEqual(await api.restParty(camp, "short"), []);
+      assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, "Action Surge": 0 });
+    }
+    for (const shortHours of [10 / 60, 1]) {
+      seed(hero, { ...allowed, rest: { ...allowed.rest, shortHours } });
+      assert.deepEqual(await api.restParty(camp, "short"), []);
+      assert.deepEqual(db.writes.get(target)?.usesUsed, { ...usesUsed, [active]: 0, "Action Surge": 0 });
+    }
+    seed(hero);
+    assert.deepEqual(await api.restParty(camp, "long"), []);
+    assert.deepEqual(db.writes.get(target)?.usesUsed, { custom: 3 });
+  });
+}
 
 test("party long rest applies live settings now, preserving mixed die choice until resolved or fully restored", async () => {
   const sheet = { ...ch, campaignId: "a", hitDiceSpent: { 8: 1, 10: 3 },

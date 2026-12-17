@@ -16,7 +16,7 @@ are named by feature; individual sections list the associated scripts.
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
-| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
+| Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Draconic Flight, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, draconic-flight, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
@@ -944,6 +944,25 @@ The sheet uses total character level and effective Constitution for DC
 shows half damage rounded down on success. Players resolve targets, saving throws
 and damage application. See `tests/dragonborn.test.ts`, `tests/pending-edits.test.ts`,
 `tests/roll-text.test.ts` and `scripts/dragonborn-e2e.mjs`.
+
+## Draconic Flight
+
+Revised Dragonborn gain Draconic Flight at total level 5 (SRD 5.2.1, p. 84).
+No ancestry selection is required. In Actions, **Fly** spends a Bonus Action
+and the single use per Long Rest, independently of Breath Weapon. While the
+wings are active, Fly Speed follows current Speed, including Exhaustion.
+Reloading preserves the effect without changing base Speed.
+
+**End** retracts the wings without an action or a refund. Use it after ten
+in-game minutes or upon becoming Incapacitated. The sheet automatically ends
+flight at zero HP, at Exhaustion 6, on losing eligibility, or on completing a
+rest of at least ten minutes. Track other causes of Incapacitation, elapsed
+time (including five-minute Short Rests), altitude and falls at the table.
+Correcting the resource box also clears the active effect.
+
+Tests: `draconic-flight`, `hit-point-change`, `class-resources`,
+`campaign-multiclass`, `pending-edits`, `multiclass-rules` and
+`scripts/draconic-flight-e2e.mjs`.
 
 ## Giant Ancestry
 

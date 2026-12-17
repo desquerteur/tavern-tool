@@ -1,5 +1,5 @@
 import { tr } from "../i18n/locale";
-import { LARGE_ACTIVE, largeForm } from "../rules/largeForm";
+import { draconicFlight, FLIGHT_ACTIVE, LARGE_ACTIVE, largeForm } from "../rules/largeForm";
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
 import { checkSkilled, lessonInput, LESSON_SKILLED } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
@@ -207,9 +207,13 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
 
 // Derive play-state cleanup from the live sheet, never from a queued player's payload.
 export function formRebuildFields(current: Character, fields: Record<string, unknown>) {
-  if ((Object.hasOwn(fields, "species") || Object.hasOwn(fields, "level"))
-    && largeForm(current)?.active && !largeForm({ ...current, ...fields })) {
+  if (fields.currentHp !== 0 && !["species", "level", "ruleset"].some(key => Object.hasOwn(fields, key))) return {};
+  if (largeForm(current)?.active && !largeForm({ ...current, ...fields })) {
     return { ["usesUsed." + LARGE_ACTIVE]: 0 };
+  }
+  // Unlike Large Form, Draconic Flight ends on Incapacitated, including a rebuild that drops HP to zero.
+  if (draconicFlight(current)?.active && (fields.currentHp === 0 || !draconicFlight({ ...current, ...fields }))) {
+    return { ["usesUsed." + FLIGHT_ACTIVE]: 0 };
   }
   return {};
 }

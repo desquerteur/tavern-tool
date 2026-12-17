@@ -51,8 +51,8 @@ import { breathPatch, claimBreath } from "../lib/breathWeaponPlay";
 import { breathResult, breathSave, dragonName, type BreathShape } from "../i18n/dragonborn";
 import BreathDialog from "./BreathDialog";
 import { GIANT_KEY, giantAncestry } from "../rules/giantAncestry";
-import { largeForm, LARGE_FORM, LARGE_ACTIVE } from "../rules/largeForm";
-import { largeFormPatch, claimLargeForm } from "../lib/largeFormPlay";
+import { largeForm, LARGE_FORM, LARGE_ACTIVE, draconicFlight, FLIGHT, FLIGHT_ACTIVE } from "../rules/largeForm";
+import { largeFormPatch, claimLargeForm, flightPatch, claimFlight } from "../lib/largeFormPlay";
 import { giantPatch, claimGiant } from "../lib/giantAncestryPlay";
 import { ADRENALINE_KEY, adrenalineRush } from "../rules/adrenalineRush";
 import { adrenalinePatch, claimAdrenaline } from "../lib/adrenalineRushPlay";
@@ -530,6 +530,8 @@ export default function Sheet() {
   const alert = human?.feat === "Alert" || passiveInvocations.alert || (!legacyRules && paths.some(t => t.features?.includes("Alert (Feat)")));
   const survival = championSurvival(c, R);
   const form = largeForm(c);
+  const flight = draconicFlight(c);
+  const flying = flight?.active && c.currentHp > 0 && exhaustion < 6 && deathSaves.fail < 3;
   const speed = R.exhaustionSpeed(c.speed + (form?.active ? 10 : 0), exhaustion);
   const halfSpeed = Math.floor(speed / 2);
   const champion = championRolls(R.id, fighter ?? primary);
@@ -1243,8 +1245,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const toggleUse = (u: LimitedUse, index: number) => {
     if (pactBusy && u.key === rite?.key) return;
     const used = spentCount(u, usesUsed[u.key]);
-    if (u.key === LARGE_FORM) {
-      patchUses({ [LARGE_FORM]: used ? 0 : 1, [LARGE_ACTIVE]: 0 });
+    if (u.key === LARGE_FORM || u.key === FLIGHT) {
+      patchUses({ [u.key]: used ? 0 : 1, [u.key === FLIGHT ? FLIGHT_ACTIVE : LARGE_ACTIVE]: 0 });
       return;
     }
     patchUses({ [u.key]: Math.max(0, Math.min(u.max, used + (index < used ? -1 : 1))) });
@@ -1465,6 +1467,21 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       const detail = (e as Error).message || tr("Große Gestalt nicht verfügbar.", "Large Form unavailable.");
       if (start) setCastError(detail);
       else showToast({ label: noticeRule(LARGE_FORM), detail });
+    } finally {
+      recoveryBusy.current = false;
+      setClaimingRecovery(false);
+    }
+  };
+  const changeFlight = async () => {
+    if (!canEdit || recoveryBusy.current || !flight || (!flight.active && !flight.available)) return;
+    recoveryBusy.current = true;
+    setClaimingRecovery(true);
+    try {
+      if (isDemo) patch(flightPatch(c, !flight.active));
+      else if (ownerUid) await claimFlight(characterRef(ownerUid, id), c, !flight.active);
+      else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
+    } catch (e) {
+      showToast({ label: noticeRule(FLIGHT), detail: (e as Error).message });
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -2124,7 +2141,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       )}
       <div className="sh-stat sh-ac" title={tr(`Ausrüstung: ${acBreakdown}`, `Equipment: ${acBreakdown}`)}>
         <span className="sh-shield"><strong>{c.ac}</strong></span>
-        <span className="sh-label">{tr("Rüstungsklasse", "Armor Class")}</span>
+        <span className="sh-label">{tr("Rüstungs\u00adklasse", "Armor Class")}</span>
         {canEdit && equipmentAc !== c.ac && (
           <button className="sh-mini" title={tr("Rüstungsklasse aus der Ausrüstung übernehmen", "Use armor class from equipment")} onClick={() => patch({ ac: equipmentAc })}>
             {tr("Ausr.:", "Gear:")} {equipmentAc}
@@ -2137,11 +2154,12 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       </button>
       <div className="sh-stat">
         <strong className="sh-stat-val">{speed}<small>{tr("ft", "ft")}</small></strong>
-        <span className="sh-label">{tr("Bewegungsrate", "Speed")}</span>
+        <span className="sh-label">{tr("Bewegungs\u00adrate", "Speed")}</span>
+        {flying && <span className="sh-label" data-flight-speed>{tr(`Flug ${speed} ft`, `Fly ${speed} ft`)}</span>}
       </div>
       <div className="sh-stat">
         <strong className="sh-stat-val">{fmtMod(prof)}</strong>
-        <span className="sh-label">{tr("Übungsbonus", "Proficiency")}</span>
+        <span className="sh-label">{tr("Übungs\u00adbonus", "Proficiency")}</span>
       </div>
     </section>
   );
@@ -2349,6 +2367,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             const isSurge = u.key === "Action Surge";
             const isSave = u.key === "Indomitable";
             const isForm = u.key === LARGE_FORM;
+            const isFlight = u.key === FLIGHT;
             const isBreath = u.key === BREATH_KEY;
             const isGiant = u.key === GIANT_KEY;
             const isRush = u.key === ADRENALINE_KEY;
@@ -2368,6 +2387,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {u.key === "Rage" && rage?.heavy && <small>{rage.legacy
                     ? tr("Schwere Rüstung: keine Kampfrausch-Vorteile", "Heavy armor: no Rage benefits") : tr("Schwere Rüstung verhindert Kampfrausch", "Heavy armor prevents Rage")}</small>}
                   {isForm && form?.active && <small>{tr("Aktiv · Groß · +10 ft · Vorteil auf Stärkeproben. Nach 10 Spielminuten beenden.", "Active · Large · +10 ft · Advantage on Strength checks. End after 10 in-game minutes.")}</small>}
+                  {isFlight && flying && <small>{tr(
+                    `Aktiv · Flug: ${speed} ft. Nach 10 Spielminuten oder bei Kampfunfähigkeit beenden. Keine Aktion nötig.`,
+                    `Active · Fly Speed: ${speed} ft. End after 10 in-game minutes or when Incapacitated. No action required.`,
+                  )}</small>}
                   {isBreath && <small>{breath
                     ? dragonName(breath.choice.id) + " · " + breath.expression + " " + rule(breath.choice.type) + " · " + breathSave(breath.save, breath.dc)
                     : ancestor ? tr("Nutzungen manuell verwalten", "Track uses manually")
@@ -2403,6 +2426,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                     setCastSource("class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>{tr("Zum Zauber", "Go to spell")}</button>}
+                {canEdit && isFlight && <button className="sh-mini"
+                  aria-label={flight?.active ? tr("Drakonischen Flug beenden", "End Draconic Flight") : rule(FLIGHT)}
+                  disabled={claimingRecovery || (!flight?.active && !flight?.available)}
+                  onClick={() => void changeFlight()}>{flight?.active ? tr("Beenden", "End") : tr("Fliegen", "Fly")}</button>}
                 {canEdit && isForm && <button className="sh-mini" aria-label={form?.active ? tr("Große Gestalt beenden", "End Large Form") : tr("Große Gestalt einsetzen", "Use Large Form")}
                   disabled={claimingRecovery || (!form?.active && !form?.available)}
                   onClick={() => {
@@ -2446,7 +2473,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
                   {tr("1d10+", "1d10+")}{wind?.level ?? fighter?.level}
                 </button>}
-                {canEdit && !isForm && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
+                {canEdit && !isForm && !isFlight && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{tr("Nutzen", "Use")}</button>}
               </div>
             );
@@ -2851,7 +2878,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <div className="row">
           <button className="sh-mini" disabled={!canEdit || exhaustion === 0} onClick={() => patch({ exhaustion: exhaustion - 1 })} aria-label={tr("Erschöpfung senken", "Decrease Exhaustion")}>−</button>
           <strong className="sh-count">{exhaustion}/6</strong>
-          <button className="sh-mini" disabled={!canEdit || exhaustion === 6} onClick={() => patch({ exhaustion: exhaustion + 1 })} aria-label={tr("Erschöpfung erhöhen", "Increase Exhaustion")}>+</button>
+          <button className="sh-mini" disabled={!canEdit || exhaustion === 6} onClick={() => {
+            if (exhaustion === 5 && flight) patchUses({ [FLIGHT_ACTIVE]: 0 }, { exhaustion: 6 });
+            else patch({ exhaustion: exhaustion + 1 });
+          }} aria-label={tr("Erschöpfung erhöhen", "Increase Exhaustion")}>+</button>
         </div>
       </div>
       <div className="sh-extra-row">

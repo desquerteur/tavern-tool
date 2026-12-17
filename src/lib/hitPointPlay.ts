@@ -2,6 +2,7 @@ import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SurvivalSheet } from "../rules/championSurvival";
+import { FLIGHT_ACTIVE, isFlightEligible } from "../rules/largeForm";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
 import { concentrationCheck } from "../rules/concentration";
 import { rollD20 } from "../rules/fighterChampion";
@@ -26,8 +27,11 @@ export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action:
   const save = check?.kind === "save" ? check : relentless;
   const roll = save ? rollD20(save.bonus, save.mode) : undefined;
   if (relentless && roll && roll.total >= relentless.dc) hp.currentHp = relentless.hp;
-  const usesUsed: SurvivalSheet["usesUsed"] = endurance ? { ...expected.usesUsed, [RELENTLESS_ENDURANCE_KEY]: 1 }
+  let usesUsed: SurvivalSheet["usesUsed"] = endurance ? { ...expected.usesUsed, [RELENTLESS_ENDURANCE_KEY]: 1 }
     : relentless ? { ...expected.usesUsed, [RELENTLESS_RAGE_KEY]: relentless.attempts + 1 } : undefined;
+  if (hp.currentHp === 0 && isFlightEligible(expected) && expected.usesUsed?.[FLIGHT_ACTIVE] === 1) {
+    usesUsed = { ...expected.usesUsed, ...usesUsed, [FLIGHT_ACTIVE]: 0 };
+  }
   const ends = check?.kind === "end" || (check?.kind === "save" && roll && roll.total < check.dc);
   const patch = { ...hp, ...(ends ? { concentration: "" } : {}), ...(usesUsed ? { usesUsed } : {}) };
   return { patch, check, relentless, endurance, roll };
@@ -69,7 +73,12 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
     }
     // Merge the whole map only in the demo; never overwrite another feature's concurrent use.
     const key = result.endurance ? RELENTLESS_ENDURANCE_KEY : RELENTLESS_RAGE_KEY;
-    const counter = usesUsed ? { [`usesUsed.${key}`]: usesUsed[key] } : {};
+    const counter: Record<string, number> = {};
+    if (usesUsed && (result.endurance || result.relentless)) counter["usesUsed." + key] = usesUsed[key];
+    // Wings may have been raised after the dialog opened. Resolve against the live snapshot.
+    if (hp.currentHp === 0 && isFlightEligible(current) && current.usesUsed?.[FLIGHT_ACTIVE] === 1) {
+      counter["usesUsed." + FLIGHT_ACTIVE] = 0;
+    }
     tx.update(target, { ...hp, ...counter, updatedAt: Date.now() });
     return result;
   });

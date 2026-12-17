@@ -71,30 +71,34 @@ test("legacy Sorcerous Restoration is automatic; revised use is optional", () =>
   assert.deepEqual(sorc(9, false), {});
 });
 
-test("Large Form expires on a Short Rest but only a Long Rest renews the use", () => {
-  const usesUsed = Object.freeze({ "Large Form": 1, "Large Form:active": 1, custom: 2 });
-  const hero = { ...sheet("Rogue", 5, false, "Goliath"), usesUsed };
-  for (const c of [hero, { ...hero, level: 20 }, { ...hero, ruleset: undefined }, { ...hero, ruleset: "2024" }]) {
-    const forms = limitedUses(c).filter(u => u.key.startsWith("Large Form"));
-    assert.deepEqual(forms.map(u => [u.key, u.max, u.reset]), [["Large Form", 1, "long"]]);
-    assert.deepEqual(shortRestUses(c), { "Large Form:active": 0 });
-    const ended = { ...c, usesUsed: { ...usesUsed, "Large Form:active": 0 } };
-    assert.deepEqual(shortRestUses(ended), {});
-    assert.deepEqual(longRestUses(ended), { custom: 2 });
-    assert.deepEqual(longRestUses(c), { custom: 2 });
-  }
-  for (const change of [{ species: "Elf" }, { level: 4 }, { level: 5.5 }, { level: 21 },
-    { ruleset: "5e-2014" }, { ruleset: "future" }]) {
-    const c = { ...hero, ...change };
-    assert.equal(limitedUses(c).some(u => u.key.startsWith("Large Form")), false);
-    assert.deepEqual(shortRestUses(c), {});
-    assert.deepEqual(longRestUses(c), usesUsed);
-  }
-});
+for (const [species, trait] of [["Goliath", "Large Form"], ["Dragonborn", "Draconic Flight"]]) {
+  const active = trait + ":active";
+  test(`${trait} expires on a Short Rest but only a Long Rest renews the use`, () => {
+    const usesUsed = Object.freeze({ [trait]: 1, [active]: 1, custom: 2 });
+    const hero = { ...sheet("Rogue", 5, false, species), usesUsed };
+    for (const c of [hero, { ...hero, level: 20 }, { ...hero, ruleset: undefined }, { ...hero, ruleset: "2024" }]) {
+      const forms = limitedUses(c).filter(u => u.key.startsWith(trait));
+      assert.deepEqual(forms.map(u => [u.key, u.max, u.reset]), [[trait, 1, "long"]]);
+      assert.deepEqual(shortRestUses(c), { [active]: 0 });
+      assert.deepEqual(shortRestUses({ ...c, usesUsed: { [active]: 1 } }), {});
+      const ended = { ...c, usesUsed: { ...usesUsed, [active]: 0 } };
+      assert.deepEqual(shortRestUses(ended), {});
+      assert.deepEqual(longRestUses(ended), { custom: 2 });
+      assert.deepEqual(longRestUses(c), { custom: 2 });
+    }
+    for (const change of [{ species: "Elf" }, { level: 4 }, { level: 5.5 }, { level: 21 },
+      { ruleset: "5e-2014" }, { ruleset: "future" }]) {
+      const c = { ...hero, ...change };
+      assert.equal(limitedUses(c).some(u => u.key.startsWith(trait)), false);
+      assert.deepEqual(shortRestUses(c), {});
+      assert.deepEqual(longRestUses(c), usesUsed);
+    }
+  });
+}
 
 test("special rest rule allowlist matches all revised resource keys", () => {
   // Attempts and active state are not additional finite pools.
-  const keys = new Set(["Relentless Rage", "Large Form:active", "lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate",
+  const keys = new Set(["Relentless Rage", "Large Form:active", "Draconic Flight:active", "lr:circle-slots", "lr:circle-spell", "Magic Initiate", "Versatile: Magic Initiate",
     "Magic Initiate: Cleric", "Magic Initiate: Druid", "Magic Initiate: Wizard"]);
   for (const cls of ["Barbarian", "Bard", "Cleric", "Druid", "Fighter", "Monk", "Paladin", "Ranger", "Rogue", "Sorcerer", "Warlock", "Wizard"]) {
     for (const species of ["Orc", "Dragonborn", "Goliath"]) {

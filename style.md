@@ -585,3 +585,12 @@ the limited-use row and the standard 480 px sheet surface, 3 px accent edge,
 phones and centers at 700 px. Revised area choices use 44 px radio rows in
 a fieldset with an 8 px radius and line border. Keep the 14 px legend bold,
 the save DC beside the damage dice and the remaining uses in muted text.
+
+### Draconic Flight
+
+Use the existing limited-use row, one counter box and a single Fly/End
+button. Show active duration and ending conditions in the 12 px muted
+note. Repeat the current Fly Speed below Speed on the same parchment
+tile, using its centered 10 px label and 4 px gap. Keep stat labels within
+their tiles with balanced wrapping. German stat labels use 0.2 px tracking and
+soft hyphens at compound boundaries on narrow screens. No additional modal.

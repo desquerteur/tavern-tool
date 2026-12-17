@@ -97,6 +97,7 @@ const german: Record<string, string> = {
   "Tinker": "Tüftler",
   "Giant Ancestry": "Riesische Abstammung",
   "Powerful Build": "Kräftiger Körperbau",
+  "Draconic Flight": "Drakonischer Flug",
   "Large Form": "Große Gestalt",
   "Cloud": "Wolke",
   "Frost": "Frost",

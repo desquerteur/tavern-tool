@@ -7,7 +7,7 @@ import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
 import { classLevels } from "./multiclass";
-import { isLargeFormEligible, LARGE_ACTIVE, LARGE_FORM } from "./largeForm";
+import { FLIGHT, FLIGHT_ACTIVE, isFlightEligible, isLargeFormEligible, LARGE_ACTIVE, LARGE_FORM } from "./largeForm";
 import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
@@ -134,6 +134,7 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
   }
   if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", tr("Kraft deiner riesischen Abstammung", "Power of your giant ancestry"));
   if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));
+  if (isFlightEligible(c)) add(FLIGHT, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));
   return out;
 }
 
@@ -145,13 +146,19 @@ export function spentCount(use: LimitedUse, used?: number) {
   return Number.isInteger(used) ? Math.min(use.max, Math.max(0, used!)) : 0;
 }
 
+function activeTraitKey(key: string) {
+  if (key === LARGE_FORM) return LARGE_ACTIVE;
+  if (key === FLIGHT) return FLIGHT_ACTIVE;
+}
+
 /** Sparse changes for field-path writes. Keep long-rest-only and unrelated entries intact. */
 export function shortRestUses(c: ResourceSheet, uses = limitedUses(c)) {
   const next: Record<string, number> = {};
   for (const use of uses) {
     const spent = c.usesUsed?.[use.key];
-    // The ten-minute transformation expires before the rest finishes; the use stays spent.
-    if (use.key === LARGE_FORM && spent === 1 && c.usesUsed?.[LARGE_ACTIVE] === 1) next[LARGE_ACTIVE] = 0;
+    // A standard Short Rest ends ten-minute traits without refunding the use.
+    const active = activeTraitKey(use.key);
+    if (active && spent === 1 && c.usesUsed?.[active] === 1) next[active] = 0;
     if (!spent || use.reset === "long" || use.reset === "day") continue;
     next[use.key] = use.reset === "short" ? 0 : Math.max(0, spentCount(use, spent) - use.reset);
   }
@@ -163,7 +170,8 @@ export function longRestUses(c: ResourceSheet, uses = limitedUses(c)) {
   const next = { ...c.usesUsed };
   for (const use of uses) {
     if (use.reset !== "day") delete next[use.key];
-    if (use.key === LARGE_FORM) delete next[LARGE_ACTIVE];
+    const active = activeTraitKey(use.key);
+    if (active) delete next[active];
   }
   delete next[LAND_SLOT_RECOVERY];
   if (getRuleset(c) === "5e-2024") {

@@ -201,3 +201,15 @@ for (const ruleset of ["5e-2014", "5e-2024"] as const) {
     assert.throws(() => approve({ features: [gold] }, { species: "Elf", features: [] }), /ungültige Felder/);
   });
 }
+
+test("rebuilds retract wings on lost eligibility or zero HP, not on unrelated or queued changes", () => {
+  const current = { ...makeSheet(makeRequest({}), { species: "Dragonborn", level: 5 }),
+    usesUsed: { "Draconic Flight": 1, "Draconic Flight:active": 1, "Breath Weapon": 2 } };
+  for (const change of [{ species: "Elf" }, { level: 4 }, { ruleset: "5e-2014" }, { maxHp: 4, currentHp: 0 }]) {
+    assert.deepEqual(formRebuildFields(current, change), { "usesUsed.Draconic Flight:active": 0 });
+  }
+  for (const change of [{ level: 6 }, { currentHp: 1 }, { pendingEdit: makeRequest({ species: "Elf" }) }, { features: [] }]) {
+    assert.deepEqual(formRebuildFields(current, change), {});
+  }
+  assert.deepEqual(formRebuildFields({ ...current, usesUsed: {} }, { species: "Elf" }), {});
+});

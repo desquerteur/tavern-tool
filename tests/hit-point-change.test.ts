@@ -177,3 +177,28 @@ test("a natural 1 can pass; falling ends the spell without rolling; corrections 
   assert.equal((await claim(correct(0))).patch.concentration, undefined);
   assert.equal(random.mock.callCount(), 1);
 });
+
+test("falling to zero ends Draconic Flight without refunding or changing other resources", async () => {
+  const active = "Draconic Flight:active";
+  const usesUsed = { "Draconic Flight": 1, [active]: 1, "Breath Weapon": 1 };
+  const flying = { ...sheet, species: "Dragonborn", level: 5, usesUsed };
+  for (const action of [damage(10), damage(25), correct(0)]) {
+    const { ref, writes } = db({ ...flying, usesUsed: { ...usesUsed, "Breath Weapon": 2 } });
+    const result = await claimHpChange(ref, flying, revised, action);
+    assert.deepEqual(result.patch.usesUsed, { ...usesUsed, [active]: 0 });
+    assert.equal(writes[0]["usesUsed." + active], 0);
+    assert.deepEqual(Object.keys(writes[0]).filter(k => k.startsWith("usesUsed")), ["usesUsed." + active]);
+  }
+  for (const action of [damage(9), heal(1), correct(2), temp(1)]) {
+    const { ref, writes } = db(flying);
+    await claimHpChange(ref, flying, revised, action);
+    assert.equal(writes[0]["usesUsed." + active], undefined);
+  }
+  // An activation after opening the damage dialog must not survive the knockout.
+  const newer = db(flying);
+  await claimHpChange(newer.ref, { ...flying, usesUsed: {} }, revised, damage(10));
+  assert.equal(newer.writes[0]["usesUsed." + active], 0);
+  const old = db({ ...flying, ruleset: classic.id });
+  await claimHpChange(old.ref, { ...flying, ruleset: classic.id }, classic, damage(10));
+  assert.equal(old.writes[0]["usesUsed." + active], undefined);
+});

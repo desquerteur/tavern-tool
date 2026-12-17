@@ -4,8 +4,8 @@ import { account, b, base, browser, errors, request, shot } from "./spell-test-s
 
 const key = "Large Form";
 const active = key + ":active";
-const start = page => b(page, "Large Form einsetzen");
-const end = page => b(page, "Large Form beenden");
+const start = page => b(page, "Use Large Form");
+const end = page => b(page, "End Large Form");
 const dialog = (page, name) => page.getByRole("dialog", { name, exact: true });
 const custom = { custom: 2 };
 const spent = { ...custom, [key]: 1, [active]: 0 };
@@ -25,7 +25,7 @@ async function seed(page, owner, id, overrides = {}) {
   });
   await page.evaluate(() => localStorage.setItem("tavern.diceAnim", JSON.stringify({ anim: "off" })));
   await page.goto(base + "/sheet/" + id + "?tab=actions");
-  await page.getByText("Aktionen im Kampf", { exact: true }).waitFor();
+  await page.getByText("Actions in combat", { exact: true }).waitFor();
   return { owner, path, initial };
 }
 
@@ -78,8 +78,8 @@ async function rolls(page, large) {
 async function preview(page) {
   await start(page).click();
   const panel = dialog(page, key);
-  const room = panel.getByRole("checkbox", { name: "Genug Platz für Large" });
-  const confirm = b(panel, "Verwandeln");
+  const room = panel.getByRole("checkbox", { name: "Enough room to become Large" });
+  const confirm = b(panel, "Transform");
   assert(!(await room.isChecked()));
   assert(await confirm.isDisabled());
   await room.check();
@@ -123,9 +123,9 @@ async function manual(page, owner) {
   await speed(page, 35);
   const panel = await preview(page);
   await shot(page, "large-form-room", panel);
-  await finish(panel, "Abbrechen");
+  await finish(panel, "Cancel");
   await check(sheet, custom);
-  await finish(await preview(page), "Verwandeln");
+  await finish(await preview(page), "Transform");
   await end(page).waitFor();
   await speed(page, 45);
   await page.reload();
@@ -145,20 +145,20 @@ async function rests(page, owner) {
   const sheet = await seed(page, owner, "Rest", { level: 20 });
   const panel = await preview(page);
   await shot(page, "large-form-room", panel);
-  await finish(panel, "Verwandeln");
+  await finish(panel, "Transform");
   await end(page).waitFor();
   await check(sheet, transformed);
-  await b(page, "☾ Kurze Rast").click();
-  await finish(dialog(page, "Kurze Rast"), "Rast beenden");
+  await b(page, "☾ Short rest").click();
+  await finish(dialog(page, "Short rest"), "Finish rest");
   await exhausted(page, sheet);
   // Recover once from spent and once directly from active.
   for (const stillActive of [false, true]) {
     if (stillActive) {
-      await finish(await preview(page), "Verwandeln");
+      await finish(await preview(page), "Transform");
       await end(page).waitFor();
       await speed(page, 45);
     }
-    await b(page, "☀ Lange Rast").click();
+    await b(page, "☀ Long rest").click();
     await start(page).and(page.locator(":enabled")).waitFor();
     await speed(page, 35);
     await check(sheet, custom, true);
@@ -170,15 +170,17 @@ async function stale(page, owner) {
   const panel = await preview(page);
   // Another client already transformed and ended the effect while this preview was open.
   await request(sheet.path + "?updateMask.fieldPaths=usesUsed", owner, { usesUsed: spent });
-  await b(panel, "Verwandeln").click();
+  await b(panel, "Transform").click();
   await panel.getByRole("alert").waitFor();
   await check(sheet, spent);
 }
 
 try {
   const [mobile, player] = await account("large-form-mobile", 390);
+  await mobile.locator("select.locale-switch").selectOption("en");
   await manual(mobile, player);
   const [desktop, owner] = await account("large-form", 1440);
+  await desktop.locator("select.locale-switch").selectOption("en");
   await gates(desktop, owner);
   await rests(desktop, owner);
   await stale(desktop, owner);
