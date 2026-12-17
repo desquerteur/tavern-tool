@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+
 // SRD 5.1 pp. 56–58 and SRD 5.2.1 pp. 24–26 plus each class's multiclass entry.
 // Keep class levels distinct from character level; no Firestore or React dependencies.
 import type { Abilities, Character, ClassProgression, SecondaryClass } from "../lib/types";
@@ -13,19 +16,19 @@ export function totalLevel(tracks: readonly ClassLevel[]): number {
   for (const track of tracks) {
     if (!track || typeof track.className !== "string" || !Object.hasOwn(MULTICLASS_REQ, track.className)
       || seen.has(track.className) || !Number.isInteger(track.level) || track.level < 1) {
-      throw new Error("Ungültige Klassenverteilung.");
+      throw new Error(tr("Ungültige Klassenverteilung.", "Invalid class progression."));
     }
     seen.add(track.className);
     total += track.level;
   }
-  if (!total || total > 20) throw new Error("Die Gesamtstufe muss zwischen 1 und 20 liegen.");
+  if (!total || total > 20) throw new Error(tr("Die Gesamtstufe muss zwischen 1 und 20 liegen.", "Total level must be between 1 and 20."));
   return total;
 }
 
 /** Never silently flatten a malformed or unknown progression into a single-class sheet. */
 export function classLevels(sheet: Pick<Character, "className" | "level" | "progression">): ClassLevel[] {
   const p = sheet.progression;
-  const invalid = () => new Error("Klassen und Gesamtstufe stimmen nicht überein.");
+  const invalid = () => new Error(tr("Klassen und Gesamtstufe stimmen nicht überein.", "Class levels do not add up to the total level."));
   if (p === undefined) {
     const rows = [{ className: sheet.className, level: sheet.level }];
     totalLevel(rows);
@@ -50,7 +53,7 @@ export function classLevels(sheet: Pick<Character, "className" | "level" | "prog
 /** Project to one class for feature lookups only. Never save a projection as the character. */
 export function projectClass(c: Character, name: string): Character {
   const level = classLevels(c).find(row => row.className === name)?.level;
-  if (!level) throw new Error("Klasse nicht vorhanden.");
+  if (!level) throw new Error(tr("Klasse nicht vorhanden.", "Class not found."));
   const { progression, ...base } = c;
   if (name === c.className) return { ...base, level };
   const path = progression!.secondary[name];
@@ -66,9 +69,9 @@ export function nextProgression(c: Character, target: string, policy: Advancemen
   selected?: SecondaryClass): ClassProgression {
   const next = advanceClass(classLevels(c), target, c.abilities, policy);
   const secondary = { ...c.progression?.secondary };
-  if (next.length < 2 || (target === c.className && selected)) throw new Error("Ungültige Klassenwahl.");
+  if (next.length < 2 || (target === c.className && selected)) throw new Error(tr("Ungültige Klassenwahl.", "Invalid class selection."));
   if (target !== c.className) {
-    if (!selected) throw new Error("Auswahl für die weitere Klasse fehlt.");
+    if (!selected) throw new Error(tr("Auswahl für die weitere Klasse fehlt.", "Select the additional class options."));
     secondary[target] = selected;
   }
   const progression = { order: next.map(t => t.className), last: target, secondary,
@@ -80,17 +83,17 @@ export function nextProgression(c: Character, target: string, policy: Advancemen
 export function advanceClass(
   tracks: readonly ClassLevel[], target: string, abilities: Abilities, policy: AdvancementPolicy,
 ) {
-  if (totalLevel(tracks) >= 20) throw new Error("Gesamtstufe 20 erreicht.");
-  if (!Object.hasOwn(MULTICLASS_REQ, target)) throw new Error("Unbekannte Klasse.");
+  if (totalLevel(tracks) >= 20) throw new Error(tr("Gesamtstufe 20 erreicht.", "Total level 20 reached."));
+  if (!Object.hasOwn(MULTICLASS_REQ, target)) throw new Error(tr("Unbekannte Klasse.", "Unknown class."));
   const current = tracks.find(t => t.className === target);
-  if (!policy.multiclass && (!current || tracks.length !== 1)) throw new Error("Multiclassing ist nicht erlaubt.");
+  if (!policy.multiclass && (!current || tracks.length !== 1)) throw new Error(tr("Klassenkombinationen sind nicht erlaubt.", "Multiclassing is not allowed."));
   const names = tracks.map(t => t.className);
   if (!current) names.push(target);
   const blocked = names.find(name => policy.allowedClasses?.length && !policy.allowedClasses.includes(name));
-  if (blocked) throw new Error("Klasse nicht erlaubt: " + blocked);
+  if (blocked) throw new Error(tr("Klasse nicht erlaubt: ", "Class not allowed: ") + term(blocked));
   if (!current) {
     const unmet = names.filter(name => !meetsMulticlass(name, abilities));
-    if (unmet.length) throw new Error("Attributvoraussetzungen fehlen: " + unmet.join(", "));
+    if (unmet.length) throw new Error(tr("Attributvoraussetzungen fehlen: ", "Ability score requirements not met: ") + unmet.map(name => term(name)).join(", "));
   }
   return current
     ? tracks.map(t => ({ ...t, level: t.level + Number(t.className === target) }))
@@ -116,7 +119,7 @@ export function entryTraining(edition: Ruleset, name: string) {
     Warlock: legacy ? ["Light Armor", "Simple Weapons"] : ["Light Armor"],
     Wizard: [],
   };
-  if (!Object.hasOwn(training, name)) throw new Error("Unbekannte Klasse.");
+  if (!Object.hasOwn(training, name)) throw new Error(tr("Unbekannte Klasse.", "Unknown class."));
   return {
     proficiencies: training[name],
     skill: name === "Bard" ? "any" : name === "Ranger" || name === "Rogue" ? "class" : "none",

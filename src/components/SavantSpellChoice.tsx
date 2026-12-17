@@ -1,3 +1,6 @@
+import { tr, formatLocale } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { spellName } from "../i18n/reference";
 import { useId } from "react";
 import { savantSpellOptions, type SavantPick, type SavantSpells } from "../rules/evocationSavant";
 import type { RulesEngine } from "../rules/types";
@@ -12,20 +15,20 @@ export function SavantSpellChoice({ rules, picks, value, book, onChange }: {
   const id = useId();
   return (
     <fieldset className="card">
-      <legend>Evocation Savant</legend>
-      <p className="muted">Diese Wizard-Zauber kommen zusätzlich ins Spellbook. Bereite sie auf dem Bogen wie andere Wizard-Zauber vor.</p>
+      <legend>{term("Evocation Savant", rules.id)}</legend>
+      <p className="muted">{tr("Diese Magierzauber kommen zusätzlich ins Zauberbuch. Bereite sie auf dem Bogen wie andere Magierzauber vor.", "Add these extra Wizard spells to your spellbook. Prepare them on your sheet like other Wizard spells.")}</p>
       {picks.map(({ key, maxGrade, level }) => {
         const excluded = [...book, ...Object.entries(value).filter(([k]) => k !== key).map(([, name]) => name)];
         const options = savantSpellOptions(rules, maxGrade, excluded)
-          .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+          .sort((a, b) => a.level - b.level || spellName(a.name, rules.id).localeCompare(spellName(b.name, rules.id), formatLocale()));
         const current = value[key] ?? "";
         return (
           <p key={key}>
-            <label htmlFor={id + key}>{level ? 'Wizard-Stufe ' + level + ' (optional)' : 'Unterklassenzauber ' + (key === "first" ? 1 : 2)}</label>{" "}
+            <label htmlFor={id + key}>{level ? tr(`Magierstufe ${level} (optional)`, `Wizard level ${level} (optional)`) : tr("Unterklassenzauber ", "Subclass spell ") + (key === "first" ? 1 : 2)}</label>{" "}
             <select id={id + key} value={current} onChange={event => onChange({ ...value, [key]: event.target.value })}>
-              <option value="">{level ? "Überspringen" : "Bitte wählen"}</option>
-              {current && !options.some(s => s.name === current) && <option value={current}>{current} (nicht verfügbar)</option>}
-              {options.map(s => <option key={s.name} value={s.name}>{s.name} (Grad {s.level})</option>)}
+              <option value="">{level ? tr("Überspringen", "Skip") : tr("Bitte wählen", "Please choose")}</option>
+              {current && !options.some(s => s.name === current) && <option value={current}>{spellName(current, rules.id)} ({tr("nicht verfügbar", "unavailable")})</option>}
+              {options.map(s => <option key={s.name} value={s.name}>{spellName(s.name, rules.id)} ({tr("Grad", "Level")} {s.level})</option>)}
             </select>
           </p>
         );

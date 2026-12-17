@@ -1,4 +1,6 @@
 import { useConfirm } from "../components/useConfirm";
+import { formatLocale, tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
@@ -49,7 +51,9 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   const [state, setState] = useState<State>(() => (campaignId ? EMPTY : loadLocal()));
   const ask = useConfirm([campaignId, state]);
   const [ready, setReady] = useState(!campaignId);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"load" | "save" | null>(null);
+  const errorText = error === "load" ? tr("Initiative konnte nicht geladen werden.", "Could not load initiative.")
+    : tr("Initiative konnte nicht gespeichert werden.", "Could not save initiative.");
   const current = useRef(state);
 
   useEffect(() => {
@@ -61,9 +65,9 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
         current.current = normalize(snap.data());
         setState(current.current);
         setReady(true);
-        setError("");
+        setError(null);
       },
-      (e) => setError(e.message),
+      () => setError("load"),
     );
   }, [campaignId]);
 
@@ -74,7 +78,7 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
     if (campaignId) {
       // JSON round trip drops undefined fields, which Firestore rejects.
       setDoc(doc(db, "campaigns", campaignId, "state", "initiative"), JSON.parse(JSON.stringify(next)))
-        .catch((e) => setError(e.message));
+        .catch(() => setError("save"));
     } else {
       localStorage.setItem(KEY, JSON.stringify(next));
     }
@@ -103,15 +107,15 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
     });
   };
 
-  if (error && !ready) return <div className="tracker"><p className="error">{error}</p></div>;
-  if (!ready) return <p className="muted">Lade Initiative…</p>;
+  if (error && !ready) return <div className="tracker"><p className="error">{errorText}</p></div>;
+  if (!ready) return <p className="muted">{tr("Lade Initiative…", "Loading initiative…")}</p>;
 
   return (
     <div className="tracker" ref={root}>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{errorText}</p>}
       <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
-      {state.combatants.length === 0 && <p className="card empty">Noch keine Teilnehmer.</p>}
+      {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (
         <Row key={c.id} c={c} active={i === state.turn}
           onPatch={(fn) => patch(c.id, fn)}
@@ -120,13 +124,13 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
       {state.combatants.length > 0 && (
         <>
           <button className="ghost tracker-clear"
-            onClick={async () => await ask("Kampf beenden", "Alle Teilnehmer entfernen?", true) && update(() => EMPTY)}>
-            Kampf beenden
+            onClick={async () => await ask(tr("Kampf beenden", "End combat"), tr("Alle Teilnehmer entfernen?", "Remove all combatants?"), true) && update(() => EMPTY)}>
+            {tr("Kampf beenden", "End combat")}
           </button>
           <div className="turn-bar">
-            <button onClick={() => step(-1)}>◀ Zurück</button>
-            <div className="round"><small>Runde</small>{state.round}</div>
-            <button className="primary" onClick={() => step(1)}>Nächster ▶</button>
+            <button onClick={() => step(-1)}>{tr("◀ Zurück", "◀ Previous")}</button>
+            <div className="round"><small>{tr("Runde", "Round")}</small>{state.round.toLocaleString(formatLocale())}</div>
+            <button className="primary" onClick={() => step(1)}>{tr("Nächster ▶", "Next ▶")}</button>
           </div>
         </>
       )}
@@ -171,30 +175,30 @@ function AddForm({ startOpen, onAdd, campaignId }: { startOpen: boolean; onAdd: 
 
   return (
     <details className="card add-card" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>＋ Teilnehmer hinzufügen</summary>
+      <summary>{tr("＋ Teilnehmer hinzufügen", "＋ Add combatant")}</summary>
       <form className="add-form" onSubmit={submit}>
-        <label className="wide">Name
+        <label className="wide">{tr("Name", "Name")}
           <input value={name} onChange={(e) => setName(e.target.value)} required />
         </label>
-        <label className="half">Initiative
-          <input type="number" placeholder="würfeln" value={init} onChange={(e) => setInit(e.target.value)} />
+        <label className="half">{tr("Initiative", "Initiative")}
+          <input type="number" placeholder={tr("würfeln", "roll")} value={init} onChange={(e) => setInit(e.target.value)} />
         </label>
-        <label className="half" title="Wird gewürfelt, wenn Initiative leer ist">oder d20 {fmtMod(Number(bonus || 0))}
+        <label className="half" title={tr("Wird gewürfelt, wenn Initiative leer ist", "Rolled if initiative is blank")}>{tr("oder d20", "or d20")} {fmtMod(Number(bonus || 0))}
           <input type="number" value={bonus} onChange={(e) => setBonus(e.target.value)} />
         </label>
-        <label>HP
+        <label>{tr("TP", "HP")}
           <input type="number" value={hp} onChange={(e) => setHp(e.target.value)} />
         </label>
-        <label>AC
+        <label>{tr("RK", "AC")}
           <input type="number" value={ac} onChange={(e) => setAc(e.target.value)} />
         </label>
-        <label>Typ
+        <label>{tr("Typ", "Type")}
           <select value={isPlayer ? "p" : "m"} onChange={(e) => setIsPlayer(e.target.value === "p")}>
-            <option value="m">Monster</option>
-            <option value="p">Spieler</option>
+            <option value="m">{tr("Monster", "Monster")}</option>
+            <option value="p">{tr("Spieler", "Player")}</option>
           </select>
         </label>
-        <button className="primary">Hinzufügen</button>
+        <button className="primary">{tr("Hinzufügen", "Add")}</button>
       </form>
     </details>
   );
@@ -221,43 +225,43 @@ function Row({ c, active, onPatch, onRemove }: {
   return (
     <div className={`card combatant${active ? " active" : ""}${c.isPlayer ? " player" : ""}${c.hp === 0 ? " down" : ""}`}>
       <div className="combatant-head">
-        <span className="init-box" title="Initiative">{c.initiative}</span>
+        <span className="init-box" title={tr("Initiative", "Initiative")}>{c.initiative.toLocaleString(formatLocale())}</span>
         <div className="combatant-name">
           <strong>{c.name}</strong>
-          <small>{c.isPlayer ? "Spieler" : "Monster"}{c.hp === 0 && " · 0 HP"}</small>
+          <small>{c.isPlayer ? tr("Spieler", "Player") : tr("Monster", "Monster")}{c.hp === 0 && tr(" · 0 TP", " · 0 HP")}</small>
         </div>
-        {c.ac !== undefined && <span className="ac-shield" title="Armor Class"><small>AC</small>{c.ac}</span>}
-        <button className="remove" onClick={onRemove} aria-label={`${c.name} entfernen`}>✕</button>
+        {c.ac !== undefined && <span className="ac-shield" title={tr("Rüstungsklasse", "Armor Class")}><small>{tr("RK", "AC")}</small>{c.ac.toLocaleString(formatLocale())}</span>}
+        <button className="remove" onClick={onRemove} aria-label={tr(`${c.name} entfernen`, `Remove ${c.name}`)}>✕</button>
       </div>
       {c.hp !== undefined && (
         <div className="hp-block">
           <div className="hp-info">
-            <span>HP {c.hp} / {c.maxHp}</span>
+            <span>{tr("TP", "HP")} {c.hp.toLocaleString(formatLocale())} / {c.maxHp?.toLocaleString(formatLocale())}</span>
             <div className="hp-bar">
               <i className={ratio <= 0.25 ? "critical" : ratio <= 0.5 ? "hurt" : ""} style={{ width: `${ratio * 100}%` }} />
             </div>
           </div>
           <div className="hp-controls">
-            <button className="dmg" onClick={() => changeHp(-1)} aria-label="Schaden">−</button>
-            <input type="number" min="0" placeholder="1" inputMode="numeric" aria-label="HP-Änderung"
+            <button className="dmg" onClick={() => changeHp(-1)} aria-label={tr("Schaden", "Damage")}>−</button>
+            <input type="number" min="0" placeholder="1" inputMode="numeric" aria-label={tr("TP-Änderung", "HP change")}
               value={amount} onChange={(e) => setAmount(e.target.value)} />
-            <button className="heal" onClick={() => changeHp(1)} aria-label="Heilen">+</button>
+            <button className="heal" onClick={() => changeHp(1)} aria-label={tr("Heilen", "Heal")}>+</button>
           </div>
         </div>
       )}
       <div className="conditions">
         {c.conditions.map((cond) => (
-          <button key={cond} className="chip" title="Entfernen"
+          <button key={cond} className="chip" title={tr("Entfernen", "Remove")}
             onClick={() => onPatch((x) => ({ ...x, conditions: x.conditions.filter((y) => y !== cond) }))}>
-            {cond} ×
+            {CONDITIONS.includes(cond) ? term(cond) : cond} ×
           </button>
         ))}
-        <select value="" onChange={(e) => {
+        <select aria-label={tr("Zustand hinzufügen", "Add condition")} value="" onChange={(e) => {
           const v = e.target.value;
           if (v) onPatch((x) => ({ ...x, conditions: [...x.conditions.filter((y) => y !== v), v] }));
         }}>
-          <option value="">+ Condition</option>
-          {CONDITIONS.filter((x) => !c.conditions.includes(x)).map((x) => <option key={x}>{x}</option>)}
+          <option value="">{tr("+ Zustand", "+ Condition")}</option>
+          {CONDITIONS.filter((x) => !c.conditions.includes(x)).map((x) => <option key={x} value={x}>{term(x)}</option>)}
         </select>
       </div>
     </div>
@@ -267,7 +271,7 @@ function Row({ c, active, onPatch, onRemove }: {
 export default function Initiative() {
   return (
     <div className="page initiative-page">
-      <h1>Initiative</h1>
+      <h1>{tr("Initiative", "Initiative")}</h1>
       <InitiativeTracker />
     </div>
   );

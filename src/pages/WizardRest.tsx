@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+import { spellName } from "../i18n/reference";
 import { useState } from "react";
 import type { Character } from "../lib/types";
 import { wizardRestChoices } from "../rules/wizardRest";
@@ -27,7 +29,7 @@ export function WizardRest({ expected, description, mayRest, onClose, onSave, al
       await onSave(from, to);
       onClose();
     } catch (e) {
-      setError((e as Error).message || "Speichern fehlgeschlagen.");
+      setError((e as Error).message || tr("Speichern fehlgeschlagen.", "Could not save."));
       setBusy(false);
     }
   };
@@ -35,29 +37,29 @@ export function WizardRest({ expected, description, mayRest, onClose, onSave, al
     <div className="sh-sheet sh-wizard-rest" role="dialog" aria-modal="true" aria-labelledby="wizard-rest-title"
       onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape") close(); }}>
       <div className="sh-sheet-head">
-        <h3 id="wizard-rest-title">Lange Rast · Wizard</h3>
-        <button className="sh-x" aria-label="Schließen" autoFocus disabled={busy} onClick={close}>×</button>
+        <h3 id="wizard-rest-title">{tr("Lange Rast · Magier", "Long Rest · Wizard")}</h3>
+        <button className="sh-x" aria-label={tr("Schließen", "Close")} autoFocus disabled={busy} onClick={close}>×</button>
       </div>
       <p className="muted">{description}</p>
-      <label>Cantrip ersetzen
-        <select aria-label="Cantrip ersetzen" disabled={busy || !mayRest} value={from}
+      <label>{tr("Zaubertrick ersetzen", "Replace cantrip")}
+        <select aria-label={tr("Zaubertrick ersetzen", "Replace cantrip")} disabled={busy || !mayRest} value={from}
           onChange={e => { setFrom(e.target.value); setTo(""); }}>
-          <option value="">Alle behalten</option>
-          {choices.known.map(name => <option key={name}>{name}</option>)}
+          <option value="">{tr("Alle behalten", "Keep all")}</option>
+          {choices.known.map(name => <option key={name} value={name}>{spellName(name, "5e-2024")}</option>)}
         </select>
       </label>
-      {from && <label>Neuer Wizard-Cantrip
-        <select aria-label="Neuer Wizard-Cantrip" disabled={busy || !mayRest} value={to} onChange={e => setTo(e.target.value)}>
-          <option value="">Bitte wählen</option>
-          {choices.available.map(name => <option key={name}>{name}</option>)}
+      {from && <label>{tr("Neuer Magier-Zaubertrick", "New wizard cantrip")}
+        <select aria-label={tr("Neuer Magier-Zaubertrick", "New wizard cantrip")} disabled={busy || !mayRest} value={to} onChange={e => setTo(e.target.value)}>
+          <option value="">{tr("Bitte wählen", "Select one")}</option>
+          {choices.available.map(name => <option key={name} value={name}>{spellName(name, "5e-2024")}</option>)}
         </select>
       </label>}
       {alternative && <button disabled={busy || !mayRest} onClick={() => { onClose(); alternative.open(); }}>
-        Stattdessen: {alternative.label}
+        {tr("Stattdessen:", "Instead:")} {alternative.label}
       </button>}
-      {(!mayRest || error) && <p role="alert">{!mayRest ? "Rasten löst der Spielleiter aus." : error}</p>}
+      {(!mayRest || error) && <p role="alert">{!mayRest ? tr("Die Spielleitung löst Rasten aus.", "The DM starts rests.") : error}</p>}
       <button className="primary" disabled={busy || !mayRest || (!!from && !to)} onClick={() => void submit()}>
-        Lange Rast abschließen
+        {tr("Lange Rast abschließen", "Finish Long Rest")}
       </button>
     </div>
   </div>;

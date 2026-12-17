@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // SRD 5.2.1: Character Creation / Adjust Ability Scores and Backgrounds.
 // The 2014 species picks in "choice" are unrelated to this allocation.
 import type { Ability, Abilities, Character } from "../lib/types";
@@ -18,13 +20,13 @@ export function allocationIssue(allowed: readonly Ability[], base: Abilities, al
   const { plus2, plus1, triple } = allocation;
   if (triple) {
     if (plus2 || plus1 || triple.length !== 3 || new Set(triple).size !== 3 || triple.some(a => !allowed.includes(a))) {
-      return "Wähle drei verschiedene Hintergrundattribute für je +1.";
+      return tr("Wähle drei verschiedene Hintergrundattribute für je +1.", "Choose three different background abilities to increase by 1 each.");
     }
   } else if (!plus2 || !plus1 || plus2 === plus1 || !allowed.includes(plus2) || !allowed.includes(plus1)) {
-    return "Verteile +2 und +1 auf zwei verschiedene Hintergrundattribute.";
+    return tr("Verteile +2 und +1 auf zwei verschiedene Hintergrundattribute.", "Assign +2 and +1 to two different background abilities.");
   }
   if (allowed.some(a => allocationBonus(a, allocation) && base[a] + allocationBonus(a, allocation) > 20)) {
-    return "Ein Hintergrundbonus darf keinen Wert über 20 erhöhen.";
+    return tr("Ein Hintergrundbonus darf keinen Wert über 20 erhöhen.", "A background bonus cannot raise an ability score above 20.");
   }
 }
 

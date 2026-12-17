@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { skilledTraining } from "../rules/skilled";
 import { SKILLS } from "../data/srd";
 import { classStep } from "../rules/classStep";
@@ -26,15 +27,15 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
   const tracks = classLevels(root);
   const step = classStep(rules, tracks, target, root.abilities, policy);
   const mixed = step.next.length > 1;
-  if (mixed && root.pendingEdit) throw new Error("Klär zuerst den offenen Änderungsantrag mit dem DM.");
+  if (mixed && root.pendingEdit) throw new Error(tr("Klär zuerst den offenen Änderungsantrag mit dem DM.", "Resolve the pending change request with the DM first."));
   if (mixed && step.entry && !root.subclass && tracks[0].level >= rules.subclassLevel(root.className)) {
-    throw new Error("Wähle zuerst die Unterklasse deiner Startklasse im Charakterbogen.");
+    throw new Error(tr("Wähle zuerst die Unterklasse deiner Startklasse im Charakterbogen.", "Choose your starting class’s subclass on the character sheet first."));
   }
   const paths = Object.values(root.progression?.secondary ?? {});
   if (mixed && (root.sporesPackId || tracks.some(({ className }) => {
     const sub = className === root.className ? root.subclass : root.progression?.secondary[className].subclass;
     return sub && sub !== rules.subclassOf(className);
-  }))) throw new Error("Multiclassing unterstützt nur SRD-Unterklassen.");
+  }))) throw new Error(tr("Bei einer Klassenkombination sind nur SRD-Unterklassen verfügbar.", "Multiclassing only supports SRD subclasses."));
   const current = step.entry ? emptyClass(root, target) : projectClass(root, target);
   const { skills, tools } = skilledTraining(rules, root);
   const instrumentOptions = step.training?.instrument ? INSTRUMENTS.filter(i => !tools.includes(i)) : [];
@@ -50,7 +51,7 @@ export function classAdvance(rules: RulesEngine, root: Character, target: string
   /** A wizard patch is relative to the projected class. Never spread that projection
    * onto the root: its level, choices and starter identity have different owners. */
   function finish(patch: Partial<Character>, picks: EntryPicks): Partial<Character> {
-    if (!trainingDone(picks) || patch.level !== step.classLevel) throw new Error("Unvollständige Klassenwahl.");
+    if (!trainingDone(picks) || patch.level !== step.classLevel) throw new Error(tr("Unvollständige Klassenwahl.", "Your class selection is incomplete."));
     if (!mixed) return patch;
     if (target === root.className) {
       return { ...patch, level: step.level, progression: nextProgression(root, target, policy) };

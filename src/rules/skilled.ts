@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+
 // SRD 5.2.1, p. 87. The general feat marker remains countable by campaign
 // policy; a separate per-class level tag owns the grant's three choices.
 import { BACKGROUNDS, SKILLS } from "../data/srd";
@@ -113,7 +116,7 @@ export function lessonInput(r: RulesEngine, c: Character, extra: string[] = []) 
   const expertise = [c, ...Object.values(c.progression?.secondary ?? {})].flatMap(t => t.expertise ?? []);
   const lost = tracks(c).flatMap(t => lessonPicks(r, t))
     .filter(p => expertise.includes(p) && !skills.includes(p) && !extra.includes(p));
-  const trainingLock = lost.length ? "Expertise benötigt diese Übung: " + lost.join(", ") : undefined;
+  const trainingLock = lost.length ? tr("Expertise benötigt diese Übung: ", "Expertise requires this proficiency: ") + lost.map(name => term(name, r.id)).join(", ") : undefined;
   return { trainingOptions, trainingLock };
 }
 
@@ -123,7 +126,7 @@ export function validSkilled(picks: string[], options: ReturnType<typeof skilled
 
 export function checkSkilled(r: RulesEngine, current: Character, after: Character, action: "advance" | "subclass" | "review") {
   if (r.id !== "5e-2024") return;
-  const fail = () => new Error("Prüfe die drei Übungen für Skilled und die zugehörige Klassenstufe.");
+  const fail = () => new Error(tr("Prüfe die drei Übungen für „Begabt“ und die zugehörige Klassenstufe.", "Check the three proficiencies for Skilled and the corresponding class level."));
   const old = tracks(current);
   const target = after.progression?.last ?? after.className;
   for (const { name, level, tags } of tracks(after)) {
@@ -147,7 +150,7 @@ export function checkSkilled(r: RulesEngine, current: Character, after: Characte
         const priorTraining = before ? lessonPicks(r, before) : [];
         const expertise = [after, ...Object.values(after.progression?.secondary ?? {})].flatMap(t => t.expertise ?? []);
         if (priorTraining.some(s => expertise.includes(s) && !trained.includes(s))) {
-          throw new Error("Der Tausch würde eine für Expertise benötigte Übung entfernen.");
+          throw new Error(tr("Der Tausch würde eine für Expertise benötigte Übung entfernen.", "This swap would remove a proficiency required for Expertise."));
         }
       }
     }

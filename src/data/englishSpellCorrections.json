@@ -1,0 +1,302 @@
+{
+  "Mending": {
+    "castingTime": "1 minute"
+  },
+  "Prestidigitation": {
+    "duration": "Up to 1 hour"
+  },
+  "Produce Flame": {
+    "castingTime": "Bonus Action"
+  },
+  "Shillelagh": {
+    "castingTime": "Bonus Action"
+  },
+  "Thaumaturgy": {
+    "duration": "Up to 1 minute"
+  },
+  "Alarm": {
+    "castingTime": "1 minute"
+  },
+  "Command": {
+    "description": "You speak a one-word command to a creature you can see within range. The target must succeed on a Wisdom saving throw or follow the command on its next turn. Choose the command from these options:\n\nApproach. The target moves toward you by the shortest and most direct route, ending its turn if it moves within 5 feet of you.\n\nDrop. The target drops whatever it is holding and then ends its turn.\n\nFlee. The target spends its turn moving away from you by the fastest available means.\n\nGrovel. The target has the Prone condition and then ends its turn.\n\nHalt. On its turn, the target doesn't move and takes no action or Bonus Action."
+  },
+  "Dissonant Whispers": {
+    "higherLevels": "The damage increases by 1d6 for each spell slot level above 1."
+  },
+  "Divine Favor": {
+    "castingTime": "Bonus Action"
+  },
+  "Divine Smite": {
+    "castingTime": "Bonus Action, which you take immediately after hitting a target with a Melee weapon or an Unarmed Strike"
+  },
+  "Ensnaring Strike": {
+    "castingTime": "Bonus Action, which you take immediately after hitting a creature with a weapon"
+  },
+  "Expeditious Retreat": {
+    "castingTime": "Bonus Action"
+  },
+  "Feather Fall": {
+    "castingTime": "Reaction, which you take when you or a creature you can see within 60 feet of you falls"
+  },
+  "Find Familiar": {
+    "castingTime": "1 hour"
+  },
+  "Healing Word": {
+    "castingTime": "Bonus Action"
+  },
+  "Hellish Rebuke": {
+    "castingTime": "Reaction, which you take in response to taking damage from a creature that you can see within 60 feet of yourself"
+  },
+  "Hex": {
+    "castingTime": "Bonus Action"
+  },
+  "Hunter's Mark": {
+    "castingTime": "Bonus Action"
+  },
+  "Identify": {
+    "castingTime": "1 minute"
+  },
+  "Illusory Script": {
+    "castingTime": "1 minute"
+  },
+  "Jump": {
+    "castingTime": "Bonus Action",
+    "material": "a grasshopper's hind leg"
+  },
+  "Sanctuary": {
+    "castingTime": "Bonus Action"
+  },
+  "Searing Smite": {
+    "castingTime": "Bonus Action, which you take immediately after hitting a target with a Melee weapon or an Unarmed Strike"
+  },
+  "Shield": {
+    "castingTime": "Reaction, which you take when you are hit by an attack roll or targeted by the Magic Missile spell"
+  },
+  "Shield of Faith": {
+    "castingTime": "Bonus Action"
+  },
+  "Augury": {
+    "castingTime": "1 minute"
+  },
+  "Barkskin": {
+    "castingTime": "Bonus Action"
+  },
+  "Dragon's Breath": {
+    "castingTime": "Bonus Action"
+  },
+  "Find Steed": {
+    "description": "You summon an otherworldly being that appears as a loyal steed in an unoccupied space of your choice within range. This creature uses the Otherworldly Steed stat block. If you already have a steed from this spell, the steed is replaced by the new one.\n\nThe steed resembles a Large, rideable animal of your choice, such as a horse, a camel, a dire wolf, or an elk. Whenever you cast the spell, choose the steed's creature type—Celestial, Fey, or Fiend which determines certain traits in the stat block.\n\n**_Combat._** The steed is an ally to you and your allies. In combat, it shares your Initiative count, and it functions as a controlled mount while you ride it (as defined in the rules on mounted combat). If you have the Incapacitated condition, the steed takes its turn immediately after yours and acts independently, focusing on protecting you.\n\n**_Disappearance of the Steed._** The steed disappears if it drops to 0 Hit Points or if you die. When it disappears, it leaves behind anything it was wearing or carrying. If you cast this spell again, you decide whether you summon the steed that disappeared or a different one.\n\nOtherworldly Steed\nLarge Celestial, Fey, or Fiend (Your Choice), Neutral\nAC 10 + 1 per spell level\nHP 5 + 10 per spell level (the steed has a number of Hit Dice [d10s] equal to the spell's level)\nSpeed 60 ft., Fly 60 ft. (requires level 4+ spell)\nAbility (MOD / SAVE)\nStr 18 (+4 / +4) Dex 12 (+1 / +1) Con 14 (+2 / +2)\nInt 6 (−2 / −2) Wis 12 (+1 / +1) Cha 8 (−1 / −1)\nSenses Passive Perception 11\nLanguages Telepathy 1 mile (works only with you)\nCR None (XP 0; PB equals your Proficiency Bonus)\n\nTraits\nLife Bond. When you regain Hit Points from a level 1+ spell, the steed regains the same number of Hit Points if you're within 5 feet of it.\n\nActions\nOtherworldly Slam. Melee Attack Roll: Bonus equals your spell attack modifier, reach 5 ft. Hit: 1d8 plus the spell's level of Radiant (Celestial), Psychic (Fey), or Necrotic (Fiend) damage.\n\nBonus Actions\nFell Glare (Fiend Only; Recharges after a Long Rest). Wisdom Saving Throw: DC equals your spell save DC, one creature within 60 feet the steed can see. Failure: The target has the Frightened condition until the end of your next turn.\nFey Step (Fey Only; Recharges after a Long Rest). The steed teleports, along with its rider, to an unoccupied space of your choice up to 60 feet away from itself.\nHealing Touch (Celestial Only; Recharges after a Long Rest). One creature within 5 feet of the steed regains a number of Hit Points equal to 2d8 plus the spell's level."
+  },
+  "Flame Blade": {
+    "castingTime": "Bonus Action"
+  },
+  "Knock": {
+    "description": "Choose an object that you can see within range. The object can be a door, a box, a chest, a set of manacles, a padlock, or another object that contains a mundane or magical means that prevents access. A target that is held shut by a mundane lock or that is stuck or barred becomes unlocked, unstuck, or unbarred. If the object has multiple locks, only one of them is unlocked. If the target is held shut by Arcane Lock, that spell is suppressed for 10 minutes, during which time the target can be opened and closed. When you cast the spell, a loud knock, audible up to 300 feet away, emanates from the target."
+  },
+  "Lesser Restoration": {
+    "castingTime": "Bonus Action"
+  },
+  "Magic Mouth": {
+    "castingTime": "1 minute"
+  },
+  "Magic Weapon": {
+    "castingTime": "Bonus Action"
+  },
+  "Misty Step": {
+    "castingTime": "Bonus Action"
+  },
+  "Moonbeam": {
+    "description": "A silvery beam of pale light shines down in a 5-foot-radius, 40-foot-high Cylinder centered on a point within range. Until the spell ends, Dim Light fills the Cylinder, and you can take a Magic action on later turns to move the Cylinder up to 60 feet. When the Cylinder appears, each creature in it makes a Constitution saving throw. On a failed save, a creature takes 2d10 Radiant damage, and if the creature is shape-shifted (as a result of the Polymorph spell, for example), it reverts to its true form and can't shape-shift until it leaves the Cylinder. On a successful save, a creature takes half as much damage only. A creature also makes this save when the spell's area moves into its space and when it enters the spell's area or ends its turn there. A creature makes this save only once per turn."
+  },
+  "Prayer of Healing": {
+    "castingTime": "10 minutes"
+  },
+  "Shining Smite": {
+    "castingTime": "Bonus Action, which you take immediately after hitting a creature with a Melee weapon or an Unarmed Strike"
+  },
+  "Spiritual Weapon": {
+    "castingTime": "Bonus Action"
+  },
+  "Animate Dead": {
+    "castingTime": "1 minute"
+  },
+  "Clairvoyance": {
+    "castingTime": "10 minutes"
+  },
+  "Counterspell": {
+    "castingTime": "Reaction, which you take when you see a creature within 60 feet of yourself casting a spell with Verbal, Somatic, or Material components"
+  },
+  "Glyph of Warding": {
+    "castingTime": "1 hour"
+  },
+  "Magic Circle": {
+    "castingTime": "1 minute"
+  },
+  "Mass Healing Word": {
+    "castingTime": "Bonus Action"
+  },
+  "Phantom Steed": {
+    "castingTime": "1 minute"
+  },
+  "Plant Growth": {
+    "castingTime": "Action (Overgrowth) or 8 hours (Enrichment)"
+  },
+  "Tiny Hut": {
+    "castingTime": "1 minute"
+  },
+  "Fabricate": {
+    "castingTime": "10 minutes"
+  },
+  "Giant Insect": {
+    "description": "You summon a giant centipede, spider, or wasp (chosen when you cast the spell). It manifests in an unoccupied space you can see within range and uses the Giant Insect stat block. The form you choose determines certain details in its stat block. The creature disappears when it drops to 0 Hit Points or when the spell ends. The creature is an ally to you and your allies. In combat, the creature shares your Initiative count, but it takes its turn immediately after yours. It obeys your verbal commands (no action required by you). If you don't issue any, it takes the Dodge action and uses its movement to avoid danger.\n\nGiant Insect\nLarge Beast, Unaligned\nAC 11 + the spell's level\nHP 30 + 10 for each spell level above 4\nSpeed 40 ft., Climb 40 ft., Fly 40 ft. (Wasp only)\nAbility (MOD / SAVE)\nStr 17 (+3 / +3) Dex 13 (+1 / +1) Con 15 (+2 / +2)\nInt 4 (−3 / −3) Wis 14 (+2 / +2) Cha 3 (−4 / −4)\nSenses Darkvision 60 ft.; Passive Perception 12\nLanguages Understands the languages you know\nCR None (XP 0; PB equals your Proficiency Bonus)\n\nTraits\nSpider Climb. The insect can climb difficult surfaces, including along ceilings, without needing to make an ability check.\n\nActions\nMultiattack. The insect makes a number of attacks equal to half this spell's level (round down).\nPoison Jab. Melee Attack Roll: Bonus equals your spell attack modifier, reach 10 ft. Hit: 1d6 + 3 plus the spell's level Piercing damage plus 1d4 Poison damage.\nWeb Bolt (Spider Only). Ranged Attack Roll: Bonus equals your spell attack modifier, range 60 ft. Hit: 1d10 + 3 plus the spell's level Bludgeoning damage, and the target's Speed is reduced to 0 until the start of the insect's next turn.\n\nBonus Actions\nVenomous Spew (Centipede Only). Constitution Saving Throw: Your spell save DC, one creature the insect can see within 10 feet. Failure: The target has the Poisoned condition until the start of the insect's next turn."
+  },
+  "Greater Invisibility": {
+    "description": "A creature you touch has the Invisible condition until the spell ends."
+  },
+  "Hallucinatory Terrain": {
+    "castingTime": "10 minutes"
+  },
+  "Private Sanctum": {
+    "castingTime": "10 minutes"
+  },
+  "Animate Objects": {
+    "description": "Objects animate at your command. Choose a number of nonmagical objects within range that aren't being worn or carried, aren't fixed to a surface, and aren't Gargantuan. The maximum number of objects is equal to your spellcasting ability modifier; for this number, a Medium or smaller target counts as one object, a Large target counts as two, and a Huge target counts as three. Each target animates, sprouts legs, and becomes a Construct that uses the Animated Object stat block; this creature is under your control until the spell ends or until it is reduced to 0 Hit Points. Each creature you make with this spell is an ally to you and your allies. In combat, it shares your Initiative count and takes its turn immediately after yours. Until the spell ends, you can take a Bonus Action to mentally command any creature you made with this spell if the creature is within 500 feet of you (if you control multiple creatures, you can command any of them at the same time, issuing the same command to each one). If you issue no commands, the creature takes the Dodge action and moves only to avoid harm. When the creature drops to 0 Hit Points, it reverts to its object form, and any remaining damage carries over to that form.\n\nAnimated Object\nHuge or Smaller Construct, Unaligned\nAC 15\nHP 10 (Medium or smaller), 20 (Large), 40 (Huge)\nSpeed 30 ft.\nAbility (MOD / SAVE)\nStr 16 (+3 / +3) Dex 10 (+0 / +0) Con 10 (+0 / +0)\nInt 3 (−4 / −4) Wis 3 (−4 / −4) Cha 1 (−5 / −5)\nImmunities Poison, Psychic; Charmed, Exhaustion, Frightened, Paralyzed, Poisoned\nSenses Blindsight 30 ft.; Passive Perception 6\nLanguages Understands the languages you know\nCR None (XP 0; PB equals your Proficiency Bonus)\n\nActions\nSlam. Melee Attack Roll: Bonus equals your spell attack modifier, reach 5 ft. Hit: Force damage equal to 1d4 + 3 (Medium or smaller), 2d6 + 3 + your spellcasting ability modifier (Large), or 2d12 + 3 + your spellcasting ability modifier (Huge)."
+  },
+  "Awaken": {
+    "castingTime": "8 hours"
+  },
+  "Commune": {
+    "castingTime": "1 minute"
+  },
+  "Commune with Nature": {
+    "castingTime": "1 minute"
+  },
+  "Contact Other Plane": {
+    "castingTime": "1 minute"
+  },
+  "Creation": {
+    "castingTime": "1 minute"
+  },
+  "Dream": {
+    "castingTime": "1 minute"
+  },
+  "Geas": {
+    "castingTime": "1 minute"
+  },
+  "Hallow": {
+    "castingTime": "24 hours",
+    "description": "You touch a point and infuse an area around it with holy or unholy power. The area can have a radius up to 60 feet, and the spell fails if the radius includes an area already under the effect of Hallow. The affected area has the following effects.\n\nHallowed Ward. Choose any of these creature types: Aberration, Celestial, Elemental, Fey, Fiend, or Undead. Creatures of the chosen types can't willingly enter the area, and any creature that is possessed by or that has the Charmed or Frightened condition from such creatures isn't possessed, Charmed, or Frightened by them while in the area.\n\nExtra Effect. You bind an extra effect to the area from the list below:\n\nCourage. Creatures of any types you choose can't gain the Frightened condition while in the area.\n\nDarkness. Darkness fills the area. Normal light, as well as magical light created by spells of a level lower than this spell, can't illuminate the area.\n\nDaylight. Bright light fills the area. Magical Darkness created by spells of a level lower than this spell can't extinguish the light.\n\nPeaceful Rest. Dead bodies interred in the area can't be turned into Undead.\n\nExtradimensional Interference. Creatures of any types you choose can't enter or exit the area using teleportation or interplanar travel.\n\nFear. Creatures of any types you choose have the Frightened condition while in the area.\n\nResistance. Creatures of any types you choose have Resistance to one damage type of your choice while in the area.\n\nSilence. No sound can emanate from within the area, and no sound can reach into it.\n\nTongues. Creatures of any types you choose can communicate with any other creature in the area even if they don't share a common language.\n\nVulnerability. Creatures of any types you choose have Vulnerability to one damage type of your choice while in the area."
+  },
+  "Legend Lore": {
+    "castingTime": "10 minutes"
+  },
+  "Planar Binding": {
+    "castingTime": "1 hour"
+  },
+  "Raise Dead": {
+    "castingTime": "1 hour"
+  },
+  "Reincarnate": {
+    "castingTime": "1 hour"
+  },
+  "Scrying": {
+    "castingTime": "10 minutes"
+  },
+  "Summon Dragon": {
+    "description": "You call forth a Dragon spirit. It manifests in an unoccupied space that you can see within range and uses the Draconic Spirit stat block. The creature disappears when it drops to 0 Hit Points or when the spell ends. The creature is an ally to you and your allies. In combat, the creature shares your Initiative count, but it takes its turn immediately after yours. It obeys your verbal commands (no action required by you). If you don't issue any, it takes the Dodge action and uses its movement to avoid danger.\n\nDraconic Spirit\nLarge Dragon, Neutral\nAC 14 + the spell's level\nHP 50 + 10 for each spell level above 5\nSpeed 30 ft., Fly 60 ft., Swim 30 ft.\nAbility (MOD / SAVE)\nStr 19 (+4 / +4) Dex 14 (+2 / +2) Con 17 (+3 / +3)\nInt 10 (+0 / +0) Wis 14 (+2 / +2) Cha 14 (+2 / +2)\nResistances Acid, Cold, Fire, Lightning, Poison\nImmunities Charmed, Frightened, Poisoned\nSenses Blindsight 30 ft., Darkvision 60 ft.; Passive Perception 12\nLanguages Draconic, understands the languages you know\nCR None (XP 0; PB equals your Proficiency Bonus)\n\nTraits\nShared Resistances. When you summon the spirit, choose one of its Resistances. You have Resistance to the chosen damage type until the spell ends.\n\nActions\nMultiattack. The spirit makes a number of Rend attacks equal to half the spell's level (round down), and it uses Breath Weapon.\nRend. Melee Attack Roll: Bonus equals your spell attack modifier, reach 10 feet. Hit: 1d6 + 4 + the spell's level Piercing damage.\nBreath Weapon. Dexterity Saving Throw: DC equals your spell save DC, each creature in a 30-foot Cone. Failure: 2d6 damage of a type this spirit has Resistance to (your choice when you cast the spell). Success: Half damage."
+  },
+  "Teleportation Circle": {
+    "castingTime": "1 minute"
+  },
+  "Chain Lightning": {
+    "higherLevels": "One additional bolt leaps from the first target to another target for each spell slot level above 6."
+  },
+  "Contingency": {
+    "castingTime": "10 minutes"
+  },
+  "Create Undead": {
+    "castingTime": "1 minute"
+  },
+  "Find the Path": {
+    "castingTime": "1 minute"
+  },
+  "Forbiddance": {
+    "castingTime": "10 minutes"
+  },
+  "Guards and Wards": {
+    "castingTime": "1 hour"
+  },
+  "Heroes' Feast": {
+    "castingTime": "10 minutes"
+  },
+  "Instant Summons": {
+    "castingTime": "1 minute"
+  },
+  "Magic Jar": {
+    "castingTime": "1 minute"
+  },
+  "Planar Ally": {
+    "castingTime": "10 minutes"
+  },
+  "Wind Walk": {
+    "castingTime": "1 minute"
+  },
+  "Conjure Celestial": {
+    "description": "You conjure a spirit from the Upper Planes, which manifests as a pillar of light in a 10-foot-radius, 40-foot-high Cylinder centered on a point within range. For each creature you can see in the Cylinder, choose which of these lights shines on it:\n\nHealing Light. The target regains Hit Points equal to 4d12 plus your spellcasting ability modifier.\n\nSearing Light. The target makes a Dexterity saving throw, taking 6d12 Radiant damage on a failed save or half as much damage on a successful one.\n\nUntil the spell ends, Bright Light fills the Cylinder, and when you move on your turn, you can also move the Cylinder up to 30 feet. Whenever the Cylinder moves into the space of a creature you can see and whenever a creature you can see enters the Cylinder or ends its turn there, you can bathe it in one of the lights. A creature can be affected by this spell only once per turn."
+  },
+  "Divine Word": {
+    "castingTime": "Bonus Action"
+  },
+  "Etherealness": {
+    "duration": "Up to 8 hours"
+  },
+  "Magnificent Mansion": {
+    "castingTime": "1 minute"
+  },
+  "Mirage Arcane": {
+    "castingTime": "10 minutes"
+  },
+  "Regenerate": {
+    "castingTime": "1 minute"
+  },
+  "Resurrection": {
+    "castingTime": "1 hour"
+  },
+  "Simulacrum": {
+    "castingTime": "12 hours"
+  },
+  "Symbol": {
+    "castingTime": "1 minute"
+  },
+  "Teleport": {
+    "description": "This spell instantly transports you and up to eight willing creatures that you can see within range, or a single object that you can see within range, to a destination you select. If you target an object, it must be Large or smaller, and it can't be held or carried by an unwilling creature. The destination you choose must be known to you, and it must be on the same plane of existence as you. Your familiarity with the destination determines whether you arrive there successfully. The GM rolls 1d100 and consults the Teleportation Outcome table and the explanations after it.\n\n| Familiarity | Mishap | Similar Area | Off Target | On Target |\n|---|---|---|---|---|\n| Permanent circle | — | — | — | 01–00 |\n| Linked object | — | — | — | 01–00 |\n| Very familiar | 01–05 | 06–13 | 14–24 | 25–00 |\n| Seen casually | 01–33 | 34–43 | 44–53 | 54–00 |\n| Viewed once or described | 01–43 | 44–53 | 54–73 | 74–00 |\n| False destination | 01–50 | 51–00 | — | — |\n\nFamiliarity. Here are the meanings of the terms in the table's Familiarity column:\n\n- \"Permanent circle\" means a permanent teleportation circle whose sigil sequence you know.\n- \"Linked object\" means you possess an object taken from the desired destination within the last six months, such as a book from a wizard's library.\n- \"Very familiar\" is a place you have visited often, a place you have carefully studied, or a place you can see when you cast the spell.\n- \"Seen casually\" is a place you have seen more than once but with which you aren't very familiar.\n- \"Viewed once or described\" is a place you have seen once, possibly using magic, or a place you know through someone else's description, perhaps from a map.\n- \"False destination\" is a place that doesn't exist. Perhaps you tried to scry an enemy's sanctum but instead viewed an illusion, or you are attempting to teleport to a location that no longer exists.\n\n**Mishap.** The spell's unpredictable magic results in a difficult journey. Each teleporting creature (or the target object) takes 3d10 Force damage, and the GM rerolls on the table to see where you wind up (multiple mishaps can occur, dealing damage each time).\n\n**Similar Area.** You and your group (or the target object) appear in a different area that's visually or thematically similar to the target area. You appear in the closest similar place. If you are heading for your home laboratory, for example, you might appear in another person's laboratory in the same city.\n\n**Off Target.** You and your group (or the target object) appear 2d12 miles away from the destination in a random direction. Roll 1d8 for the direction: 1, east; 2, southeast; 3, south; 4, southwest; 5, west; 6, northwest; 7, north; or 8, northeast.\n\n**On Target.** You and your group (or the target object) appear where you intended."
+  },
+  "Antimagic Field": {
+    "description": "An aura of antimagic surrounds you in 10-foot Emanation. No one can cast spells, take Magic actions, or create other magical effects inside the aura, and those things can't target or otherwise affect anything inside it. Magical properties of magic items don't work inside the aura or on anything inside it. Areas of effect created by spells or other magic can't extend into the aura, and no one can teleport into or out of it or use planar travel there. Portals close temporarily while in the aura. Ongoing spells, except those cast by an Artifact or a deity, are suppressed in the area. While an effect is suppressed, it doesn't function, but the time it spends suppressed counts against its duration. Dispel Magic has no effect on the aura, and the auras created by different Antimagic Field spells don't nullify each other."
+  },
+  "Antipathy/Sympathy": {
+    "castingTime": "1 hour"
+  },
+  "Clone": {
+    "castingTime": "1 hour"
+  },
+  "Control Weather": {
+    "castingTime": "10 minutes"
+  },
+  "Tsunami": {
+    "castingTime": "1 minute",
+    "description": "A wall of water springs into existence at a point you choose within range. You can make the wall up to 300 feet long, 300 feet high, and 50 feet thick. The wall lasts for the duration. When the wall appears, each creature in its area makes a Strength saving throw, taking 6d10 Bludgeoning damage on a failed save or half as much damage on a successful one. At the start of each of your turns after the wall appears, the wall, along with any creatures in it, moves 50 feet away from you. Any Huge or smaller creature inside the wall or whose space the wall enters when it moves must succeed on a Strength saving throw or take 5d10 Bludgeoning damage. A creature can take this damage only once per round. At the end of the turn, the wall's height is reduced by 50 feet, and the damage the wall deals on later rounds is reduced by 1d10. When the wall reaches 0 feet in height, the spell ends. A creature caught in the wall can move by swimming. Because of the wave's force, though, the creature must succeed on a Strength (Athletics) check against your spell save DC to move at all. If it fails the check, it can't move. A creature that moves out of the wall falls to the ground."
+  },
+  "Astral Projection": {
+    "castingTime": "1 hour"
+  },
+  "Foresight": {
+    "castingTime": "1 minute"
+  },
+  "Imprisonment": {
+    "castingTime": "1 minute"
+  },
+  "True Resurrection": {
+    "castingTime": "1 hour"
+  }
+}

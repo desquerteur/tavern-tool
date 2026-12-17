@@ -2,6 +2,7 @@
 // initiative) calls emitRoll() with the already computed result. Listeners:
 //  - the 3D dice overlay (animates to exactly these values; display only, never re-rolls)
 //  - the campaign roll log (writes campaigns/{id}/rollLog when the roller has a campaign)
+import type { Ruleset } from "../rules/types";
 import type { RollResult } from "./dice";
 
 export type RollKind =
@@ -10,7 +11,9 @@ export type RollKind =
 
 export interface RollEvent {
   result: RollResult;
-  /** Human label, German UI, e.g. "Angriff Langschwert", "Wahrnehmung", "Rettungswurf GES". */
+  /** Optional local display context only. Shared logs use the campaign edition. */
+  edition?: Ruleset;
+  /** Stable label for the shared log; translate only at render time. */
   label: string;
   kind: RollKind;
   /** Character that rolled, if any (used to resolve the campaign for the log). */

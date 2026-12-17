@@ -6,6 +6,7 @@ import {
   Bytes, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where,
   type DocumentData,
 } from "firebase/firestore";
+import { tr } from "../i18n/locale";
 import { db } from "./firebase";
 
 export type AzgaarTarget = { kind: "campaign"; campaignId: string } | { kind: "user"; uid: string };
@@ -109,7 +110,7 @@ export async function saveAzgaarMap(target: AzgaarTarget, input: SaveAzgaarInput
   const now = Date.now();
   const meta: Omit<AzgaarMapMeta, "id"> & { serverTime?: unknown } = {
     kind: "azgaar",
-    name: input.name.trim() || "Unbenannte Karte",
+    name: input.name.trim() || tr("Unbenannte Karte", "Untitled map"),
     seed: String(input.seed ?? ""),
     options: input.options ?? null,
     chunkCount: parts.length,
@@ -140,11 +141,11 @@ export async function getAzgaarMapMeta(target: AzgaarTarget, mapId: string): Pro
 /** Reassemble, check and decompress a saved map; returns its meta and the .map text. */
 export async function loadAzgaarMap(target: AzgaarTarget, mapId: string): Promise<{ meta: AzgaarMapMeta; mapText: string }> {
   const meta = await getAzgaarMapMeta(target, mapId);
-  if (!meta) throw new Error("Karte nicht gefunden oder keine Azgaar-Karte.");
+  if (!meta) throw new Error(tr("Karte nicht gefunden oder keine Azgaar-Karte.", "Map not found or not an Azgaar map."));
   const snap = await getDocs(query(chunksCol(target, mapId), orderBy("i")));
   const chunks = snap.docs.map((d) => d.data()).filter((c) => c.i < meta.chunkCount);
-  if (chunks.length !== meta.chunkCount) throw new Error(`Karte unvollständig (${chunks.length}/${meta.chunkCount} Teile).`);
-  if (chunks.some((c) => c.rev !== meta.rev)) throw new Error("Die Karte wird gerade gespeichert – bitte gleich erneut laden.");
+  if (chunks.length !== meta.chunkCount) throw new Error(tr(`Karte unvollständig (${chunks.length}/${meta.chunkCount} Teile).`, `Incomplete map (${chunks.length}/${meta.chunkCount} parts).`));
+  if (chunks.some((c) => c.rev !== meta.rev)) throw new Error(tr("Die Karte wird gerade gespeichert – bitte gleich erneut laden.", "The map is being saved. Try loading it again in a moment."));
   const bytes = joinBytes(chunks.map((c) => (c.data as Bytes).toUint8Array()));
   return { meta, mapText: await gunzipText(bytes) };
 }
@@ -185,7 +186,7 @@ export async function listLoadableMaps(target: AzgaarTarget, uid: string, isDm: 
 
 export async function saveAzgaarPreset(target: AzgaarTarget, name: string, options: AzgaarOptions, uid: string) {
   const ref = doc(presetsCol(target));
-  await setDoc(ref, clean({ name: name.trim() || "Vorlage", options, createdAt: Date.now(), createdBy: uid }));
+  await setDoc(ref, clean({ name: name.trim() || tr("Vorlage", "Preset"), options, createdAt: Date.now(), createdBy: uid }));
   return ref.id;
 }
 
@@ -253,7 +254,7 @@ export function writeAzgaarOptions(win: Window, opt: AzgaarOptions) {
 /** Resolves on Azgaar's "map:generated" event (fired after generation and after a load). */
 export function waitForMap(win: Window, timeoutMs = 120_000): Promise<void> {
   return new Promise((resolve, reject) => {
-    const t = win.setTimeout(() => reject(new Error("Zeitüberschreitung beim Erzeugen der Karte.")), timeoutMs);
+    const t = win.setTimeout(() => reject(new Error(tr("Zeitüberschreitung beim Erzeugen der Karte.", "Map generation timed out."))), timeoutMs);
     win.addEventListener("map:generated", () => { win.clearTimeout(t); resolve(); }, { once: true });
   });
 }
@@ -262,7 +263,7 @@ export function waitForMap(win: Window, timeoutMs = 120_000): Promise<void> {
 export async function waitForFmg(win: FmgWindow, timeoutMs = 120_000): Promise<NonNullable<FmgWindow["FMG"]>> {
   const start = Date.now();
   while (!(win.FMG && win.FMG.mapHistory.length > 0)) {
-    if (Date.now() - start > timeoutMs) throw new Error("Der Kartengenerator ist nicht gestartet.");
+    if (Date.now() - start > timeoutMs) throw new Error(tr("Der Kartengenerator ist nicht gestartet.", "The map generator failed to start."));
     await new Promise((r) => setTimeout(r, 200));
   }
   return win.FMG;
@@ -270,7 +271,7 @@ export async function waitForFmg(win: FmgWindow, timeoutMs = 120_000): Promise<N
 
 export async function getMapText(win: FmgWindow): Promise<string> {
   const fmg = await waitForFmg(win);
-  if (fmg.options.app.mode) throw new Error("Bitte zuerst den Bearbeitungsmodus in der Karte beenden.");
+  if (fmg.options.app.mode) throw new Error(tr("Bitte zuerst den Bearbeitungsmodus in der Karte beenden.", "Exit map editing mode first."));
   return String(await fmg.Services.Save.prepareMapData());
 }
 

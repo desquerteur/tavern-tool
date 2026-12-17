@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { ReactNode } from "react";
 import { hashString } from "../lib/campaigns";
 
@@ -6,14 +7,14 @@ export const BANNER_PALETTES = [
   ["#5a1d1d", "#1d1416"], ["#1d3a5a", "#121620"], ["#2f4a26", "#121812"], ["#4a2a5a", "#16121c"],
   ["#5a4318", "#1a1610"], ["#1f4d4d", "#101818"], ["#5a2a3e", "#1a1015"],
 ];
-export const BANNER_MOTIFS = ["Festung", "Wald", "Meer"];
+export const bannerMotifs = () => [tr("Festung", "Fortress"), tr("Wald", "Forest"), tr("Meer", "Sea")];
 
 export interface BannerStyle { palette: number; motif: number }
 
 export function Banner({ seed, style, children, tall }: { seed: string; style?: BannerStyle; children?: ReactNode; tall?: boolean }) {
   const h = hashString(seed);
   const [a, b] = BANNER_PALETTES[(style?.palette ?? h) % BANNER_PALETTES.length];
-  const motif = (style?.motif ?? h >> 4) % BANNER_MOTIFS.length;
+  const motif = (style?.motif ?? h >> 4) % bannerMotifs().length;
   const angle = 100 + ((h >> 8) % 60);
   const peaks = Array.from({ length: 6 }, (_, i) => 30 + ((h >> (i * 3)) % 28));
   return (

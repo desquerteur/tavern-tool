@@ -1,3 +1,4 @@
+import { localeStore, tr } from "../i18n/locale";
 import { classLevels, nextProgression, type AdvancementPolicy } from "../rules/multiclass";
 import { MECHANICAL_KEYS, type Character } from "./types";
 import type { RollRecord, RollScope } from "./rolls";
@@ -12,7 +13,10 @@ export function levelReleased(c: Pick<Character, "level" | "pendingLevelUp"> & {
     (progression === "xp" ? (c.xp ?? 0) >= XP_TABLE[c.level] : c.level < campaignLevel));
 }
 
-export const staleAdvancement = "Der Charakterbogen wurde geändert. Bitte öffne die Auswahl erneut.";
+// Keep the public string binding in sync for sheet and transaction callers.
+const staleMessage = () => tr("Der Charakterbogen wurde geändert. Bitte öffne die Auswahl erneut.", "The character sheet has changed. Please reopen the selection.");
+export let staleAdvancement = staleMessage();
+localeStore.subscribe(() => { staleAdvancement = staleMessage(); });
 
 // Firestore maps have no meaningful key order. Arrays, including spellbook and equipment, do.
 function sameValue(a: unknown, b: unknown): boolean {
@@ -56,7 +60,7 @@ export function checkClassStep(current: Character, patch: Partial<Character>, po
   if (!patch.progression) {
     if (current.progression && patch.level !== undefined) throw new Error(staleAdvancement);
     if (patch.level && policy.allowedClasses?.length && !policy.allowedClasses.includes(current.className)) {
-      throw new Error("Diese Klasse ist nicht mehr erlaubt.");
+      throw new Error(tr("Diese Klasse ist nicht mehr erlaubt.", "This class is no longer allowed."));
     }
     return;
   }
@@ -83,7 +87,7 @@ export function checkFeatPolicy(current: Character, patch: Partial<Character>, a
   const track = patch.progression?.last;
   if ((patch.features && count(patch.features) > count(current.features ?? []))
     || (track && count(patch.progression?.secondary[track]?.features ?? []) > count(current.progression?.secondary[track]?.features ?? []))) {
-    throw new Error("Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.");
+    throw new Error(tr("Talente sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.", "Feats are no longer allowed. Please choose an ability score improvement."));
   }
 }
 
@@ -100,14 +104,14 @@ export interface HpLock {
 export function lockedHpValue(record: RollRecord | undefined, lock: HpLock) {
   const { scope, key, characterId, sides } = lock;
   if (record && lock.targetClass && (record.advancementClass ?? lock.startingClass) !== lock.targetClass) {
-    throw new Error("Der HP-Wurf gehört zu einer anderen Klasse. Bitte wähle die ursprüngliche Klasse oder bitte den DM um eine Freigabe.");
+    throw new Error(tr("Der TP-Wurf gehört zu einer anderen Klasse. Wähle die ursprüngliche Klasse oder bitte den DM um eine Freigabe.", "This HP roll belongs to a different class. Choose the original class or ask the DM to unlock the roll."));
   }
   if (!record || record.reset || record.uid !== scope.uid || record.characterId !== characterId
     || (record.campaignId ?? null) !== (scope.kind === "campaign" ? scope.campaignId : null)
     || record.key !== key || record.sides !== sides || record.drop !== undefined
     || !Array.isArray(record.dice) || record.dice.length !== 1 || record.dice[0] !== record.total
     || !Number.isInteger(record.total) || record.total < 1 || record.total > sides) {
-    throw new Error(`Der gespeicherte HP-Wurf ist kein gültiger d${sides} für diese Stufe. Bitte prüfe die Würfe mit dem DM.`);
+    throw new Error(tr(`Der gespeicherte TP-Wurf ist kein gültiger W${sides}-Wurf für diese Stufe. Bitte prüfe die Würfe mit dem DM.`, `The saved HP roll is not a valid d${sides} roll for this level. Please review the rolls with the DM.`));
   }
   return record.total;
 }

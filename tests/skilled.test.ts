@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { getRules, loadRules } from "../src/rules/index.ts";
 import { checkSkilled, retainedSkilled, skilledGrants, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../src/rules/skilled.ts";
 import { classAdvance } from "../src/lib/classAdvance.ts";
@@ -96,20 +97,26 @@ test("Builder rebuilds retain earned grants, trim higher levels and never transf
   assert.deepEqual(retainedSkilled(r, warlock, "Warlock", 6, warlock.features.filter(t => t !== feat)), trained.features);
 });
 
-test("DM approvals reject forged or dropped choices and newly conflicting training", () => {
+test("DM approvals reject forged or dropped choices and newly conflicting training", ctx => {
   const approve = (changes: Record<string, unknown>) => {
     const pendingEdit = { at: 1, by: "hero", changes };
     return pendingEditFields({ ...trained, pendingEdit }, pendingEdit, "hero", r);
   };
-  assert.throws(() => approve({ features: pair(4, second) }), /Skilled/);
-  assert.throws(() => approve({ features: [] }), /Skilled/);
-  assert.throws(() => approve({ skillProficiencies: ["History"] }), /Skilled/);
-  assert.throws(() => approve({ background: "Sage" }), /Skilled/);
-  assert.throws(() => approve({ humanOriginFeat: { feat: "Skilled", skills: ["Arcana"], tools: ["Drum", "Flute"] } }), /Skilled/);
-  assert.throws(() => approve({ level: 3, features: [feat] }), /Skilled/);
-  assert.throws(() => approve({ expertise: ["Nature"] }), /Skilled/);
   const old = { ...trained, className: "Rogue", expertise: ["Arcana"] };
-  assert.throws(() => checkSkilled(r, old, { ...old, level: 3, features: [] }, "review"), /Skilled/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    const problem = locale === "de" ? /drei Übungen für „Begabt“/ : /three proficiencies for Skilled/;
+    assert.throws(() => approve({ features: pair(4, second) }), problem);
+    assert.throws(() => approve({ features: [] }), problem);
+    assert.throws(() => approve({ skillProficiencies: ["History"] }), problem);
+    assert.throws(() => approve({ background: "Sage" }), problem);
+    assert.throws(() => approve({ humanOriginFeat: { feat: "Skilled", skills: ["Arcana"], tools: ["Drum", "Flute"] } }), problem);
+    assert.throws(() => approve({ level: 3, features: [feat] }), problem);
+    assert.throws(() => approve({ expertise: ["Nature"] }), problem);
+    assert.throws(() => checkSkilled(r, old, { ...old, level: 3, features: [] }, "review"), problem);
+  }
   checkSkilled(r, old, { ...old, level: 3, features: [], expertise: [] }, "review");
   checkSkilled(r, old, { ...old, level: 3, features: [], skillProficiencies: ["Arcana"] }, "review");
   assert.deepEqual(approve({ level: 3, features: [] }).features, []);

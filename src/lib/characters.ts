@@ -1,8 +1,9 @@
+import { tr } from "../i18n/locale";
 import {
   addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, runTransaction, serverTimestamp, updateDoc, type Transaction,
 } from "firebase/firestore";
 import { stampInitiates } from "./initiateStamp";
-import { assertCampaignClasses, settingsOf, type CampaignDoc } from "./campaigns";
+import { assertCampaignClasses, CampaignError, settingsOf, type CampaignDoc } from "./campaigns";
 import { customAllowed, validCustomSheet } from "../rules/customBackground";
 import { db } from "./firebase";
 import { loadRules } from "../rules";
@@ -19,13 +20,13 @@ const clean = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export class BuilderConflict extends Error {
   constructor() {
-    super("Dieser Charakter wurde bereits gespeichert oder inzwischen weiterentwickelt. Bitte öffne den aktuellen Charakterbogen.");
+    super(tr("Dieser Charakter wurde bereits gespeichert oder inzwischen weiterentwickelt. Bitte öffne den aktuellen Charakterbogen.", "This character has already been saved or advanced. Please open the latest character sheet."));
   }
 }
 
 async function currentCampaign(tx: Transaction, id: string) {
   const camp = (await tx.get(doc(db, "campaigns", id))).data() as CampaignDoc | undefined;
-  if (!camp) throw new Error("Kampagne nicht mehr verfügbar.");
+  if (!camp) throw new CampaignError("campaign", () => tr("Kampagne nicht mehr verfügbar.", "This campaign is no longer available."));
   return settingsOf(camp);
 }
 
@@ -113,7 +114,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
   const history = doc(historyCol(uid, id));
   await runTransaction(db, async tx => {
     const current = (await tx.get(target)).data() as Character | undefined;
-    if (!current) throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
+    if (!current) throw new Error(tr("Der Änderungsantrag ist nicht mehr aktuell.", "This change request is out of date."));
     const applied = pendingEditFields(current, pending, uid, await loadRules(current.ruleset));
     const after = { ...current, ...applied };
     const changingBackground = after.customBackground && ["background", "customBackground", "backgroundSkills"].some(k => Object.hasOwn(applied, k));
@@ -122,7 +123,7 @@ export async function applyPendingEdit(uid: string, id: string, pending: Pending
       assertCampaignClasses(after, settings);
       if (changingBackground && (!customAllowed(after.ruleset ?? "", settings.allowedBackgrounds)
         || !validCustomSheet(after, settings.allowHomebrew))) {
-        throw new Error("Der eigene Hintergrund passt nicht zu den aktuellen Kampagnenregeln.");
+        throw new Error(tr("Der eigene Hintergrund passt nicht zu den aktuellen Kampagnenregeln.", "The custom background doesn’t meet the current campaign rules."));
       }
     }
     stampInitiates(tx, target, current, applied);
@@ -155,7 +156,8 @@ export async function rejectPendingEdit(uid: string, id: string, pending: Pendin
   await logChange(uid, id, dmUid, dmName, changes, { summary: "Abgelehnt" });
 }
 
-export const FIELD_LABELS: Record<string, string> = {
+// Builder summaries are persisted. Preserve their existing wording regardless of display language.
+const HISTORY_LABELS: Record<string, string> = {
   loreSpells: "College of Lore · Zauber",
   savantSpells: "Evocation Savant · Spellbook",
   weaponMasteries: "Weapon Mastery", items: "Inventar", coins: "Geldbeutel",
@@ -167,4 +169,58 @@ export const FIELD_LABELS: Record<string, string> = {
   spells: "Zauber", equipment: "Ausrüstung", features: "Merkmale", notes: "Notizen", expertise: "Expertise",
   appearance: "Aussehen", backstory: "Hintergrundgeschichte",
 };
-export const labelKeys = (keys: string[]) => [...new Set(keys.map((k) => FIELD_LABELS[k] ?? k))].join(", ");
+function joinedLabels(keys: string[], labels: Record<string, string>) {
+  return [...new Set(keys.map(k => Object.hasOwn(labels, k) ? labels[k] : k))].join(", ");
+}
+export const historyKeys = (keys: string[]) => joinedLabels(keys, HISTORY_LABELS);
+
+export const FIELD_LABELS: Record<string, string> = {
+  get loreSpells() { return tr("Schule des Wissens · Zauber", "College of Lore · Spells"); },
+  get savantSpells() { return tr("Gelehrter der Hervorrufungsmagie · Zauberbuch", "Evocation Savant · Spellbook"); },
+  get weaponMasteries() { return tr("Waffenbeherrschung", "Weapon Mastery"); },
+  get items() { return tr("Inventar", "Inventory"); },
+  get coins() { return tr("Geldbeutel", "Coin purse"); },
+  get backgroundSkills() { return tr("Hintergrundfertigkeiten", "Background skills"); },
+  get customBackground() { return tr("Eigener Hintergrund", "Custom background"); },
+  name: "Name",
+  get ruleset() { return tr("Regelversion", "Ruleset"); },
+  get className() { return tr("Klasse", "Class"); },
+  get subclass() { return tr("Unterklasse", "Subclass"); },
+  get hunterChoices() { return tr("Jäger-Entscheidungen", "Hunter choices"); },
+  get sporesPackId() { return tr("TCE-Import", "TCE import"); },
+  get landTerrain() { return tr("Gelände des Zirkels", "Circle terrain"); },
+  get landRestCampaign() { return tr("Freigabe für Geländewechsel", "Terrain change approval"); },
+  get landBonusCantrip() { return tr("Zusätzlicher Zaubertrick", "Bonus cantrip"); },
+  get humanOriginFeat() { return tr("Vielseitig (Mensch)", "Versatile (Human)"); },
+  get laterInitiates() { return tr("Eingeweihter der Magie (Talent / Lektionen)", "Magic Initiate (Feat / Lessons)"); },
+  get magicInitiate() { return tr("Eingeweihter der Magie", "Magic Initiate"); },
+  get species() { return tr("Spezies", "Species"); },
+  get background() { return tr("Hintergrund", "Background"); },
+  get level() { return tr("Stufe", "Level"); },
+  get progression() { return tr("Klassenstufen", "Class levels"); },
+  get abilities() { return tr("Attributswerte", "Ability scores"); },
+  get abilityBase() { return tr("Grundwerte der Attribute", "Base ability scores"); },
+  get abilityBonus() { return tr("Attributsboni", "Ability bonuses"); },
+  get abilitySlots() { return tr("Attributsverteilung", "Ability score assignment"); },
+  get abilityMethod() { return tr("Attributsmethode", "Ability score method"); },
+  get abilityRolls() { return tr("Würfe", "Rolls"); },
+  get rollScope() { return tr("Würfe", "Rolls"); },
+  get maxHp() { return tr("Max. TP", "Max HP"); },
+  get currentHp() { return tr("TP", "HP"); },
+  get tempHp() { return tr("Temporäre TP", "Temporary HP"); },
+  get ac() { return tr("RK", "AC"); },
+  get speed() { return tr("Bewegungsrate", "Speed"); },
+  get skillProficiencies() { return tr("Fertigkeiten", "Skills"); },
+  get savingThrows() { return tr("Rettungswürfe", "Saving throws"); },
+  get spells() { return tr("Zauber", "Spells"); },
+  get slotsUsed() { return tr("Verbrauchte Zauberplätze", "Expended spell slots"); },
+  get preparedSpells() { return tr("Vorbereitete Zauber", "Prepared spells"); },
+  get equipment() { return tr("Ausrüstung", "Equipment"); },
+  get features() { return tr("Merkmale", "Features"); },
+  get notes() { return tr("Notizen", "Notes"); },
+  expertise: "Expertise",
+  get appearance() { return tr("Aussehen", "Appearance"); },
+  get backstory() { return tr("Hintergrundgeschichte", "Backstory"); },
+  get portraitRev() { return tr("Porträt", "Portrait"); },
+};
+export const labelKeys = (keys: string[]) => joinedLabels(keys, FIELD_LABELS);

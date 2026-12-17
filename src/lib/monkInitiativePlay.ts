@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { FieldPath, runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch } from "../rules/hitPointChange";
@@ -12,9 +13,9 @@ export function monkPatch(c: SurvivalSheet, choice: MonkChoice): MonkPatch {
   if (pool && choice?.kind === "perfect" && pool.perfect > 0) {
     return { usesUsed: { ...c.usesUsed, [pool.key]: pool.spent - pool.perfect } };
   }
-  if (!pool?.metabolism || choice?.kind !== "metabolism") throw new Error("Diese Erholung ist nicht verfügbar.");
+  if (!pool?.metabolism || choice?.kind !== "metabolism") throw new Error(tr("Diese Erholung ist nicht verfügbar.", "This recovery option is unavailable."));
   if (!Number.isInteger(choice.rolled) || choice.rolled < 1 || choice.rolled > pool.die) {
-    throw new Error("Ungültiger Martial-Arts-Wurf.");
+    throw new Error(tr("Ungültiger Wurf mit dem Kampfkunstwürfel.", "Invalid Martial Arts roll."));
   }
   const usesUsed = { ...c.usesUsed, [pool.key]: 0, [METABOLISM_KEY]: 1 };
   if (c.currentHp === c.maxHp) return { usesUsed };
@@ -30,12 +31,12 @@ export function claimMonk(target: DocumentReference, expected: SurvivalSheet, ch
       || current.currentHp !== expected.currentHp || current.maxHp !== expected.maxHp || current.tempHp !== expected.tempHp
       || current.exhaustion !== expected.exhaustion || current.deathSaves?.success !== expected.deathSaves?.success
       || current.deathSaves?.fail !== expected.deathSaves?.fail) {
-      throw new Error("Charakter oder HP geändert. Bitte erneut versuchen.");
+      throw new Error(tr("Charakter oder TP geändert. Bitte erneut versuchen.", "The character or HP has changed. Please try again."));
     }
     checkAdvancement(current, expected, {});
     const pool = monkInitiative(current);
     if (!shown || !pool || pool.spent !== shown.spent || pool.used !== shown.used) {
-      throw new Error("Mönch-Ressourcen geändert. Bitte erneut versuchen.");
+      throw new Error(tr("Mönchsressourcen geändert. Bitte erneut versuchen.", "Monk resources have changed. Please try again."));
     }
     const patch = monkPatch(current, choice);
     tx.update(target, new FieldPath("usesUsed", pool.key), patch.usesUsed[pool.key],

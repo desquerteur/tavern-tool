@@ -549,6 +549,13 @@ bold Speed bonus and paired cancel/confirm controls. Keep the active state,
 benefits and timing reminder in the resource row beside the end button.
 Reuse sheet typography, spacing and colors; no separate timer or artwork.
 
+### Language switch
+The top bar uses a compact native DE/EN select before feedback and account
+actions. Keep the 44px tap height, 58px width, surface fill, line border,
+13px bold type and 6px trailing gap. Keep the hamburger at 44px. Below 416px omit the decorative brand
+mark; up to 336px use a 14px wordmark and 4px side padding. From 900–1250px tighten the seven navigation links and show feedback
+as its labeled icon. The language changes in place, without a route reset.
+
 ### Item requests
 The catalog and inventory picker use the same secondary button and dark in-app dialog.
 Center the 460px panel with 12px minimum side clearance, 18px padding and a 65% black backdrop.

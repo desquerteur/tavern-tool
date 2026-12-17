@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import type { Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 
@@ -33,9 +35,12 @@ export const orderExtra = (choice?: string) => roles.some(r => r.caster === choi
 export function orderDescription(choice: string) {
   const role = roles.find(r => r.combat === choice || r.caster === choice);
   if (!role) return "";
-  return role.combat === choice
-    ? "Übung mit Martial Weapons und " + role.armor + " Armor."
-    : "Ein zusätzlicher " + role.cls + "-Cantrip. Weisheitsmodifikator (mindestens +1) auf Intelligenzproben für Arcana und " + role.skill + ".";
+  if (role.combat === choice) return tr(
+    role.cls === "Cleric" ? "Übung mit Kriegswaffen und schweren Rüstungen." : "Übung mit Kriegswaffen und mittelschweren Rüstungen.",
+    `Proficiency with martial weapons and training with ${role.armor.toLowerCase()} armor.`);
+  return tr(
+    `Ein zusätzlicher ${role.cls === "Cleric" ? "Kleriker" : "Druiden"}-Zaubertrick. Addiere deinen Weisheitsmodifikator (mindestens +1) zu Intelligenzproben für Arkane Kunde und ${term(role.skill)}.`,
+    `One extra ${role.cls} cantrip. Add your Wisdom modifier (minimum +1) to Intelligence checks for Arcana and ${role.skill}.`);
 }
 
 export function orderBonus(orders: (string | undefined)[], skill: string, wisdomModifier: number) {
@@ -64,22 +69,22 @@ export function checkOrders(rules: RulesEngine, current: Character, after: Chara
     const original = orderFor(rules.id, cls, prev?.features);
     if (!Array.isArray(next.features) || next.features.some(f => typeof f !== "string")) {
       if (prev && !original && next.features === undefined) continue;
-      throw new Error(title + ": Ungültige Merkmale.");
+      throw new Error(term(title) + ": " + tr("Ungültige Merkmale.", "Invalid features."));
     }
     const selected = orderFor(rules.id, cls, next.features);
     const tags = next.features.filter(f => f.startsWith(title + ": "));
     if (tags.length !== Number(!!selected) || (!prev && !selected) || (original && selected !== original)
       || (advancing && advancing !== cls && selected !== original)) {
-      throw new Error(title + ": Wähle eine gültige Rolle und behalte eine bereits gewählte Rolle bei.");
+      throw new Error(term(title) + ": " + tr("Wähle eine gültige Rolle und behalte eine bereits gewählte Rolle bei.", "Choose a valid role and keep any role already selected."));
     }
     if (!selected || original) continue;
-    if (!Array.isArray(next.spells) || next.spells.some(n => typeof n !== "string")) throw new Error(title + ": Ungültige Zauber.");
+    if (!Array.isArray(next.spells) || next.spells.some(n => typeof n !== "string")) throw new Error(term(title) + ": " + tr("Ungültige Zauber.", "Invalid spells."));
     const level = after.progression?.levels[cls] ?? after.level;
     const target = rules.cantrips(cls, level) + orderExtra(selected);
     const names = new Set(next.spells.filter(n => rules.getSpell(n)?.level === 0));
     // Imported spell grades are only available in the picker.
     if (names.size > target || (orderExtra(selected) && names.size < target && next.spells.every(n => rules.getSpell(n)))) {
-      throw new Error(title + ": Prüfe die Anzahl der Cantrips.");
+      throw new Error(term(title) + ": " + tr("Prüfe die Anzahl der Zaubertricks.", "Check the number of cantrips."));
     }
   }
 }

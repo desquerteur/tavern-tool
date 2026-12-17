@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { loadRules } from "../src/rules/index.ts";
 import { canExchangeLeveledOnAdvance, canExchangeCantrip, checkCantripAdvance } from "../src/rules/cantripExchange.ts";
 import { checkInvocationAdvance } from "../src/rules/invocations.ts";
@@ -34,7 +35,7 @@ test("transaction rejects two swaps, missing or off-list replacements and legacy
   }
 });
 
-test("secondary Warlock cannot keep an invocation whose source cantrip was exchanged", () => {
+test("secondary Warlock cannot keep an invocation whose source cantrip was exchanged", ctx => {
   const features = ["Agonizing Blast: Eldritch Blast", "Armor of Shadows", "Eldritch Mind"].map(s => s + " (Eldritch Invocation)");
   const track = (level: number, spell: string) => ({
     order: ["Sorcerer", "Warlock"], last: "Warlock", levels: { Sorcerer: 3, Warlock: level },
@@ -43,6 +44,12 @@ test("secondary Warlock cannot keep an invocation whose source cantrip was excha
   const c = { level: 5, className: "Sorcerer", spells: ["Eldritch Blast"], progression: track(2, "Eldritch Blast") } as Character;
   const patch = { level: 6, progression: track(3, "Minor Illusion") };
   checkCantripAdvance(revised, c, patch);
-  assert.throws(() => checkInvocationAdvance(revised, c, patch), /Agonizing Blast/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.throws(() => checkInvocationAdvance(revised, c, patch),
+      locale === "de" ? /Qualvoller Strahl: Noch kein passendes Ziel/ : /Agonizing Blast: No suitable target yet/);
+  }
   checkInvocationAdvance(revised, c, { level: 6, progression: track(3, "Eldritch Blast") });
 });

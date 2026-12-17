@@ -4,6 +4,7 @@
 //   users/{uid}/avatar/{n}                        { i, rev, type, data }  (+ users/{uid}/profile/main.avatarRev)
 // Readers: portraits follow the character's read rules (owner + its campaign), avatars are owner-only
 // (firestore.rules). Both are removed with the character / the account (src/lib/accountDeletion.ts).
+import { tr } from "../i18n/locale.ts";
 import { useEffect, useState } from "react";
 import {
   collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, serverTimestamp, setDoc, updateDoc, type Bytes,
@@ -21,9 +22,9 @@ export interface EncodedImage { bytes: Uint8Array; type: string }
 
 /** Center-crops to a square of at most `size` px and encodes as WebP (JPEG where WebP encoding is missing). */
 export async function compressImage(file: Blob, size: number): Promise<EncodedImage> {
-  if (!file.type.startsWith("image/")) throw new Error("Bitte eine Bilddatei wählen.");
+  if (!file.type.startsWith("image/")) throw new Error(tr("Bitte eine Bilddatei wählen.", "Choose an image file."));
   let bitmap: ImageBitmap;
-  try { bitmap = await createImageBitmap(file); } catch { throw new Error("Dieses Bild kann der Browser nicht lesen."); }
+  try { bitmap = await createImageBitmap(file); } catch { throw new Error(tr("Dieses Bild kann der Browser nicht lesen.", "Your browser cannot read this image.")); }
   const side = Math.min(bitmap.width, bitmap.height);
   const sx = (bitmap.width - side) / 2;
   const sy = (bitmap.height - side) / 2;
@@ -43,7 +44,7 @@ export async function compressImage(file: Blob, size: number): Promise<EncodedIm
   } finally {
     bitmap.close();
   }
-  throw new Error("Das Bild ist zu groß.");
+  throw new Error(tr("Das Bild ist zu groß.", "This image is too large."));
 }
 
 const portraitCol = (uid: string, charId: string) => `users/${uid}/characters/${charId}/portrait`;
@@ -52,7 +53,7 @@ const avatarCol = (uid: string) => `users/${uid}/avatar`;
 /** Writes the chunks of a new revision, then drops chunk ids the new picture no longer uses. */
 async function writeImage(colPath: string, img: EncodedImage, rev: number) {
   const parts = splitBytes(img.bytes);
-  if (parts.length > MAX_CHUNKS) throw new Error("Das Bild ist zu groß.");
+  if (parts.length > MAX_CHUNKS) throw new Error(tr("Das Bild ist zu groß.", "This image is too large."));
   for (let i = 0; i < parts.length; i++) {
     await setDoc(doc(db, colPath, String(i)), { i, rev, type: img.type, data: toBytes(parts[i]) });
   }

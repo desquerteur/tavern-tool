@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { tirelessRest, type RestTiming } from "../rules/sheetProgression";
 import { doc, runTransaction, serverTimestamp, type DocumentReference, type Timestamp } from "firebase/firestore";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY, recoverRestSlots, landSpells, landTerrains, revisedLandTrack, type LandTerrain } from "../rules/druidLand";
@@ -42,18 +43,18 @@ export function landTerrainPatch(
     || actual.druidLevel !== expected.druidLevel || actual.druidSubclass !== expected.druidSubclass
     || actual.campaign !== expected.campaign || actual.grant !== expected.grant
     || !sameTimestamp(actual.issuedAt, expected.issuedAt) || actual.terrain !== expected.terrain) {
-    throw new Error("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.");
+    throw new Error(tr("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.", "Your terrain choice is out of date. Reopen the selection."));
   }
   const secondary = current.className !== "Druid";
   const revised = revisedLandTrack(current);
   const legacyFill = !secondary && !resting && !actual.terrain && current.ruleset === "5e-2014";
   if ((!revised && !legacyFill)
     || !landTerrains(current.ruleset, "Druid", actual.druidLevel ?? 0, actual.druidSubclass).includes(terrain)) {
-    throw new Error("Dieses Gelände ist nicht verfügbar.");
+    throw new Error(tr("Dieses Gelände ist nicht verfügbar.", "This terrain is unavailable."));
   }
   const hasGrant = revised && !!actual.campaign && actual.grant === actual.campaign && (!secondary || !!actual.issuedAt);
   if (!resting && (secondary || actual.terrain) && !hasGrant) {
-    throw new Error("Für den Geländewechsel fehlt die Freigabe.");
+    throw new Error(tr("Für den Geländewechsel fehlt die Freigabe.", "You need approval to change terrain."));
   }
   const patch: Partial<Character> = hasGrant ? { landRestCampaign: null } : {};
   if (terrain === actual.terrain) return patch;
@@ -71,22 +72,22 @@ export function commitLandTerrain(
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
-    if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    if (!current) throw new Error(tr("Der Charakterbogen ist nicht mehr verfügbar.", "This character sheet is no longer available."));
     if (target.parent.parent?.id !== current.ownerId) {
-      throw new Error("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.");
+      throw new Error(tr("Die Geländewahl ist nicht mehr aktuell. Öffne sie erneut.", "Your terrain choice is out of date. Reopen the selection."));
     }
     const choice = landTerrainPatch({ ...current, id: target.id }, expected, terrain, !!restPatch);
     if (restPatch && current.campaignId) {
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
       if (!campaign || (campaign.ownerId !== current.ownerId && campaign.settings?.rest?.playersMayRest === false)) {
-        throw new Error("In dieser Kampagne löst der Spielleiter Rasten aus.");
+        throw new Error(tr("In dieser Kampagne löst die Spielleitung Rasten aus.", "The DM starts rests in this campaign."));
       }
       // A retry can see different settings from the displayed confirmation.
       // Compare both recovery modes, including the defaults from settingsOf.
       const rest = campaign.settings?.rest;
       if (!recovery || (rest?.longRestHp ?? "all") !== recovery.longRestHp
         || (rest?.longRestHitDice ?? "half") !== recovery.longRestHitDice) {
-        throw new Error("Die Rastregeln haben sich geändert. Öffne die Rast erneut.");
+        throw new Error(tr("Die Rastregeln haben sich geändert. Öffne die Rast erneut.", "The rest rules have changed. Reopen the rest dialog."));
       }
     }
     tx.update(target, {
@@ -104,9 +105,9 @@ export function naturalRecoveryPatch(current: LandSheet, name: string, level: nu
   if (!druid || !Number.isInteger(druid.level) || druid.level < 6 || druid.level > 20
     || !landSpells(druid.ruleset, druid.level, druid.landTerrain).includes(name)
     || !spell || spell.level < 1 || spell.level !== level || !!spell.concentration !== concentration) {
-    throw new Error("Dieser Zauber ist nicht für Natural Recovery verfügbar.");
+    throw new Error(tr("Dieser Zauber ist nicht für „Natürliche Erholung“ verfügbar.", "This spell is unavailable for Natural Recovery."));
   }
-  if (current.usesUsed?.[LAND_RECOVERY]) throw new Error("Natural Recovery wurde bereits verbraucht.");
+  if (current.usesUsed?.[LAND_RECOVERY]) throw new Error(tr("Natürliche Erholung wurde bereits verbraucht.", "Natural Recovery has already been used."));
   return {
     usesUsed: { ...current.usesUsed, [LAND_RECOVERY]: 1 },
     spellCasts: { ...current.spellCasts, [name]: (current.spellCasts?.[name] ?? 0) + 1 },
@@ -118,7 +119,7 @@ export function naturalRecoveryPatch(current: LandSheet, name: string, level: nu
 export function claimNaturalRecovery(target: DocumentReference, name: string, level: number, concentration: boolean) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
-    if (!current || target.parent.parent?.id !== current.ownerId) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    if (!current || target.parent.parent?.id !== current.ownerId) throw new Error(tr("Der Charakterbogen ist nicht mehr verfügbar.", "This character sheet is no longer available."));
     tx.update(target, { ...naturalRecoveryPatch(current, name, level, concentration), updatedAt: Date.now() });
     return current.concentration;
   });
@@ -139,10 +140,10 @@ export function recoveryRestPatch(
 ) {
   const land = Object.keys(choice).length > 0;
   const arcane = Object.keys(arcaneChoice).length > 0;
-  if (!land && !arcane && points === 0) throw new Error("Wähle Spell Slots oder Sorcery Points aus.");
+  if (!land && !arcane && points === 0) throw new Error(tr("Wähle Zauberplätze oder Zaubereipunkte aus.", "Choose spell slots or Sorcery Points."));
   const restoration = points === 0 ? undefined : sorcerousRestoration(current);
   if (!Number.isInteger(points) || points < 0 || points > (restoration?.max ?? 0)) {
-    throw new Error("Die gewählten Sorcery Points sind nicht mehr verfügbar.");
+    throw new Error(tr("Die gewählten Zaubereipunkte sind nicht mehr verfügbar.", "The selected Sorcery Points are no longer available."));
   }
   const slotsUsed = land || arcane ? recoverRestSlots(current, choice, arcaneChoice)
     : { ...current.slotsUsed, ...(current.progression?.levels.Warlock && { pact: 0 }) };
@@ -166,13 +167,13 @@ export function finishLandRecoveryRest(
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
     if (!current || target.parent.parent?.id !== current.ownerId || (current.campaignId ?? null) !== expectedCampaign) {
-      throw new Error("Die kurze Rast ist nicht mehr aktuell.");
+      throw new Error(tr("Die kurze Rast ist nicht mehr aktuell.", "This Short Rest is out of date."));
     }
     const campaign = expectedCampaign
       ? (await tx.get(doc(target.firestore, "campaigns", expectedCampaign))).data() as RestCampaign | undefined
       : undefined;
     if (!mayRecoverAtRest(current, actorUid, campaign)) {
-      throw new Error("Du darfst diese Rast nicht auslösen.");
+      throw new Error(tr("Du darfst diese Rast nicht auslösen.", "You can’t start this rest."));
     }
     tx.update(target, {
       ...recoveryRestPatch(current, choice, sheet => resetShortUses(sheet, campaign?.settings?.rest), arcaneChoice, points),

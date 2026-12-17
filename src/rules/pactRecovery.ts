@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // SRD 5.1 Eldritch Master and SRD 5.2.1 Magical Cunning / Eldritch Master (CC BY 4.0).
 import type { Character } from "../lib/types";
 import { pactSlots } from "./common";
@@ -50,7 +52,7 @@ export function pactRecoveryPatch(c: PactSheet, expected: PactRecovery) {
   const actual = pactRecovery(c);
   if (!actual || !actual.amount || expected?.used !== false || expected.level !== actual.level
     || expected.key !== actual.key || expected.amount !== actual.amount || expected.spent !== actual.spent) {
-    throw new Error("Die Pact Slots oder die verfügbare Nutzung haben sich geändert. Bitte erneut prüfen.");
+    throw new Error(tr("Die Zauberplätze der Paktmagie oder die verfügbare Nutzung haben sich geändert. Bitte erneut prüfen.", "The Pact Magic slots or available use changed. Please check again."));
   }
   return {
     slotsUsed: { ...c.slotsUsed, pact: actual.spent - actual.amount },

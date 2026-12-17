@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { FEATS } from "../data/feats";
 import { BACKGROUNDS, SKILLS } from "../data/srd";
 import { ownsChoice } from "./featEligibility";
@@ -45,25 +46,25 @@ export function humanInitiateLists(background: string): InitiateList[] {
 // Pass only proficiencies from other sources, including any chosen Gaming Set.
 export function humanOriginProblem(value: HumanOrigin | undefined, background: string, otherFeatures: readonly string[],
   otherSkills: readonly string[], otherTools: readonly string[]): string | undefined {
-  if (!value) return "Wähle ein Origin Feat für Versatile.";
+  if (!value) return tr("Wähle ein Herkunftstalent für „Vielseitig“.", "Choose an Origin Feat for Versatile.");
   if (!humanOriginOptions(background, otherFeatures).includes(value.feat)) {
-    return "Dieses Origin Feat ist nicht verfügbar oder bereits vergeben.";
+    return tr("Dieses Herkunftstalent ist nicht verfügbar oder bereits vergeben.", "This Origin Feat is unavailable or already taken.");
   }
   if (value.feat === "Magic Initiate") {
-    if (!humanInitiateLists(background).includes(value.list)) return "Wähle eine verfügbare Zauberliste, die dein Hintergrund nicht bereits gewährt.";
-    if (!validInitiate(value.list, value.picks)) return "Wähle ein Zauberattribut, zwei verschiedene Cantrips und einen Zauber des 1. Grades aus derselben Liste.";
+    if (!humanInitiateLists(background).includes(value.list)) return tr("Wähle eine verfügbare Zauberliste, die dein Hintergrund nicht bereits gewährt.", "Choose an available spell list that your background does not already grant.");
+    if (!validInitiate(value.list, value.picks)) return tr("Wähle ein Zauberattribut, zwei verschiedene Zaubertricks und einen Zauber des 1. Grades aus derselben Liste.", "Choose a spellcasting ability, two different cantrips and one level 1 spell from the same list.");
   }
   if (value.feat === "Skilled") {
     const { skills, tools } = value;
     if (!Array.isArray(skills) || !Array.isArray(tools) || skills.length + tools.length !== 3
-      || new Set([...skills, ...tools]).size !== 3) return "Wähle für Skilled genau drei verschiedene Fertigkeiten oder Werkzeuge.";
+      || new Set([...skills, ...tools]).size !== 3) return tr("Wähle für „Begabt“ genau drei verschiedene Fertigkeiten oder Werkzeuge.", "For Skilled, choose exactly three different skills or tools.");
     const fixedSkills = BACKGROUNDS.find(b => b.name === background)?.skills ?? [];
     if (skills.some(s => typeof s !== "string" || !Object.hasOwn(SKILLS, s) || otherSkills.includes(s) || fixedSkills.includes(s))) {
-      return "Wähle für Skilled nur verfügbare Fertigkeiten, die du noch nicht beherrschst.";
+      return tr("Wähle für „Begabt“ nur verfügbare Fertigkeiten, die du noch nicht beherrschst.", "For Skilled, choose only available skills you are not already proficient in.");
     }
     const fixedTool = backgroundTool(background);
     if (tools.some(t => !HUMAN_TOOLS.includes(t) || t === fixedTool || otherTools.includes(t))) {
-      return "Wähle für Skilled nur verfügbare Werkzeuge, die du noch nicht beherrschst.";
+      return tr("Wähle für „Begabt“ nur verfügbare Werkzeuge, die du noch nicht beherrschst.", "For Skilled, choose only available tools you are not already proficient in.");
     }
   }
 }

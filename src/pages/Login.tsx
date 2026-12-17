@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -9,6 +10,25 @@ import "./Login.css";
 
 type Method = "email" | "phone";
 type Mode = "login" | "register";
+type LoginNotice = "phone" | "email" | "password" | "mismatch" | "resetEmail" | "resetSent"
+  | { code: string; method: Method };
+
+function authNotice(error: unknown, method: Method): LoginNotice {
+  const code = (error as { code?: unknown } | null)?.code;
+  return { code: typeof code === "string" ? code : "", method };
+}
+
+function noticeText(notice: LoginNotice) {
+  switch (notice) {
+    case "phone": return tr("Bitte eine gültige Telefonnummer eingeben, z. B. 0664 1234567 oder +43 664 1234567.", "Enter a valid phone number, e.g. 0664 1234567 or +43 664 1234567.");
+    case "email": return tr("Bitte eine gültige E-Mail-Adresse eingeben.", "Enter a valid email address.");
+    case "password": return tr(`Das Passwort braucht mindestens ${MIN_PASSWORD} Zeichen.`, `Use at least ${MIN_PASSWORD} characters for your password.`);
+    case "mismatch": return tr("Die Passwörter stimmen nicht überein.", "The passwords do not match.");
+    case "resetEmail": return tr("Gib oben deine E-Mail-Adresse ein, dann schicken wir dir einen Link.", "Enter your email address above to get a reset link.");
+    case "resetSent": return tr("Falls ein Konto existiert, haben wir dir einen Link zum Zurücksetzen geschickt. Schau auch im Spam-Ordner nach.", "If an account exists, we sent a password reset link. Check your spam folder too.");
+    default: return authError(notice, notice.method);
+  }
+}
 
 /** Only allow in-app redirect targets. */
 function safeNext(raw: string | null) {
@@ -29,37 +49,35 @@ export default function Login() {
   const [pw2, setPw2] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [info, setInfo] = useState("");
+  const [notice, setNotice] = useState<LoginNotice>();
 
   // Already signed in: go back where we came from. During a submit we wait until
   // registration has also set the display name / profile doc, then navigate ourselves.
   const pending = useRef(false);
   useEffect(() => { if (user && !pending.current) nav(next, { replace: true }); }, [user, next, nav]);
   const run = async (fn: () => Promise<unknown>, ctx: Method = "email") => {
-    setErr(""); setInfo(""); setBusy(true); pending.current = true;
+    setNotice(undefined); setBusy(true); pending.current = true;
     try { await fn(); nav(next, { replace: true }); }
-    catch (e) { setErr(authError(e, ctx)); }
+    catch (e) { setNotice(authNotice(e, ctx)); }
     finally { pending.current = false; setBusy(false); }
   };
 
-  const reset = () => { setErr(""); setInfo(""); setPw(""); setPw2(""); };
+  const reset = () => { setNotice(undefined); setPw(""); setPw2(""); };
   const pick = (m: Method) => { setMethod(m); setIdent(""); reset(); };
 
   const google = () => run(login);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setErr(""); setInfo("");
     let phone: string | null = null;
     if (method === "phone") {
       phone = normalizePhone(ident);
-      if (!phone) return setErr("Bitte eine gültige Telefonnummer eingeben, z. B. 0664 1234567 oder +43 664 1234567.");
+      if (!phone) return setNotice("phone");
     } else if (!/^\S+@\S+\.\S+$/.test(ident.trim())) {
-      return setErr("Bitte eine gültige E-Mail-Adresse eingeben.");
+      return setNotice("email");
     }
-    if (pw.length < MIN_PASSWORD) return setErr(`Das Passwort braucht mindestens ${MIN_PASSWORD} Zeichen.`);
-    if (mode === "register" && pw !== pw2) return setErr("Die Passwörter stimmen nicht überein.");
+    if (pw.length < MIN_PASSWORD) return setNotice("password");
+    if (mode === "register" && pw !== pw2) return setNotice("mismatch");
     await run(() =>
       method === "email"
         ? (mode === "register" ? registerEmail(ident, pw, name) : loginEmail(ident, pw))
@@ -68,90 +86,90 @@ export default function Login() {
   };
 
   const forgot = async () => {
-    setErr(""); setInfo("");
-    if (!/^\S+@\S+\.\S+$/.test(ident.trim())) return setErr("Gib oben deine E-Mail-Adresse ein, dann schicken wir dir einen Link.");
+    if (!/^\S+@\S+\.\S+$/.test(ident.trim())) return setNotice("resetEmail");
+    setNotice(undefined);
     setBusy(true);
     try {
       await resetPassword(ident);
-      setInfo("Falls ein Konto existiert, haben wir dir einen Link zum Zurücksetzen geschickt. Schau auch im Spam-Ordner nach.");
-    } catch (e) { setErr(authError(e)); } finally { setBusy(false); }
+      setNotice("resetSent");
+    } catch (e) { setNotice(authNotice(e, "email")); } finally { setBusy(false); }
   };
 
   return (
     <div className="page login-page">
       <div className="card login-card">
-        <h1>{mode === "login" ? "Anmelden" : "Konto erstellen"}</h1>
-        <p className="muted login-sub">Speichere Charaktere und Kampagnen in deinem Konto und spiele auf allen Geräten.</p>
+        <h1>{mode === "login" ? tr("Anmelden", "Sign in") : tr("Konto erstellen", "Create account")}</h1>
+        <p className="muted login-sub">{tr("Speichere Charaktere und Kampagnen in deinem Konto und spiele auf allen Geräten.", "Save characters and campaigns to your account and play on any device.")}</p>
 
         <button type="button" className="google-btn" onClick={google} disabled={busy}>
-          <GoogleIcon /> Mit Google anmelden
+          <GoogleIcon /> {tr("Mit Google anmelden", "Sign in with Google")}
         </button>
 
-        <div className="login-or"><span>oder</span></div>
+        <div className="login-or"><span>{tr("oder", "or")}</span></div>
 
         <div className="login-methods" role="tablist">
-          <button type="button" role="tab" aria-selected={method === "email"} className={method === "email" ? "on" : ""} onClick={() => pick("email")}>E-Mail</button>
-          <button type="button" role="tab" aria-selected={method === "phone"} className={method === "phone" ? "on" : ""} onClick={() => pick("phone")}>Telefon</button>
+          <button type="button" role="tab" aria-selected={method === "email"} className={method === "email" ? "on" : ""} onClick={() => pick("email")}>{tr("E-Mail", "Email")}</button>
+          <button type="button" role="tab" aria-selected={method === "phone"} className={method === "phone" ? "on" : ""} onClick={() => pick("phone")}>{tr("Telefon", "Phone")}</button>
         </div>
 
         <form className="stack login-form" onSubmit={submit} noValidate>
           <label>
-            {method === "email" ? "E-Mail-Adresse" : "Telefonnummer"}
+            {method === "email" ? tr("E-Mail-Adresse", "Email address") : tr("Telefonnummer", "Phone number")}
             {method === "email"
-              ? <input type="email" autoComplete="email" inputMode="email" value={ident} onChange={e => setIdent(e.target.value)} placeholder="name@beispiel.at" />
+              ? <input type="email" autoComplete="email" inputMode="email" value={ident} onChange={e => setIdent(e.target.value)} placeholder={tr("name@beispiel.at", "name@example.com")} />
               : <input type="tel" autoComplete="tel" inputMode="tel" value={ident} onChange={e => setIdent(e.target.value)} placeholder="0664 1234567" />}
           </label>
           {mode === "register" && (
             <label>
-              <span>Anzeigename <span className="opt">(optional)</span></span>
-              <input autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} placeholder="z. B. Thorin" maxLength={40} />
+              <span>{tr("Anzeigename", "Display name")} <span className="opt">(optional)</span></span>
+              <input autoComplete="nickname" value={name} onChange={e => setName(e.target.value)} placeholder={tr("z. B. Thorin", "e.g. Thorin")} maxLength={40} />
             </label>
           )}
           <label>
-            Passwort
+            {tr("Passwort", "Password")}
             <div className="pw-wrap">
               <input type={showPw ? "text" : "password"} autoComplete={mode === "register" ? "new-password" : "current-password"}
                 value={pw} onChange={e => setPw(e.target.value)} minLength={MIN_PASSWORD} />
-              <button type="button" className="ghost pw-toggle" onClick={() => setShowPw(s => !s)} aria-label={showPw ? "Passwort verbergen" : "Passwort anzeigen"}>
-                {showPw ? "Verbergen" : "Zeigen"}
+              <button type="button" className="ghost pw-toggle" onClick={() => setShowPw(s => !s)} aria-label={showPw ? tr("Passwort verbergen", "Hide password") : tr("Passwort anzeigen", "Show password")}>
+                {showPw ? tr("Verbergen", "Hide") : tr("Zeigen", "Show")}
               </button>
             </div>
           </label>
           {mode === "register" && (
             <label>
-              Passwort bestätigen
+              {tr("Passwort bestätigen", "Confirm password")}
               <input type={showPw ? "text" : "password"} autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} />
-              <span className="hint">Mindestens {MIN_PASSWORD} Zeichen.</span>
+              <span className="hint">{tr("Mindestens", "At least")} {MIN_PASSWORD} {tr("Zeichen.", "characters.")}</span>
             </label>
           )}
 
           {method === "phone" && (
             <p className="login-note">
-              Ohne SMS: Die Nummer dient nur als Benutzername. Ein vergessenes Passwort kann nicht per SMS zurückgesetzt werden –
-              verknüpfe nach der Registrierung im Profil dein Google-Konto zur Wiederherstellung.
+              {tr("Ohne SMS: Die Nummer dient nur als Benutzername. Ein vergessenes Passwort kann nicht per SMS zurückgesetzt werden – verknüpfe nach der Registrierung im Profil dein Google-Konto zur Wiederherstellung.", "No SMS: your phone number is only a username. You cannot reset your password by text. After registration, link Google in your profile for account recovery.")}
             </p>
           )}
 
-          {err && <p className="login-err" role="alert">{err}</p>}
-          {info && <p className="login-info" role="status">{info}</p>}
+          {notice === "resetSent"
+            ? <p className="login-info" role="status">{noticeText(notice)}</p>
+            : notice && <p className="login-err" role="alert">{noticeText(notice)}</p>}
 
           <button type="submit" className="primary" disabled={busy}>
-            {busy ? "Bitte warten…" : mode === "login" ? "Anmelden" : "Registrieren"}
+            {busy ? tr("Bitte warten…", "Please wait…") : mode === "login" ? tr("Anmelden", "Sign in") : tr("Registrieren", "Register")}
           </button>
 
           {mode === "login" && method === "email" && (
-            <button type="button" className="link-btn" onClick={forgot} disabled={busy}>Passwort vergessen?</button>
+            <button type="button" className="link-btn" onClick={forgot} disabled={busy}>{tr("Passwort vergessen?", "Forgot password?")}</button>
           )}
         </form>
 
         <p className="login-switch">
-          {mode === "login" ? "Noch kein Konto?" : "Schon registriert?"}{" "}
+          {mode === "login" ? tr("Noch kein Konto?", "New here?") : tr("Schon registriert?", "Already registered?")}{" "}
           <button type="button" className="link-btn" onClick={() => { setMode(mode === "login" ? "register" : "login"); reset(); }}>
-            {mode === "login" ? "Registrieren" : "Anmelden"}
+            {mode === "login" ? tr("Registrieren", "Register") : tr("Anmelden", "Sign in")}
           </button>
         </p>
         <p className="muted login-fine">
-          Ohne Konto kannst du Regeln, Würfel und Karten trotzdem nutzen. <Link to="/rules">Zu den Regeln</Link>
+          {tr("Ohne Konto kannst du Regeln, Würfel und Karten trotzdem nutzen.", "You can use the rules, dice and maps without an account.")} <Link to="/rules">{tr("Zu den Regeln", "Browse rules")}</Link>
         </p>
       </div>
     </div>

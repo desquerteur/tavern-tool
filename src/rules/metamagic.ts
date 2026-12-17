@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 /** Sorcerer choices adapted from SRD 5.1 pp. 42–44 and 5.2.1 pp. 65–67 (CC BY 4.0).
  * Keep the original class-local feature tags, including on secondary tracks. */
 import type { Character } from "../lib/types";
@@ -41,11 +43,12 @@ export const withMeta = (features: string[], picks: string[]) =>
 export function metaProblem(id: string, level: number, picks: string[], previous: string[] = []) {
   const count = metaCount(id, level);
   const names = metaOptions(id).map(m => m.name);
-  if (new Set(picks).size !== picks.length || picks.some(name => !names.includes(name))) return "Ungültige Metamagic-Auswahl.";
-  if (picks.length !== count) return "Wähle genau " + count + " Metamagic-Optionen.";
+  if (new Set(picks).size !== picks.length || picks.some(name => !names.includes(name))) return tr("Ungültige Metamagie-Auswahl.", "Invalid Metamagic selection.");
+  if (picks.length !== count) return tr(`Wähle genau ${count} Metamagie-Optionen.`, `Choose exactly ${count} Metamagic options.`);
   const lost = new Set(previous.filter(name => names.includes(name) && !picks.includes(name)));
   if (lost.size > (id === "5e-2014" ? 0 : 1)) return id === "5e-2014"
-    ? "Behalte alle bisherigen Metamagic-Optionen." : "Ersetze höchstens eine bisherige Metamagic-Option.";
+    ? tr("Behalte alle bisherigen Metamagie-Optionen.", "Keep all your existing Metamagic options.")
+    : tr("Ersetze höchstens eine bisherige Metamagie-Option.", "Replace at most one existing Metamagic option.");
 }
 
 export function sorcererTrack(c: Character) {
@@ -67,10 +70,10 @@ export const pointKey = "Sorcery Points";
 export function metaSpend(id: string, c: Character & { usesUsed?: Record<string, number> }, name: string, grade: number) {
   const { level, picks } = sorcererTrack(c);
   const option = metaOptions(id).find(o => o.name === name);
-  if (!option || !picks.includes(name) || !metaCount(id, level)) throw new Error("Diese Option ist nicht verfügbar.");
-  if (option.cost === "level" && (!Number.isInteger(grade) || grade < 0 || grade > 9)) throw new Error("Ungültiger Zaubergrad.");
+  if (!option || !picks.includes(name) || !metaCount(id, level)) throw new Error(tr("Diese Option ist nicht verfügbar.", "This option is unavailable."));
+  if (option.cost === "level" && (!Number.isInteger(grade) || grade < 0 || grade > 9)) throw new Error(tr("Ungültiger Zaubergrad.", "Invalid spell level."));
   const cost = option.cost === "level" ? Math.max(1, grade) : option.cost;
   const used = c.usesUsed?.[pointKey] ?? 0;
-  if (!Number.isInteger(used) || used < 0 || used + cost > level) throw new Error("Nicht genügend Sorcery Points.");
+  if (!Number.isInteger(used) || used < 0 || used + cost > level) throw new Error(tr("Nicht genügend Zaubereipunkte.", "Not enough Sorcery Points."));
   return used + cost;
 }

@@ -1,13 +1,10 @@
+import { tr, type Locale } from "../i18n/locale.ts";
 import type { Ruleset } from "../rules/types";
 
 export const outcomes = ["added", "available", "license", "source", "scope"] as const;
 export type Outcome = typeof outcomes[number];
 
-export function tr(de: string, en: string, language = typeof document === "undefined" ? "de" : document.documentElement.lang) {
-  return language.startsWith("en") ? en : de;
-}
-
-export function resultLabel(value: Outcome, language?: string) {
+export function resultLabel(value: Outcome, language?: Locale) {
   switch (value) {
     case "added": return tr("Zum gemeinsamen Katalog hinzugefügt.", "Added to the shared catalog.", language);
     case "available": return tr("Bereits im Katalog dieser Edition enthalten.", "Already in this edition’s catalog.", language);

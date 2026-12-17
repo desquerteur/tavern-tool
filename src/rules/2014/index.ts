@@ -1,3 +1,4 @@
+import { tr } from "../../i18n/locale";
 // Rules 2014: System Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC-BY-4.0
 // (https://creativecommons.org/licenses/by/4.0/legalcode). Loaded lazily (src/rules/index.ts) because of the
 // spell data. Spell class lists: 5e-bits/5e-database (MIT); texts: Open5e document srd-2014.
@@ -41,7 +42,7 @@ function exhaustionD20(kind: D20Kind, level: number) {
 
 export const rules2014: RulesEngine = {
   id: "5e-2014",
-  label: "Regeln 2014 (SRD 5.1)",
+  get label() { return tr("Regeln 2014 (SRD 5.1)", "Rules 2014 (SRD 5.1)"); },
   short: "2014",
   srd: "SRD 5.1",
   speciesLabel: "Volk",

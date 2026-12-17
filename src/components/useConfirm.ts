@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { useLayoutEffect, useRef } from "react";
 import "./confirm.css";
 
@@ -33,7 +34,7 @@ export function useConfirm(scope: unknown) {
     const buttons = document.createElement("div");
     const back = document.createElement("button");
     back.type = "button";
-    back.textContent = "Abbrechen";
+    back.textContent = tr("Abbrechen", "Cancel");
     const proceed = document.createElement("button");
     proceed.type = "button";
     proceed.textContent = action;
@@ -89,10 +90,10 @@ export function useConfirm(scope: unknown) {
       back.onclick = () => close(false);
       proceed.onclick = () => {
         if (valid()) { close(true); return; }
-        body.textContent = "Die Daten haben sich geändert. Bitte schließe das Fenster und prüfe sie erneut.";
+        body.textContent = tr("Die Daten haben sich geändert. Bitte schließe das Fenster und prüfe sie erneut.", "The data has changed. Close this dialog and review the current values.");
         body.setAttribute("role", "alert");
         proceed.remove();
-        back.textContent = "Schließen";
+        back.textContent = tr("Schließen", "Close");
         back.focus();
       };
     });

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { limitedUses, longRestUses, shortRestUses, type LimitedUse } from "./classResources";
 import { getRuleset, type RulesEngine } from "./index";
 import { hitDicePools, totalLevel, type ClassLevel } from "./multiclass";
@@ -40,10 +41,10 @@ type Dice = Readonly<Record<number, number>>;
 const sum = (dice: Dice) => Object.values(dice).reduce((a, b) => a + b, 0);
 
 function checkedDice(counts: Dice, limits: Dice): Dice {
-  if (!counts || typeof counts !== "object" || Array.isArray(counts)) throw new Error("Ungültige Hit Dice.");
+  if (!counts || typeof counts !== "object" || Array.isArray(counts)) throw new Error(tr("Ungültige Trefferwürfel.", "Invalid Hit Dice."));
   for (const [key, count] of Object.entries(counts)) {
     if (!Object.hasOwn(limits, key) || !Number.isInteger(count) || count < 0 || count > limits[Number(key)]) {
-      throw new Error("Ungültige Anzahl an Hit Dice: d" + key);
+      throw new Error(tr("Ungültige Anzahl an Trefferwürfeln: W", "Invalid Hit Dice count: d") + key);
     }
   }
   return Object.freeze(Object.fromEntries(Object.keys(limits).map(key => [key, counts[Number(key)] ?? 0])));
@@ -57,10 +58,10 @@ export function hitDiceRecovery(
   const pools = Object.freeze(hitDicePools(rules, tracks));
   const starter = tracks[0];
   const starterDie = rules.getClass(starter.className)!.hitDie;
-  if (typeof used === "number" && used > starter.level) throw new Error("Zu viele verbrauchte Hit Dice der Startklasse.");
+  if (typeof used === "number" && used > starter.level) throw new Error(tr("Zu viele Trefferwürfel der Startklasse verbraucht.", "Too many Hit Dice spent for the starting class."));
   const spent = checkedDice(typeof used === "number" ? { [starterDie]: used } : used, pools);
   const level = sum(pools);
-  if (typeof longRestHitDice === "number" && (!Number.isInteger(longRestHitDice) || longRestHitDice < 0 || longRestHitDice > level)) throw new Error("Ungültige Hit-Dice-Gutschrift.");
+  if (typeof longRestHitDice === "number" && (!Number.isInteger(longRestHitDice) || longRestHitDice < 0 || longRestHitDice > level)) throw new Error(tr("Ungültige Anzahl zurückgewonnener Trefferwürfel.", "Invalid number of recovered Hit Dice."));
   const budget = typeof longRestHitDice === "number" ? longRestHitDice : longRestHitDice === "all" ? level
     : longRestHitDice === "half" ? Math.max(1, Math.floor(level / 2)) : rules.longRestHitDice(level);
   const recoverable = Math.min(sum(spent), budget);
@@ -68,15 +69,15 @@ export function hitDiceRecovery(
 
   function spend(die: number): Dice {
     if (!Number.isInteger(die) || !Object.hasOwn(pools, die) || spent[die] >= pools[die]) {
-      throw new Error("Kein Hit Die dieser Größe verfügbar.");
+      throw new Error(tr("Kein Trefferwürfel dieser Größe verfügbar.", "No Hit Die of that size is available."));
     }
     return { ...spent, [die]: spent[die] + 1 };
   }
 
   function recover(choice?: Dice): Dice {
-    if (needsChoice && choice === undefined) throw new Error("Wähle die Hit Dice für die Erholung aus.");
+    if (needsChoice && choice === undefined) throw new Error(tr("Wähle die Trefferwürfel, die du zurückerhalten möchtest.", "Choose which Hit Dice to recover."));
     const selected = choice === undefined ? undefined : checkedDice(choice, spent);
-    if (selected && sum(selected) !== recoverable) throw new Error("Falsche Anzahl an Hit Dice für die Erholung.");
+    if (selected && sum(selected) !== recoverable) throw new Error(tr("Falsche Anzahl an Trefferwürfeln für die Erholung.", "Incorrect number of Hit Dice to recover."));
     const next = { ...spent };
     for (const key of Object.keys(spent)) {
       const die = Number(key);

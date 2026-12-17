@@ -1,6 +1,8 @@
+import { formatLocale, tr } from "../i18n/locale";
+import { rollModeText } from "../lib/rollText";
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
-import { getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
+import { DiceInputError, getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
 import { afterRollShown, emitRoll } from "../lib/rollEvents";
 import { getRollContext, subscribeRollContext } from "../lib/rollLog";
 import "./DiceFab.css";
@@ -13,7 +15,7 @@ const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
 function Rolls({ r }: { r: RollResult }) {
   return (
     <span className="dice-detail">
-      {r.expression}{r.mode !== "normal" && ` ${r.mode}`}: [
+      {r.expression}{r.mode !== "normal" && ` ${rollModeText(r.mode)}`}: [
       {r.rolls.map((d, i) => (
         <span key={i}>{i > 0 && ", "}{d.kept ? d.value : <s>{d.value}</s>}</span>
       ))}
@@ -29,7 +31,7 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
   const [mod, setMod] = useState(0);
   const [mode, setMode] = useState<RollMode>("normal");
   const [expr, setExpr] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | null>(null);
 
   const dice = SIDES.filter((s) => pool[s]).map((s) => `${pool[s]}d${s}`);
   // An empty pool rolls a single d20.
@@ -42,13 +44,13 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
   const doRoll = (expression: string) => {
     try {
       const r = roll(expression, mode);
-      setError("");
+      setError(null);
       emitRoll({ result: r, label: hidden && ctx?.isDm ? "Verdeckter Wurf" : `Wurf ${r.expression}${r.mode !== "normal" ? ` ${r.mode}` : ""}`,
         kind: "tray", hidden: hidden && !!ctx?.isDm });
       // The tray's result box updates once the 3D dice have landed (no spoiler while they roll).
       afterRollShown(() => setHistory([{ ...r, id: crypto.randomUUID() }, ...getHistory()]));
     } catch (err) {
-      setError((err as Error).message);
+      setError(err as Error);
     }
   };
 
@@ -67,79 +69,79 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
       <div className="dice-result-slot" aria-live="polite">
         {last ? (
           <div key={last.id} className={"dice-result" + critClass(last)}>
-            <div className="dice-total">{last.total}</div>
+            <div className="dice-total">{last.total.toLocaleString(formatLocale())}</div>
             <Rolls r={last} />
-            {last.nat20 && <strong>Natural 20!</strong>}
-            {!last.nat20 && last.nat1 && <strong>Natural 1!</strong>}
+            {last.nat20 && <strong>{tr("Natürliche 20!", "Natural 20!")}</strong>}
+            {!last.nat20 && last.nat1 && <strong>{tr("Natürliche 1!", "Natural 1!")}</strong>}
           </div>
         ) : (
-          <div className="dice-result dice-hint">Würfel antippen, dann ROLL.</div>
+          <div className="dice-result dice-hint">{tr("Würfel antippen, dann würfeln.", "Tap the dice, then roll.")}</div>
         )}
       </div>
 
       <div className="dice-grid">
         {SIDES.map((s) => (
           <div key={s} className={"die" + (pool[s] ? " selected" : "")}>
-            <button className="die-add" onClick={() => add(s, 1)} aria-label={`d${s} hinzufügen`}>
+            <button className="die-add" onClick={() => add(s, 1)} aria-label={tr(`d${s} hinzufügen`, `Add d${s}`)}>
               d{s}
               {!!pool[s] && <span className="die-count">{pool[s]}</span>}
             </button>
             {!!pool[s] && (
-              <button className="die-remove" onClick={() => add(s, -1)} aria-label={`d${s} entfernen`}>−</button>
+              <button className="die-remove" onClick={() => add(s, -1)} aria-label={tr(`d${s} entfernen`, `Remove d${s}`)}>−</button>
             )}
           </div>
         ))}
         <button className="die-clear" disabled={!dice.length && !mod && mode === "normal"}
-          onClick={() => { setPool({}); setMod(0); setMode("normal"); setError(""); }}>
-          Leeren
+          onClick={() => { setPool({}); setMod(0); setMode("normal"); setError(null); }}>
+          {tr("Leeren", "Clear")}
         </button>
       </div>
 
       <div className="dice-options">
-        <div className="dice-mod" role="group" aria-label="Modifikator">
-          <button onClick={() => setMod(mod - 1)} aria-label="Modifikator verringern">−</button>
-          <span><small>MOD</small>{signed(mod)}</span>
-          <button onClick={() => setMod(mod + 1)} aria-label="Modifikator erhöhen">+</button>
+        <div className="dice-mod" role="group" aria-label={tr("Modifikator", "Modifier")}>
+          <button onClick={() => setMod(mod - 1)} aria-label={tr("Modifikator verringern", "Decrease modifier")}>−</button>
+          <span><small>{tr("MOD", "MOD")}</small>{signed(mod)}</span>
+          <button onClick={() => setMod(mod + 1)} aria-label={tr("Modifikator erhöhen", "Increase modifier")}>+</button>
         </div>
         {(["adv", "dis"] as const).map((m) => (
           <button key={m} className={"dice-mode " + m} aria-pressed={mode === m}
-            title={m === "adv" ? "Advantage (Vorteil)" : "Disadvantage (Nachteil)"}
+            aria-label={rollModeText(m)} title={rollModeText(m)}
             onClick={() => setMode(mode === m ? "normal" : m)}>
-            {m.toUpperCase()}
+            {rollModeText(m, true)}
           </button>
         ))}
         {ctx?.isDm && (
-          <button className="dice-mode hidden-roll" aria-pressed={hidden} title="Verdeckt: nur die Spielleitung sieht den Wurf"
+          <button className="dice-mode hidden-roll" aria-pressed={hidden} title={tr("Verdeckt: nur die Spielleitung sieht den Wurf", "Hidden: only the DM can see this roll")}
             onClick={() => setHidden(!hidden)}>
-            {hidden ? "🙈 Verdeckt" : "Verdeckt"}
+            {hidden && "🙈 "}{tr("Verdeckt", "Hidden")}
           </button>
         )}
       </div>
-      {ctx && <p className="dice-ctx muted">Wird im Würfelprotokoll der Kampagne gespeichert{ctx.characterName ? ` (${ctx.characterName})` : ""}.</p>}
+      {ctx && <p className="dice-ctx muted">{tr("Wird im Würfelprotokoll der Kampagne gespeichert", "Saved to the campaign roll log")}{ctx.characterName ? ` (${ctx.characterName})` : ""}.</p>}
 
       <button className="primary dice-roll" onClick={() => doRoll(built)}>
-        Roll <span>{built}{mode !== "normal" && ` ${mode}`}</span>
+        {tr("Würfeln", "Roll")} <span>{built}{mode !== "normal" && ` ${rollModeText(mode, true)}`}</span>
       </button>
 
       <details className="dice-expr">
-        <summary>Ausdruck eingeben</summary>
+        <summary>{tr("Ausdruck eingeben", "Enter expression")}</summary>
         <form onSubmit={submit}>
-          <input value={expr} onChange={(e) => setExpr(e.target.value)} placeholder="z. B. 4d6kh3, 2d6+3"
-            aria-label="Würfelausdruck" />
-          <button>Würfeln</button>
+          <input value={expr} onChange={(e) => setExpr(e.target.value)} placeholder={tr("z. B. 4d6kh3, 2d6+3", "e.g. 4d6kh3, 2d6+3")}
+            aria-label={tr("Würfelausdruck", "Dice expression")} />
+          <button>{tr("Würfeln", "Roll")}</button>
         </form>
       </details>
-      {error && <p className="dice-error">{error}</p>}
+      {error && <p className="dice-error">{error instanceof DiceInputError ? error.describe() : tr("Wurf fehlgeschlagen.", "Roll failed.")}</p>}
 
       {history.length > 0 && (
         <div className="dice-history">
           <div className="dice-history-head">
-            <h3>Verlauf</h3>
-            <button className="ghost" onClick={() => setHistory([])}>Löschen</button>
+            <h3>{tr("Verlauf", "History")}</h3>
+            <button className="ghost" onClick={() => setHistory([])}>{tr("Löschen", "Clear")}</button>
           </div>
           {history.slice(0, historyLimit).map((r) => (
             <div key={r.id} className={"dice-history-row" + critClass(r)}>
-              <b>{r.total}</b>
+              <b>{r.total.toLocaleString(formatLocale())}</b>
               <Rolls r={r} />
             </div>
           ))}
@@ -193,13 +195,13 @@ export default function DiceFab() {
 
   return (
     <>
-      <button className={compact ? "dice-fab compact" : "dice-fab"} onClick={() => setOpen(true)} aria-label="Würfel öffnen" aria-haspopup="dialog">🎲</button>
+      <button className={compact ? "dice-fab compact" : "dice-fab"} onClick={() => setOpen(true)} aria-label={tr("Würfel öffnen", "Open dice tray")} aria-haspopup="dialog">🎲</button>
       {open && (
         <div className="dice-backdrop" onClick={() => setOpen(false)}>
-          <div className="dice-sheet" role="dialog" aria-modal="true" aria-label="Würfel" onClick={(e) => e.stopPropagation()}>
+          <div className="dice-sheet" role="dialog" aria-modal="true" aria-label={tr("Würfel", "Dice")} onClick={(e) => e.stopPropagation()}>
             <div className="dice-sheet-head">
-              <h2>Würfel</h2>
-              <button className="ghost" onClick={() => setOpen(false)} aria-label="Schließen">✕</button>
+              <h2>{tr("Würfel", "Dice")}</h2>
+              <button className="ghost" onClick={() => setOpen(false)} aria-label={tr("Schließen", "Close")}>✕</button>
             </div>
             <DiceTray />
           </div>

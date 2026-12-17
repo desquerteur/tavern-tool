@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useState, useSyncExternalStore, type ErrorInfo, type ReactNode } from "react";
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { localeStore, tr } from "./i18n/locale";
 import { logout } from "./lib/firebase";
 import { useUser } from "./lib/useUser";
 import DiceFab from "./components/DiceFab";
@@ -38,28 +39,33 @@ class RouteBoundary extends Component<{ children: ReactNode; route: string }, { 
   }
   render() {
     return this.state.failed ? <section role="alert" className="card">
-      <h2>Seite konnte nicht geladen werden</h2>
-      <p>Prüfe deine Verbindung und lade die Seite erneut. Deine gespeicherten Daten bleiben erhalten.</p>
-      <button className="primary" onClick={() => location.reload()}>Neu laden</button>
+      <h2>{tr("Seite konnte nicht geladen werden", "Unable to load this page")}</h2>
+      <p>{tr("Prüfe deine Verbindung und lade die Seite erneut. Deine gespeicherten Daten bleiben erhalten.", "Check your connection and reload the page. Your saved data is safe.")}</p>
+      <button className="primary" onClick={() => location.reload()}>{tr("Neu laden", "Reload")}</button>
     </section> : this.props.children;
   }
 }
 
-// Bottom tab bar (phone). Desktop top nav shows these plus MORE.
-const NAV = [
-  { to: "/characters", label: "Charaktere", icon: "🛡" },
-  { to: "/campaigns", label: "Kampagnen", icon: "🏰" },
-  { to: "/dice", label: "Würfel", icon: "🎲" },
-  { to: "/maps", label: "Karten", icon: "🗺" },
-  { to: "/rules", label: "Regeln", icon: "📖" },
-];
-const MORE = [
-  { to: "/initiative", label: "Initiative", icon: "⚔" },
-  { to: "/content", label: "Inhalte", icon: "⬆" },
-];
+function navigation() {
+  // Bottom tab bar (phone). Desktop top nav shows these plus MORE.
+  const NAV = [
+    { to: "/characters", label: tr("Charaktere", "Characters"), icon: "🛡" },
+    { to: "/campaigns", label: tr("Kampagnen", "Campaigns"), icon: "🏰" },
+    { to: "/dice", label: tr("Würfel", "Dice"), icon: "🎲" },
+    { to: "/maps", label: tr("Karten", "Maps"), icon: "🗺" },
+    { to: "/rules", label: tr("Regeln", "Rules"), icon: "📖" },
+  ];
+  const MORE = [
+    { to: "/initiative", label: "Initiative", icon: "⚔" },
+    { to: "/content", label: tr("Inhalte", "Content"), icon: "⬆" },
+  ];
+  return { NAV, MORE };
+}
 
 function Shell() {
   const user = useUser();
+  const locale = useSyncExternalStore(localeStore.subscribe, localeStore.get);
+  const { NAV, MORE } = navigation();
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
 
@@ -93,7 +99,7 @@ function Shell() {
   return (
     <div className="shell">
       <header className="topbar">
-        <button className="icon-btn hamburger" aria-label="Menü" onClick={() => setMenu(true)}>☰</button>
+        <button className="icon-btn hamburger" aria-label={tr("Menü", "Menu")} onClick={() => setMenu(true)}>☰</button>
         <NavLink to="/" className="brand"><span className="brand-mark">⚔</span> Tavern Tool</NavLink>
         <nav className="desk-nav">
           {[NAV[0], NAV[1], MORE[0], NAV[2], NAV[3], NAV[4], MORE[1]].map(n => (
@@ -101,16 +107,21 @@ function Shell() {
           ))}
         </nav>
         <div className="userbox">
-          <button type="button" className="fb-btn" onClick={openFeedback} aria-label="Feedback geben" title="Feedback geben">
+          <select className="locale-switch" aria-label={tr("Sprache", "Language")} value={locale}
+            onChange={event => localeStore.choose(event.target.value === "en" ? "en" : "de")}>
+            <option lang="de" value="de" aria-label="Deutsch">DE</option>
+            <option lang="en" value="en" aria-label="English">EN</option>
+          </select>
+          <button type="button" className="fb-btn" onClick={openFeedback} aria-label={tr("Feedback geben", "Send feedback")} title={tr("Feedback geben", "Send feedback")}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
             Feedback
           </button>
           {user ? (
-            <NavLink to="/profile" className="btn avatar-btn" title="Profil" aria-label="Profil">
+            <NavLink to="/profile" className="btn avatar-btn" title={tr("Profil", "Profile")} aria-label={tr("Profil", "Profile")}>
               <AvatarImage uid={user.uid} photoURL={user.photoURL}>{(user.displayName ?? "?")[0]}</AvatarImage>
             </NavLink>
           ) : user === null && !loc.pathname.startsWith("/login") ? (
-            <NavLink to={loginHref} className="btn primary login-btn">Anmelden</NavLink>
+            <NavLink to={loginHref} className="btn primary login-btn">{tr("Anmelden", "Sign in")}</NavLink>
           ) : null}
         </div>
       </header>
@@ -120,7 +131,7 @@ function Shell() {
           <aside className="drawer" onClick={e => e.stopPropagation()}>
             <div className="drawer-head">
               <span className="brand"><span className="brand-mark">⚔</span> Tavern Tool</span>
-              <button className="icon-btn" aria-label="Schließen" onClick={() => setMenu(false)}>✕</button>
+              <button className="icon-btn" aria-label={tr("Schließen", "Close")} onClick={() => setMenu(false)}>✕</button>
             </div>
             {[...NAV, ...MORE].map(n => (
               <NavLink key={n.to} to={n.to} onClick={() => setMenu(false)} className={isActive(n.to) ? "active" : ""}>
@@ -133,10 +144,10 @@ function Shell() {
             <div className="drawer-foot">
               {user ? (
                 <>
-                  <NavLink to="/profile" onClick={() => setMenu(false)} className={isActive("/profile") ? "active" : ""}><span className="ico">👤</span>Profil</NavLink>
-                  <button onClick={() => { logout(); setMenu(false); }}>Abmelden</button>
+                  <NavLink to="/profile" onClick={() => setMenu(false)} className={isActive("/profile") ? "active" : ""}><span className="ico">👤</span>{tr("Profil", "Profile")}</NavLink>
+                  <button onClick={() => { logout(); setMenu(false); }}>{tr("Abmelden", "Sign out")}</button>
                 </>
-              ) : <NavLink to={loginHref} onClick={() => setMenu(false)} className="btn primary">Anmelden</NavLink>}
+              ) : <NavLink to={loginHref} onClick={() => setMenu(false)} className="btn primary">{tr("Anmelden", "Sign in")}</NavLink>}
             </div>
           </aside>
         </div>
@@ -144,7 +155,7 @@ function Shell() {
 
       <main className="content">
         <RouteBoundary route={loc.pathname + loc.search}>
-        <Suspense fallback={<p className="muted" role="status">Seite wird geladen …</p>}>
+        <Suspense fallback={<p className="muted" role="status">{tr("Seite wird geladen …", "Loading page…")}</p>}>
         <Routes>
           <Route path="/" element={<Characters />} />
           <Route path="/characters" element={<Characters />} />
@@ -170,10 +181,11 @@ function Shell() {
         </Suspense>
         </RouteBoundary>
         <footer className="legal">
-          Tavern Tool – freie Open-Source-Software (MIT). Enthält Material aus den System Reference Documents 5.1, 5.2 und 5.2.1 von Wizards of the Coast LLC,
-          lizenziert unter <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>. Nicht mit Wizards of the Coast oder D&amp;D Beyond verbunden.
-          Weltkarten: <a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar's Fantasy Map Generator</a> (MIT).
-          3D-Würfel: <a href="https://github.com/3d-dice/dice-box-threejs">dice-box-threejs</a> von 3D Dice (MIT). <NavLink to="/about">Über / Lizenzen</NavLink>
+          {tr("Tavern Tool – freie Open-Source-Software (MIT). Regelmaterial aus den Systemreferenzdokumenten 5.1, 5.2 und 5.2.1 unter ",
+            "Tavern Tool – free, open-source software (MIT). Rules material from System Reference Documents 5.1, 5.2 and 5.2.1 under ")}
+          <a href="https://creativecommons.org/licenses/by/4.0/legalcode">CC-BY-4.0</a>.{" "}
+          {tr("Weltkarten", "World maps")}: <a href="https://github.com/Azgaar/Fantasy-Map-Generator">Azgaar's Fantasy Map Generator</a> (MIT).{" "}
+          {tr("3D-Würfel", "3D dice")}: <a href="https://github.com/3d-dice/dice-box-threejs">dice-box-threejs</a> {tr("von", "by")} 3D Dice (MIT). <NavLink to="/about">{tr("Über / Lizenzen", "About / Licenses")}</NavLink>
         </footer>
       </main>
 

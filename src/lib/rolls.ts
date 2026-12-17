@@ -4,6 +4,7 @@
 //   campaigns/{cid}/rolls/{uid}__{key}   rolls made for a campaign (DM reads all, resets)
 //   users/{uid}/rolls/{scope}__{key}      solo rolls without a campaign (scope = draft/character id)
 // Keys: ab0..ab5 (4d6 drop lowest), gold, hp2..hp20 (creation), {charId}_hp{n} (level-up on the sheet).
+import { formatLocale, tr } from "../i18n/locale";
 import {
   collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, type Timestamp,
 } from "firebase/firestore";
@@ -104,7 +105,7 @@ export async function lockRoll(s: RollScope, key: string, opts: {
     // Lost a race against another tab (or the rules said no): the stored roll is the truth.
     const stored = await getRoll(s, key);
     if (stored) return stored;
-    throw new Error("Wurf konnte nicht gespeichert werden.");
+    throw new Error(tr("Wurf konnte nicht gespeichert werden.", "Could not save the roll."));
   }
   // Freshly locked: show it (3D dice) and log it to the campaign (rollLog). Stored rolls returned above are not re-announced.
   emitRoll({
@@ -143,4 +144,4 @@ export async function resetRolls(campaignId: string, uid: string, rolls: RollRec
 }
 
 export const ABILITY_KEYS = ["ab0", "ab1", "ab2", "ab3", "ab4", "ab5"];
-export const fmtTime = (t?: Timestamp | null) => (t ? t.toDate().toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "–");
+export const fmtTime = (t?: Timestamp | null) => (t ? t.toDate().toLocaleString(formatLocale(), { dateStyle: "short", timeStyle: "short" }) : "–");

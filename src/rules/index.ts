@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 // Rules versions: "5e-2014" (SRD 5.1) and "5e-2024" (SRD 5.2). getRules(ruleset) returns the engine.
 // The 2024 engine is bundled; the 2014 engine (with its spell data) is loaded on demand – call loadRules()
 // or use the useRules() hook, which re-renders once it is there.
@@ -10,10 +11,10 @@ export { meetsMulticlass } from "./common";
 
 export const DEFAULT_RULESET: Ruleset = "5e-2024";
 export const RULESETS: { id: Ruleset; label: string; srd: string; year: number; blurb: string }[] = [
-  { id: "5e-2024", label: "Regeln 2024 (SRD 5.2)", srd: "SRD 5.2", year: 2024,
-    blurb: "Die überarbeiteten Regeln: Spezies, Attributsboni und Origin Feat aus dem Hintergrund, Weapon Mastery, Subclass ab Level 3." },
-  { id: "5e-2014", label: "Regeln 2014 (SRD 5.1)", srd: "SRD 5.1", year: 2014,
-    blurb: "Die klassischen Regeln: Völker mit festen Attributsboni, Subclass je nach Klasse ab Level 1–3, Exhaustion-Tabelle." },
+  { id: "5e-2024", get label() { return tr("Regeln 2024 (SRD 5.2)", "Rules 2024 (SRD 5.2)"); }, srd: "SRD 5.2", year: 2024,
+    get blurb() { return tr("Die überarbeiteten Regeln: Spezies, Attributsboni und Herkunftstalente aus dem Hintergrund, Waffenmeisterschaft und Unterklassen ab Stufe 3.", "Revised rules: species, ability bonuses and an Origin feat from your background, Weapon Mastery, and subclasses at level 3."); } },
+  { id: "5e-2014", get label() { return tr("Regeln 2014 (SRD 5.1)", "Rules 2014 (SRD 5.1)"); }, srd: "SRD 5.1", year: 2014,
+    get blurb() { return tr("Die klassischen Regeln: Völker mit festen Attributsboni, Unterklassen je nach Klasse ab Stufe 1–3 und eine Erschöpfungstabelle.", "Classic rules: races with fixed ability bonuses, subclasses at levels 1–3 depending on class, and an exhaustion table."); } },
 ];
 
 /** Accepts stored values (also legacy "2014"/"2024") and falls back to 2024 – the version all old data was built with. */
@@ -25,7 +26,7 @@ export function normalizeRuleset(value: unknown): Ruleset {
 /** Ruleset of a character or a campaign settings object (missing = 2024). */
 export const getRuleset = (x?: { ruleset?: unknown } | null): Ruleset => normalizeRuleset(x?.ruleset);
 
-export const rulesetLabel = (r: Ruleset) => (r === "5e-2014" ? "Regeln 2014 (SRD 5.1)" : "Regeln 2024 (SRD 5.2)");
+export const rulesetLabel = (r: Ruleset) => RULESETS[r === "5e-2014" ? 1 : 0].label;
 
 /** Subclass level without loading the 2014 data (2014: Cleric/Sorcerer/Warlock 1, Druid/Wizard 2, else 3). */
 export function subclassLevel(className: string, ruleset?: Ruleset | string): number {

@@ -1,5 +1,6 @@
 // Screenshot editor for feedback: black boxes (baked into the pixels), a red pen, crop, remove,
 // undo/redo. Works with mouse and touch (pointer events). Only the flattened result leaves this file.
+import { tr } from "../i18n/locale";
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 
 type Pt = { x: number; y: number };
@@ -10,10 +11,10 @@ interface State { ops: Op[]; crop: { x: number; y: number; w: number; h: number 
 type Tool = "box" | "pen" | "crop" | "erase";
 
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
-  { id: "box", label: "Schwärzen", icon: "■" },
-  { id: "pen", label: "Stift", icon: "✎" },
-  { id: "crop", label: "Zuschneiden", icon: "⬚" },
-  { id: "erase", label: "Entfernen", icon: "⌫" },
+  { id: "box", get label() { return tr("Schwärzen", "Redact"); }, icon: "■" },
+  { id: "pen", get label() { return tr("Stift", "Pen"); }, icon: "✎" },
+  { id: "crop", get label() { return tr("Zuschneiden", "Crop"); }, icon: "⬚" },
+  { id: "erase", get label() { return tr("Entfernen", "Remove"); }, icon: "⌫" },
 ];
 
 const norm = (a: Pt, b: Pt) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
@@ -136,34 +137,34 @@ export default function FeedbackEditor({ image, onDone, onRetake, onUpload, onCa
 
   return (
     <div className="fb-editor">
-      <div className="fb-tools" role="toolbar" aria-label="Werkzeuge">
+      <div className="fb-tools" role="toolbar" aria-label={tr("Werkzeuge", "Tools")}>
         {TOOLS.map((t) => (
           <button key={t.id} type="button" className={tool === t.id ? "on" : ""} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}>
             <span aria-hidden>{t.icon}</span>{t.label}
           </button>
         ))}
         <span className="fb-tools-sep" />
-        <button type="button" onClick={() => setAt((i) => Math.max(0, i - 1))} disabled={at === 0} aria-label="Rückgängig">↶</button>
-        <button type="button" onClick={() => setAt((i) => Math.min(hist.length - 1, i + 1))} disabled={at >= hist.length - 1} aria-label="Wiederholen">↷</button>
+        <button type="button" onClick={() => setAt((i) => Math.max(0, i - 1))} disabled={at === 0} aria-label={tr("Rückgängig", "Undo")}>↶</button>
+        <button type="button" onClick={() => setAt((i) => Math.min(hist.length - 1, i + 1))} disabled={at >= hist.length - 1} aria-label={tr("Wiederholen", "Redo")}>↷</button>
       </div>
       <p className="fb-hint">
-        {tool === "box" ? "Zieh ein Rechteck über alles, was niemand sehen soll – es wird fest geschwärzt."
-          : tool === "pen" ? "Markiere mit dem Stift, worum es geht."
-          : tool === "crop" ? "Zieh den Bereich auf, der bleiben soll."
-          : "Tippe auf ein schwarzes Feld oder eine Markierung, um sie zu entfernen."}
+        {tool === "box" ? tr("Zieh ein Rechteck über alles, was niemand sehen soll – es wird fest geschwärzt.", "Drag a rectangle over anything private to black it out permanently.")
+          : tool === "pen" ? tr("Markiere mit dem Stift, worum es geht.", "Use the pen to highlight what you mean.")
+          : tool === "crop" ? tr("Zieh den Bereich auf, der bleiben soll.", "Drag to select the area to keep.")
+          : tr("Tippe auf ein schwarzes Feld oder eine Markierung, um sie zu entfernen.", "Tap a black box or a mark to remove it.")}
       </p>
       <div className="fb-canvas-wrap">
         <canvas ref={canvas} className={`fb-canvas tool-${tool}`}
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       </div>
       <div className="fb-editor-actions">
-        <button type="button" className="ghost" onClick={onCancel}>Abbrechen</button>
-        <button type="button" onClick={onRetake}>Neu aufnehmen</button>
+        <button type="button" className="ghost" onClick={onCancel}>{tr("Abbrechen", "Cancel")}</button>
+        <button type="button" onClick={onRetake}>{tr("Neu aufnehmen", "Retake")}</button>
         <label className="btn fb-upload">
-          Bild hochladen
+          {tr("Bild hochladen", "Upload image")}
           <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) onUpload(f); e.target.value = ""; }} />
         </label>
-        <button type="button" className="primary" onClick={() => onDone(flatten(image, cur))}>Übernehmen</button>
+        <button type="button" className="primary" onClick={() => onDone(flatten(image, cur))}>{tr("Übernehmen", "Apply")}</button>
       </div>
     </div>
   );

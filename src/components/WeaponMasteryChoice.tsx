@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { itemText } from "../i18n/reference";
 // Weapon Mastery choice (SRD 5.2.1): builder, guided level-up and the sheet's Long Rest dialog.
 import { MASTERY_TEXT, masteryOptions, masteryWeapon } from "../rules/weaponMastery";
 import "./StartingEquipment.css";
@@ -32,17 +35,17 @@ export function WeaponMasteryChoice({ className, count, value, onChange, fixed =
   };
   return (
     <div className="card bld-options wm-choice" data-testid="weapon-mastery">
-      <h3>Weapon Mastery <span className="bld-count">{value.length}/{count}</span></h3>
+      <h3>{term("Weapon Mastery")} <span className="bld-count">{value.length}/{count}</span></h3>
       <p className="bld-hint">
-        {className === "Barbarian" ? "Wähle Simple oder Martial Melee Weapons." : className === "Rogue"
-          ? "Wähle Waffen, mit denen du geübt bist (Simple, Martial mit Finesse oder Light)." : "Wähle Arten von Simple oder Martial Weapons."}
-        {" "}Du nutzt deren Mastery-Eigenschaft. {["Barbarian", "Fighter"].includes(className)
-          ? "Nach einer Langen Rast kannst du eine Wahl tauschen." : "Nach einer Langen Rast kannst du alle Wahlen ändern."}
+        {className === "Barbarian" ? tr("Wähle einfache Nahkampfwaffen oder Nahkampf-Kriegswaffen.", "Choose Simple or Martial Melee Weapons.") : className === "Rogue"
+          ? tr("Wähle Waffen, mit denen du geübt bist (einfache Waffen oder Kriegswaffen mit Finesse oder Leicht).", "Choose weapons you’re proficient with (Simple Weapons or Martial Weapons with Finesse or Light).") : tr("Wähle Arten von einfachen Waffen oder Kriegswaffen.", "Choose types of Simple or Martial Weapons.")}
+        {" "}{tr("Du nutzt deren Meisterschaftseigenschaft.", "You can use their mastery properties.")} {["Barbarian", "Fighter"].includes(className)
+          ? tr("Nach einer langen Rast kannst du eine Wahl tauschen.", "You can replace one choice after a Long Rest.") : tr("Nach einer langen Rast kannst du alle Wahlen ändern.", "You can change all your choices after a Long Rest.")}
       </p>
-      {original && swapLimit !== undefined && swapLimit < count && <p className="bld-hint">Getauscht: {replaced}/{swapLimit}</p>}
+      {original && swapLimit !== undefined && swapLimit < count && <p className="bld-hint">{tr("Getauscht", "Replaced")}: {replaced}/{swapLimit}</p>}
       {groups.map((g) => (
         <div key={g.label}>
-          <div className="bld-label">{g.label}</div>
+          <div className="bld-label">{term(g.label)}</div>
           <div className="bld-chips">
             {g.list.map((w) => {
               const on = value.includes(w.id);
@@ -51,7 +54,7 @@ export function WeaponMasteryChoice({ className, count, value, onChange, fixed =
               return (
                 <button key={w.id} type="button" className={`bld-chip ${on ? "on" : ""}`} aria-pressed={on}
                   disabled={disabled || blocked || (on && fixed.includes(w.id))} title={MASTERY_TEXT[w.mastery].srd} onClick={() => toggle(w.id)}>
-                  {w.name} <small className="muted">· {w.mastery}</small>{highlight.includes(w.id) && <span className="wm-tag">dabei</span>}
+                  {itemText(w, "5e-2024").name} <small className="muted">· {term(w.mastery)}</small>{highlight.includes(w.id) && <span className="wm-tag">{tr("dabei", "carried")}</span>}
                 </button>
               );
             })}
@@ -62,11 +65,11 @@ export function WeaponMasteryChoice({ className, count, value, onChange, fixed =
         <ul className="wm-list">
           {value.map((id) => {
             const w = masteryWeapon(id);
-            return w ? <li key={id}><strong>{w.name} · {w.mastery}</strong> <span className="muted">{MASTERY_TEXT[w.mastery].hint}</span></li> : null;
+            return w ? <li key={id}><strong>{itemText(w, "5e-2024").name} · {term(w.mastery)}</strong> <span className="muted">{MASTERY_TEXT[w.mastery].hint}</span></li> : null;
           })}
         </ul>
       )}
-      <small className="muted">Mastery-Texte: SRD 5.2.1, CC-BY-4.0.</small>
+      <small className="muted">{tr("Texte zur Waffenbeherrschung: SRD 5.2.1, CC-BY-4.0.", "Weapon Mastery text: SRD 5.2.1, CC-BY-4.0.")}</small>
     </div>
   );
 }

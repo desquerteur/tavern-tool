@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import type { Character } from "../lib/types";
 import { classLevels } from "./multiclass";
 import { chosenMasteries, validMasteries, validMasterySwap } from "./weaponMastery";
@@ -22,16 +24,16 @@ export function masteryConflict(tracks: ReturnType<typeof masteryTracks>, draft:
 export function masteryRestPatch(current: Character, expected: Character, draft: MasteryDraft): Partial<Character> {
   const snapshot = (c: Character) => JSON.stringify([c.campaignId, c.ruleset, classLevels(c),
     c.weaponMasteries, c.progression?.order.map(name => c.progression?.secondary[name]?.weaponMasteries)]);
-  if (snapshot(current) !== snapshot(expected)) throw new Error("Weapon Mastery geändert. Bitte öffne die Rast erneut.");
+  if (snapshot(current) !== snapshot(expected)) throw new Error(tr("Die Waffenbeherrschung hat sich geändert. Bitte öffne die Rast erneut.", "Weapon Mastery changed. Reopen the rest dialog."));
   const tracks = masteryTracks(current);
   if (!tracks.length || Object.keys(draft).length !== tracks.length || masteryConflict(tracks, draft)) {
-    throw new Error("Prüfe die Auswahl der Waffenarten für jede Klasse.");
+    throw new Error(tr("Prüfe die Auswahl der Waffenarten für jede Klasse.", "Check the weapon types selected for each class."));
   }
   const patch: Partial<Character> = {};
   for (const { className, level, original } of tracks) {
     const next = draft[className];
     if (!next || !validMasteries({ ruleset: current.ruleset, className, level }, next)
-        || !validMasterySwap(className, original, next)) throw new Error("Ungültige Auswahl für " + className);
+        || !validMasterySwap(className, original, next)) throw new Error(tr("Ungültige Auswahl für ", "Invalid selection for ") + term(className, current.ruleset));
     if (original.every(id => next.includes(id))) continue;
     if (className === current.className) patch.weaponMasteries = next;
     else {

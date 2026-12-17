@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // SRD 5.1 pp. 24–25; SRD 5.2.1 pp. 47, 49, 87–88.
 // The Champion grant is distinct from Fighter 1 and from a style taken as an ASI.
 import type { Character } from "../lib/types";
@@ -55,9 +57,9 @@ export function fighterChoices(id: string, before: Source | undefined, level: nu
   const multipleOld = prior.filter(t => t.endsWith(firstTag)).length > 1;
   const invalidFirst = first && first !== keepFirst && !firstOptions.some(o => o.name === first);
   const invalidSecond = second && second !== previous.champion && !secondOptions.some(o => o.name === second);
-  const problem = (ambiguous && multipleOld && !!second) || invalidFirst || invalidSecond || (first && first === second) ? "Wähle unterschiedliche, verfügbare Kampfstile."
-    : requireFirst && !first ? "Wähle einen Fighting Style."
-    : requireSecond && !second ? "Wähle den zusätzlichen Fighting Style für Champion." : undefined;
+  const problem = (ambiguous && multipleOld && !!second) || invalidFirst || invalidSecond || (first && first === second) ? tr("Wähle unterschiedliche, verfügbare Kampfstile.", "Choose different fighting styles from the available options.")
+    : requireFirst && !first ? tr("Wähle einen Kampfstil.", "Choose a Fighting Style.")
+    : requireSecond && !second ? tr("Wähle den zusätzlichen Kampfstil des Champions.", "Choose the Champion’s additional Fighting Style.") : undefined;
   const changed = first !== previous.first || second !== previous.champion;
   const retained = !changed && multipleOld && champion ? prior.filter(isPick) : undefined;
   return { previous, retained, first, champion: second, changed, swap, keepFirst, requireFirst, requireSecond,
@@ -78,7 +80,7 @@ export function checkFighterStyles(id: string, current: Character, after: Charac
   if (!next) return;
   const old = before?.features ?? [];
   const tags = next.features ?? [];
-  const invalid = () => new Error("Prüfe die Kampfstile des Fighters.");
+  const invalid = () => new Error(tr("Prüfe die Kampfstile des Kämpfers.", "Check the Fighter’s fighting styles."));
   if (!Array.isArray(tags) || tags.some(t => typeof t !== "string")) throw invalid();
   const oldStyles = old.filter(isPick);
   const newStyles = tags.filter(isPick);

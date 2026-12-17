@@ -5,6 +5,7 @@ import { db } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import type { SavedMap } from "../lib/types";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { tr } from "../i18n/locale";
 import { WALL, WATER, generateDungeon, normalizeOptions, type Dungeon, type DungeonOptions, type Theme } from "../lib/dungeon";
 import "./Maps.css";
 
@@ -186,7 +187,7 @@ export default function Maps() {
   const [saved, setSaved] = useState<SavedMap[]>([]);
   const ask = useConfirm([user?.uid, campaignId, saved]);
   const [name, setName] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<[string, string] | null>(null);
 
   useEffect(() => {
     if (canvasRef.current) draw(canvasRef.current, dungeon, view);
@@ -197,7 +198,7 @@ export default function Maps() {
     return onSnapshot(
       query(collection(db, "campaigns"), where("members", "array-contains", user.uid)),
       (s) => setCampaigns(s.docs.map((x) => ({ id: x.id, name: String(x.data().name ?? x.id) }))),
-      (e) => setStatus(`Kampagnen konnten nicht geladen werden: ${e.message}`),
+      (e) => setStatus([`Kampagnen konnten nicht geladen werden: ${e.message}`, `Could not load campaigns: ${e.message}`]),
     );
   }, [user]);
 
@@ -212,7 +213,7 @@ export default function Maps() {
     return onSnapshot(
       src,
       (s) => setSaved(s.docs.map((x) => ({ ...(x.data() as SavedMap), id: x.id })).sort((a, b) => b.createdAt - a.createdAt)),
-      (e) => setStatus(`Karten konnten nicht geladen werden: ${e.message}`),
+      (e) => setStatus([`Karten konnten nicht geladen werden: ${e.message}`, `Could not load maps: ${e.message}`]),
     );
   }, [path]);
 
@@ -225,7 +226,7 @@ export default function Maps() {
   const save = async () => {
     if (!path) return;
     const map: SavedMap = {
-      name: name.trim() || `Karte ${opts.seed}`,
+      name: name.trim() || tr(`Karte ${opts.seed}`, `Map ${opts.seed}`),
       kind: "dungeon",
       seed: opts.seed,
       data: JSON.stringify(opts),
@@ -233,12 +234,12 @@ export default function Maps() {
       ...(campaignId && user ? { createdBy: user.uid, visibleToPlayers: false } : {}),
     } as SavedMap;
     try {
-      setStatus("Speichere…");
+      setStatus(["Speichere…", "Saving…"]);
       await addDoc(collection(db, path), map);
       setName("");
-      setStatus(`„${map.name}“ gespeichert.`);
+      setStatus([`„${map.name}“ gespeichert.`, `Saved “${map.name}”.`]);
     } catch (e) {
-      setStatus(`Speichern fehlgeschlagen: ${(e as Error).message}`);
+      setStatus([`Speichern fehlgeschlagen: ${(e as Error).message}`, `Could not save map: ${(e as Error).message}`]);
     }
   };
 
@@ -254,15 +255,15 @@ export default function Maps() {
   };
 
   const remove = async (m: SavedMap) => {
-    if (!m.id || !await ask("Karte löschen", `Karte „${m.name}“ löschen?`, true)) return;
+    if (!m.id || !await ask(tr("Karte löschen", "Delete map"), tr(`Karte „${m.name}“ löschen?`, `Delete map “${m.name}”?`), true)) return;
     try { await deleteDoc(doc(db, path, m.id)); }
-    catch (e) { setStatus(`Löschen fehlgeschlagen: ${(e as Error).message}`); }
+    catch (e) { setStatus([`Löschen fehlgeschlagen: ${(e as Error).message}`, `Could not delete map: ${(e as Error).message}`]); }
   };
 
   const download = () => {
     const a = document.createElement("a");
     a.href = canvasRef.current?.toDataURL("image/png") ?? "";
-    a.download = `karte-${opts.theme}-${opts.seed}.png`;
+    a.download = `${tr("karte", "map")}-${opts.theme}-${opts.seed}.png`;
     a.click();
   };
 
@@ -274,95 +275,95 @@ export default function Maps() {
 
   return (
     <div className="page maps">
-      <h1>Karten</h1>
+      <h1>{tr("Karten", "Maps")}</h1>
       <div className="tabs">
-        <button className={tab === "world" ? "active" : ""} onClick={() => setTab("world")}>Weltkarte</button>
-        <button className={tab === "dungeon" ? "active" : ""} onClick={() => setTab("dungeon")}>Dungeon / Battlemap</button>
+        <button className={tab === "world" ? "active" : ""} onClick={() => setTab("world")}>{tr("Weltkarte", "World map")}</button>
+        <button className={tab === "dungeon" ? "active" : ""} onClick={() => setTab("dungeon")}>{tr("Dungeon / Battlemap", "Dungeon / Battle map")}</button>
       </div>
 
       <section hidden={tab !== "world"}>
         <div className="card maps-world">
-          <h3>Weltkarte</h3>
-          <p className="muted">Der Kartengenerator öffnet im Vollbild. Fünf Bereiche führen dich durch: Erstellen, Ebenen, Bearbeiten, Stil und Kampagne.</p>
-          <button className="primary" onClick={() => openWorld(campaignId || undefined)}>Weltkarte öffnen</button>
+          <h3>{tr("Weltkarte", "World map")}</h3>
+          <p className="muted">{tr("Der Kartengenerator öffnet im Vollbild. Fünf Bereiche führen dich durch: Erstellen, Ebenen, Bearbeiten, Stil und Kampagne.", "The map generator opens in full screen. Five sections guide you through it: Create, Layers, Edit, Style and Campaign.")}</p>
+          <button className="primary" onClick={() => openWorld(campaignId || undefined)}>{tr("Weltkarte öffnen", "Open world map")}</button>
         </div>
         <p className="muted maps-credit">
-          <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">Azgaar's Fantasy Map Generator – MIT License</a>
+          <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">{tr("Azgaar's Fantasy Map Generator – MIT-Lizenz", "Azgaar's Fantasy Map Generator – MIT License")}</a>
         </p>
       </section>
 
       <section hidden={tab !== "dungeon"}>
         <div className="maps-row">
-          <select value={form.theme} aria-label="Typ" onChange={(e) => generate({ theme: e.target.value as Theme })}>
-            <option value="dungeon">Dungeon</option>
-            <option value="cave">Höhle</option>
-            <option value="tavern">Taverne / Gebäude</option>
+          <select value={form.theme} aria-label={tr("Typ", "Type")} onChange={(e) => generate({ theme: e.target.value as Theme })}>
+            <option value="dungeon">{tr("Dungeon", "Dungeon")}</option>
+            <option value="cave">{tr("Höhle", "Cave")}</option>
+            <option value="tavern">{tr("Taverne / Gebäude", "Tavern / Building")}</option>
           </select>
-          <button type="button" className="primary" onClick={() => generate({ seed: randomSeed() })}>Neu generieren</button>
+          <button type="button" className="primary" onClick={() => generate({ seed: randomSeed() })}>{tr("Neu generieren", "Regenerate")}</button>
         </div>
         <details className="maps-options">
-          <summary>Optionen</summary>
+          <summary>{tr("Optionen", "Options")}</summary>
           <div className="maps-options-body">
             <form className="maps-fields" onSubmit={(e) => { e.preventDefault(); generate({}); }}>
-              <label>Seed <input value={form.seed} onChange={(e) => setForm({ ...form, seed: e.target.value })} /></label>
-              <label>Breite <input type="number" min={20} max={100} value={form.width || ""} onChange={(e) => setForm({ ...form, width: Number(e.target.value) })} /></label>
-              <label>Höhe <input type="number" min={20} max={100} value={form.height || ""} onChange={(e) => setForm({ ...form, height: Number(e.target.value) })} /></label>
-              <label>Räume <input type="number" min={2} max={40} value={form.rooms || ""} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} /></label>
-              <button type="submit">Anwenden</button>
+              <label>{tr("Seed", "Seed")} <input value={form.seed} onChange={(e) => setForm({ ...form, seed: e.target.value })} /></label>
+              <label>{tr("Breite", "Width")} <input type="number" min={20} max={100} value={form.width || ""} onChange={(e) => setForm({ ...form, width: Number(e.target.value) })} /></label>
+              <label>{tr("Höhe", "Height")} <input type="number" min={20} max={100} value={form.height || ""} onChange={(e) => setForm({ ...form, height: Number(e.target.value) })} /></label>
+              <label>{tr("Räume", "Rooms")} <input type="number" min={2} max={40} value={form.rooms || ""} onChange={(e) => setForm({ ...form, rooms: Number(e.target.value) })} /></label>
+              <button type="submit">{tr("Anwenden", "Apply")}</button>
             </form>
             <div className="maps-toggles">
-              {toggle("grid", "Raster")}
-              {toggle("numbers", "Raumnummern")}
-              {toggle("secrets", "Fallen zeigen (SL)")}
+              {toggle("grid", tr("Raster", "Grid"))}
+              {toggle("numbers", tr("Raumnummern", "Room numbers"))}
+              {toggle("secrets", tr("Fallen zeigen (SL)", "Show traps (DM)"))}
             </div>
-            <button type="button" onClick={download}>PNG herunterladen</button>
+            <button type="button" onClick={download}>{tr("PNG herunterladen", "Download PNG")}</button>
           </div>
         </details>
         <div className={"maps-canvas" + (zoom === null ? " fit" : "")}>
-          <canvas ref={canvasRef} style={zoom === null ? undefined : { width: dungeon.width * CELL * zoom }} />
+          <canvas aria-label={tr("Dungeon-Karte", "Dungeon map")} ref={canvasRef} style={zoom === null ? undefined : { width: dungeon.width * CELL * zoom }} />
         </div>
         <div className="maps-zoom">
-          <button type="button" onClick={() => zoomBy(1 / 1.3)} aria-label="Verkleinern">−</button>
-          <button type="button" aria-pressed={zoom === null} onClick={() => setZoom(null)}>Anpassen</button>
-          <button type="button" onClick={() => zoomBy(1.3)} aria-label="Vergrößern">+</button>
-          <span className="muted">1 Feld = 5 ft</span>
+          <button type="button" onClick={() => zoomBy(1 / 1.3)} aria-label={tr("Verkleinern", "Zoom out")}>−</button>
+          <button type="button" aria-pressed={zoom === null} onClick={() => setZoom(null)}>{tr("Anpassen", "Fit to screen")}</button>
+          <button type="button" onClick={() => zoomBy(1.3)} aria-label={tr("Vergrößern", "Zoom in")}>+</button>
+          <span className="muted">{tr("1 Feld = 5 ft", "1 square = 5 ft")}</span>
         </div>
-        <p className="muted maps-credit">▲▼ Treppen · ✕ Falle · goldene Kiste = Schatz · brauner Balken = Tür · blau = flaches Wasser</p>
+        <p className="muted maps-credit">{tr("▲▼ Treppen · ✕ Falle · goldene Kiste = Schatz · brauner Balken = Tür · blau = flaches Wasser", "▲▼ Stairs · ✕ Trap · Gold chest = treasure · Brown bar = door · Blue = shallow water")}</p>
       </section>
 
       <div className="card maps-saved">
-        <h3>Gespeicherte Karten</h3>
+        <h3>{tr("Gespeicherte Karten", "Saved maps")}</h3>
         {!user ? (
-          <p className="muted">Melde dich an, um Karten zu speichern.</p>
+          <p className="muted">{tr("Melde dich an, um Karten zu speichern.", "Sign in to save maps.")}</p>
         ) : (
           <>
             <div className="maps-row">
-              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
-                <option value="">Meine Karten (privat)</option>
-                {campaigns.map((c) => <option key={c.id} value={c.id}>Kampagne: {c.name}</option>)}
+              <select aria-label={tr("Kartensammlung", "Map collection")} value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+                <option value="">{tr("Meine Karten (privat)", "My maps (private)")}</option>
+                {campaigns.map((c) => <option key={c.id} value={c.id}>{tr("Kampagne:", "Campaign:")} {c.name}</option>)}
               </select>
               {tab === "dungeon" && (
                 <>
-                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name der Karte" />
-                  <button className="primary" onClick={save}>Battlemap speichern</button>
+                  <input aria-label={tr("Name der Karte", "Map name")} value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("Name der Karte", "Map name")} />
+                  <button className="primary" onClick={save}>{tr("Battlemap speichern", "Save battle map")}</button>
                 </>
               )}
             </div>
-            {saved.length === 0 && <p className="muted">Noch keine Karten gespeichert.</p>}
+            {saved.length === 0 && <p className="muted">{tr("Noch keine Karten gespeichert.", "No maps saved yet.")}</p>}
             <ul className="maps-list">
               {saved.map((m) => (
                 <li key={m.id}>
-                  <span>{m.name} <span className="muted">· {m.kind === "dungeon" ? "Battlemap" : "Weltkarte"} · Seed {m.seed}</span></span>
+                  <span>{m.name} <span className="muted">· {m.kind === "dungeon" ? tr("Battlemap", "Battle map") : tr("Weltkarte", "World map")} · {tr("Seed", "Seed")} {m.seed}</span></span>
                   <span className="maps-row">
-                    <button onClick={() => open(m)}>Öffnen</button>
-                    <button onClick={() => remove(m)}>Löschen</button>
+                    <button onClick={() => open(m)}>{tr("Öffnen", "Open")}</button>
+                    <button onClick={() => remove(m)}>{tr("Löschen", "Delete")}</button>
                   </span>
                 </li>
               ))}
             </ul>
           </>
         )}
-        {status && <p className="muted" role="status">{status}</p>}
+        {status && <p className="muted" role="status">{tr(...status)}</p>}
       </div>
     </div>
   );

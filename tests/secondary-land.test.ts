@@ -1,5 +1,6 @@
 import "./ts-hooks.mjs";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import test from "node:test";
 import { Timestamp } from "firebase/firestore";
 import type { Character } from "../src/lib/types";
@@ -103,9 +104,15 @@ test("primary multiclass retains root terrain and first-choice repair; legacy ca
   }
 });
 
-test("a queued Builder edit cannot consume a release after multiclassing", () => {
+test("a queued Builder edit cannot consume a release after multiclassing", ctx => {
   const pendingEdit = { changes: { landRestCampaign: null }, at: 1, by: "owner", byName: "Owner" };
   const current = { ...released(), pendingEdit };
-  assert.throws(() => pendingEditFields(current, pendingEdit, "owner"), /Multiclass/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.throws(() => pendingEditFields(current, pendingEdit, "owner"),
+      locale === "de" ? /Stufenaufstieg mit Klassenkombination veraltet/ : /out of date after a multiclass level-up/);
+  }
   assert.equal(current.landRestCampaign, "party");
 });

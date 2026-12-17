@@ -1,18 +1,44 @@
 // Coin purse logic: denominations, change-making, legacy coin items ("15 GP" in equipment) and
 // transactional writes for a character's purse and the campaign's group funds (Gruppenkasse).
+import { formatLocale, tr } from "../i18n/locale";
 import { doc, runTransaction } from "firebase/firestore";
 import { db } from "./firebase";
 
 export type CoinKey = "cp" | "sp" | "ep" | "gp" | "pp";
 export type Coins = Record<CoinKey, number>;
-/** One purse entry; delta is signed per denomination. */
-export interface CoinLogEntry { t: number; delta: Partial<Coins>; note?: string; by?: string; byName?: string }
+type CoinNoteKind = "loot" | "remainder" | "dm" | "to" | "refund";
+export type CoinNote = string | { kind: CoinNoteKind; text?: string };
+/** One purse entry; delta is signed per denomination. Untagged notes are always literal, including legacy entries. */
+export interface CoinLogEntry { t: number; delta: Partial<Coins>; note?: string; noteKind?: CoinNoteKind; by?: string; byName?: string }
+
+export function coinNoteText({ note = "", noteKind }: CoinLogEntry): string {
+  switch (noteKind) {
+    case "loot": return tr("Beute", "Loot");
+    case "remainder": return (note || tr("Beute", "Loot")) + tr(" (Rest)", " (remainder)");
+    case "dm": return tr("vom DM", "from the DM");
+    case "to": return tr(`an ${note}`, `to ${note}`);
+    case "refund": return tr(`Rückbuchung (${note})`, `Refund (${note})`);
+    default: return note;
+  }
+}
 
 export const COIN_KEYS: CoinKey[] = ["pp", "gp", "ep", "sp", "cp"];          // display order, largest first
 export const COIN_VALUE: Coins = { cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000 }; // in copper
-/** German abbreviations (SRD 5.2 German: Platin-, Gold-, Elektrum-, Silber-, Kupfermünzen). */
-export const COIN_LABEL: Record<CoinKey, string> = { pp: "PM", gp: "GM", ep: "EM", sp: "SM", cp: "KM" };
-export const COIN_NAME: Record<CoinKey, string> = { pp: "Platin", gp: "Gold", ep: "Elektrum", sp: "Silber", cp: "Kupfer" };
+/** Display labels only. Purse keys and accepted equipment aliases never change. */
+export const COIN_LABEL: Record<CoinKey, string> = {
+  get pp() { return tr("PM", "PP"); },
+  get gp() { return tr("GM", "GP"); },
+  get ep() { return tr("EM", "EP"); },
+  get sp() { return tr("SM", "SP"); },
+  get cp() { return tr("KM", "CP"); },
+};
+export const COIN_NAME: Record<CoinKey, string> = {
+  get pp() { return tr("Platin", "platinum"); },
+  get gp() { return tr("Gold", "gold"); },
+  get ep() { return tr("Elektrum", "electrum"); },
+  get sp() { return tr("Silber", "silver"); },
+  get cp() { return tr("Kupfer", "copper"); },
+};
 export const ZERO: Coins = { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 };
 export const LOG_MAX = 20;
 
@@ -58,9 +84,9 @@ export const diff = (before: Coins, after: Coins): Partial<Coins> => {
   for (const k of COIN_KEYS) if (after[k] !== before[k]) d[k] = after[k] - before[k];
   return d;
 };
-export const fmtGp = (gp: number) => gp.toLocaleString("de-AT", { maximumFractionDigits: 2 });
+export const fmtGp = (gp: number) => gp.toLocaleString(formatLocale(), { maximumFractionDigits: 2 });
 export const fmtDelta = (d: Partial<Coins>) =>
-  COIN_KEYS.filter((k) => d[k]).map((k) => `${d[k]! > 0 ? "+" : ""}${d[k]} ${COIN_LABEL[k]}`).join(" ");
+  COIN_KEYS.filter((k) => d[k]).map((k) => `${d[k]! > 0 ? "+" : ""}${d[k]!.toLocaleString(formatLocale())} ${COIN_LABEL[k]}`).join(" ");
 
 /** Coins found in an equipment list and the list without them. */
 export function splitEquipment(list: string[] | undefined): { coins: Coins; items: string[] } {
@@ -122,17 +148,19 @@ export function split(amount: number, denom: CoinKey, n: number) {
   return { each: { ...ZERO, [denom]: each } as Coins, rest: { ...ZERO, [denom]: amount - each * n } as Coins };
 }
 
-const logEntry = (delta: Partial<Coins>, note: string | undefined, by?: { uid: string; name?: string }): CoinLogEntry => {
+const logEntry = (delta: Partial<Coins>, note: CoinNote | undefined, by?: { uid: string; name?: string }): CoinLogEntry => {
   const e: CoinLogEntry = { t: Date.now(), delta };
-  if (note?.trim()) e.note = note.trim().slice(0, 80);
+  const text = typeof note === "string" ? note : note?.text;
+  if (typeof note === "object") e.noteKind = note.kind;
+  if (text?.trim()) e.note = text.trim().slice(0, 80);
   if (by) { e.by = by.uid; if (by.name) e.byName = by.name; }
   return e;
 };
 
 /** New purse state with a log entry, or an error message (not enough coins). */
-export function applyDelta(purse: Coins, log: CoinLogEntry[], delta: Partial<Coins>, note?: string, by?: { uid: string; name?: string }) {
+export function applyDelta(purse: Coins, log: CoinLogEntry[], delta: Partial<Coins>, note?: CoinNote, by?: { uid: string; name?: string }) {
   const coins = add(purse, delta);
-  if (isNegative(coins)) return { error: "Nicht genug Münzen." } as const;
+  if (isNegative(coins)) return { error: tr("Nicht genug Münzen.", "Not enough coins.") } as const;
   return { coins, coinLog: [logEntry(delta, note, by), ...log].slice(0, LOG_MAX) } as const;
 }
 
@@ -140,24 +168,24 @@ export function applyDelta(purse: Coins, log: CoinLogEntry[], delta: Partial<Coi
  * Character purse write in a transaction (DM gifts and the player may write at the same time).
  * Legacy coin items in `equipment` are folded into the purse and removed on the first write.
  */
-export async function changeCharacterCoins(uid: string, charId: string, delta: Partial<Coins>, note?: string,
+export async function changeCharacterCoins(uid: string, charId: string, delta: Partial<Coins>, note?: CoinNote,
   by?: { uid: string; name?: string }, undoLast = false) {
   const ref = doc(db, "users", uid, "characters", charId);
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists()) throw new Error("Charakter nicht gefunden.");
+    if (!snap.exists()) throw new Error(tr("Charakter nicht gefunden.", "Character not found."));
     const data = snap.data() as { coins?: Coins; coinLog?: CoinLogEntry[]; equipment?: string[] };
     const legacy = splitEquipment(data.equipment);
     const purse = add(normalize(data.coins), legacy.coins);
     let log = data.coinLog ?? [];
     let d = delta;
     if (undoLast) {
-      if (!log.length) throw new Error("Nichts rückgängig zu machen.");
+      if (!log.length) throw new Error(tr("Nichts rückgängig zu machen.", "Nothing to undo."));
       d = Object.fromEntries(Object.entries(log[0].delta).map(([k, v]) => [k, -(v ?? 0)]));
       log = log.slice(1);
     }
     const coins = add(purse, d);
-    if (isNegative(coins)) throw new Error("Nicht genug Münzen.");
+    if (isNegative(coins)) throw new Error(tr("Nicht genug Münzen.", "Not enough coins."));
     const coinLog = undoLast ? log : [logEntry(d, note, by), ...log].slice(0, LOG_MAX);
     const upd: Record<string, unknown> = { coins, coinLog, updatedAt: Date.now() };
     if (legacy.items.length !== (data.equipment ?? []).length) upd.equipment = legacy.items;
@@ -166,7 +194,7 @@ export async function changeCharacterCoins(uid: string, charId: string, delta: P
 }
 
 /** Group funds (campaigns/{id}/state/inventory): coins and their log only; items stay untouched. */
-export async function changeGroupCoins(campaignId: string, delta: Partial<Coins>, note?: string,
+export async function changeGroupCoins(campaignId: string, delta: Partial<Coins>, note?: CoinNote,
   by?: { uid: string; name?: string }, undoLast = false) {
   return changeCampaignCoins(campaignId, false, delta, note, by, undoLast);
 }
@@ -177,7 +205,7 @@ export async function changeHiddenCoins(campaignId: string, delta: Partial<Coins
   return changeCampaignCoins(campaignId, true, delta, note, by, undoLast);
 }
 
-async function changeCampaignCoins(campaignId: string, hidden: boolean, delta: Partial<Coins>, note?: string,
+async function changeCampaignCoins(campaignId: string, hidden: boolean, delta: Partial<Coins>, note?: CoinNote,
   by?: { uid: string; name?: string }, undoLast = false) {
   const ref = doc(db, "campaigns", campaignId, hidden ? "dm" : "state", "inventory");
   await runTransaction(db, async (tx) => {
@@ -187,12 +215,12 @@ async function changeCampaignCoins(campaignId: string, hidden: boolean, delta: P
     let log = data.coinLog ?? [];
     let d = delta;
     if (undoLast) {
-      if (!log.length) throw new Error("Nichts rückgängig zu machen.");
+      if (!log.length) throw new Error(tr("Nichts rückgängig zu machen.", "Nothing to undo."));
       d = Object.fromEntries(Object.entries(log[0].delta).map(([k, v]) => [k, -(v ?? 0)]));
       log = log.slice(1);
     }
     const coins = add(purse, d);
-    if (isNegative(coins)) throw new Error(hidden ? "Nicht genug Münzen im versteckten Geldbeutel." : "Nicht genug Münzen in der Gruppenkasse.");
+    if (isNegative(coins)) throw new Error(hidden ? tr("Nicht genug Münzen im versteckten Geldbeutel.", "Not enough coins in the hidden purse.") : tr("Nicht genug Münzen in der Gruppenkasse.", "Not enough coins in the party funds."));
     const coinLog = undoLast ? log : [logEntry(d, note, by), ...log].slice(0, LOG_MAX);
     if (snap.exists()) tx.update(ref, { coins, coinLog });
     else tx.set(ref, { items: [], coins, coinLog });

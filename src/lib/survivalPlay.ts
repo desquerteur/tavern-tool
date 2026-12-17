@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
 import { championSurvival, deathSavePatch, type SurvivalSheet } from "../rules/championSurvival";
 import { getRuleset, type RulesEngine } from "../rules/index";
@@ -8,13 +9,13 @@ export type SurvivalAction = "heroic" | "rally" | RollResult;
 type Patch = Partial<Pick<SurvivalSheet, "inspiration" | "currentHp" | "deathSaves">>;
 
 export function survivalPatch(c: SurvivalSheet, R: RulesEngine, action: SurvivalAction): Patch {
-  if (R.id !== getRuleset(c)) throw new Error("Regelversion geändert.");
+  if (R.id !== getRuleset(c)) throw new Error(tr("Regelversion geändert.", "The ruleset has changed."));
   if (typeof action !== "string") return deathSavePatch(c, R, action);
   const benefits = championSurvival(c, R);
   if (action === "heroic" && benefits.heroic && !c.inspiration
     && (c.exhaustion ?? 0) < 6 && (c.deathSaves?.fail ?? 0) < 3) return { inspiration: true };
   if (action === "rally" && benefits.healing > 0) return { currentHp: c.currentHp + benefits.healing };
-  throw new Error("Dieser Zugbeginn-Effekt ist nicht verfügbar.");
+  throw new Error(tr("Dieser Zugbeginn-Effekt ist nicht verfügbar.", "This start-of-turn effect is unavailable."));
 }
 
 // Roll before entering the transaction; retrying a contested write must never reroll.
@@ -26,7 +27,7 @@ export function claimSurvival(target: DocumentReference, expected: SurvivalSheet
       || (action === "heroic" && current.inspiration !== expected.inspiration)
       || (typeof action !== "string" && (current.deathSaves?.success !== expected.deathSaves?.success
         || current.deathSaves?.fail !== expected.deathSaves?.fail))) {
-      throw new Error("Charakter geändert. Bitte erneut versuchen.");
+      throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "The character has changed. Please try again."));
     }
     checkAdvancement(current, expected, { abilities: expected.abilities, items: expected.items });
     const patch = survivalPatch(current, R, action);

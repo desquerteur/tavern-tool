@@ -4,8 +4,9 @@ import { useConfirm } from "../components/useConfirm";
 // its controls instead, ordered by what a DM does: Erstellen → Ebenen → Bearbeiten → Stil → Kampagne.
 // Desktop: slim top bar + docked, collapsible side panel. Phone: full-screen map, the sections open as a
 // bottom sheet from a tab row. What each control does to the generator lives in src/lib/azgaarControl.ts;
-// save / load per campaign or "Meine Karten" in src/lib/azgaarStore.ts.
+// save / load per campaign or "My maps" in src/lib/azgaarStore.ts.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatLocale, getLocale, tr } from "../i18n/locale";
 import { Link } from "react-router-dom";
 import { useUser } from "../lib/useUser";
 import { setMapVisible, watchMyCampaigns, type CampaignDoc } from "../lib/campaigns";
@@ -31,7 +32,7 @@ const DEFAULTS_KEY = "tavern.azgaarDefaults";
 const ME = "__me__";
 const DESKTOP = "(min-width: 900px)";
 
-// Before the iframe boots: release notes count as seen, the generator speaks German without its help bubble
+// Before the iframe boots: release notes count as seen, the generator uses our locale without its help bubble
 // and file-save reminders, and a device's very first map uses our default preset.
 function prepareStorage() {
   try {
@@ -39,7 +40,7 @@ function prepareStorage() {
     let stored: { app?: { ui?: object; autosave?: object } & Record<string, unknown> } = {};
     try { stored = JSON.parse(localStorage.getItem("fmg-options") ?? "{}") ?? {}; } catch { /* rewritten below */ }
     stored.app = {
-      ...(stored.app ?? {}), language: "de",
+      ...(stored.app ?? {}), language: getLocale(),
       ui: { ...(stored.app?.ui ?? {}), assistant: "hide" },
       autosave: { ...(stored.app?.autosave ?? {}), remind: false },
     };
@@ -52,12 +53,12 @@ function prepareStorage() {
   } catch { /* storage blocked */ }
 }
 
-type Status = { kind: "info" | "ok" | "error"; text: string } | null;
+type Status = { kind: "info" | "ok" | "error"; text: () => string } | null;
 type Pins = Record<string, unknown>;
 
 const targetOf = (sel: string, uid: string): AzgaarTarget =>
   sel === ME ? { kind: "user", uid } : { kind: "campaign", campaignId: sel };
-const fmtDate = (t?: number) => (t ? new Date(t).toLocaleDateString("de-AT", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
+const fmtDate = (t?: number) => (t ? new Date(t).toLocaleDateString(formatLocale(), { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
 const isDesktop = () => window.matchMedia(DESKTOP).matches;
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
@@ -71,15 +72,17 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: string; mapId?: string; onBack: () => void }) {
   const user = useUser();
+  const locale = getLocale();
   const frame = useRef<HTMLIFrameElement>(null);
+  // Azgaar changes its own language only on reload. Never remount an unsaved map to switch languages.
   useState(prepareStorage); // once, before the iframe mounts
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState<string | null>("Kartengenerator lädt …");
+  const [busy, setBusy] = useState<[string, string] | null>(["Kartengenerator lädt …", "Loading map generator …"]);
   const [status, setStatus] = useState<Status>(null);
   const [section, setSection] = useState<SectionId>("create");
   const [open, setOpen] = useState(isDesktop);
 
-  // Erstellen
+  // Create
   const [presetId, setPresetId] = useState<string>(DEFAULT_PRESET_ID);
   const [pins, setPins] = useState<Pins>(() => presetPins(BUILTIN_PRESETS.find((p) => p.id === DEFAULT_PRESET_ID)?.options ?? null));
   const [genStyle, setGenStyle] = useState<string | undefined>("default");
@@ -94,7 +97,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   const [info, setInfo] = useState({ seed: "", world: "" });
   const mapSince = useRef(0);
   const ask = useConfirm([ready, busy, sizeId, seed, presetId, pins]);
-  // Kampagne
+  // Campaign
   const [campaignList, setCampaigns] = useState<CampaignDoc[]>([]);
   const [sel, setSel] = useState<string>(campaignId ?? ME);
   const [name, setName] = useState("");
@@ -112,8 +115,9 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   const canOverwrite = !!loaded && loaded.sel === sel && (sel === ME || isDm);
   const signedIn = !!uid;
   const canPreset = signedIn && (sel === ME || isDm);
-  const targetLabel = sel === ME ? "Meine Karten" : campaign?.name ?? "Kampagne";
-  const saveLabel = canOverwrite && !asNew ? "Speichern" : `In „${targetLabel}“ speichern`;
+  const targetName = useCallback(() => sel === ME ? tr("Meine Karten", "My maps") : campaign?.name ?? tr("Kampagne", "Campaign"), [sel, campaign?.name]);
+  const targetLabel = targetName();
+  const saveLabel = canOverwrite && !asNew ? tr("Speichern", "Save") : tr(`In „${targetLabel}“ speichern`, `Save to “${targetLabel}”`);
 
   useEffect(() => {
     if (!uid) return;
@@ -134,7 +138,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
     const w = win();
     if (!w) return;
     setReady(false);
-    setBusy("Kartengenerator lädt …");
+    setBusy(["Kartengenerator lädt …", "Loading map generator …"]);
     waitForFmg(w)
       .then(() => {
         w.addEventListener("map:generated", () => { mapSince.current = Date.now(); sync(); });
@@ -144,7 +148,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
         setReady(true);
         setBusy(null);
       })
-      .catch((e: Error) => { setBusy(null); setStatus({ kind: "error", text: e.message }); });
+      .catch((e: Error) => { setBusy(null); setStatus({ kind: "error", text: () => e.message }); });
   }, [sync]);
 
   // Messages from the bridge inside the iframe: layers toggled (also by Azgaar's keyboard shortcuts), edit mode changed.
@@ -159,16 +163,16 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   }, [sync]);
 
   /** Run something against the generator; errors become a toast. */
-  const act = useCallback(async (fn: (w: FmgWindow) => unknown | Promise<unknown>, busyText?: string) => {
+  const act = useCallback(async (fn: (w: FmgWindow) => unknown | Promise<unknown>, busyText?: [string, string]) => {
     const w = win();
     if (!w?.FMG) return false;
     if (busyText) setBusy(busyText);
     try { await fn(w); return true; }
-    catch (e) { setStatus({ kind: "error", text: (e as Error).message }); return false; }
+    catch (e) { setStatus({ kind: "error", text: () => (e as Error).message }); return false; }
     finally { if (busyText) setBusy(null); sync(); }
   }, [sync]);
 
-  /* Erstellen */
+  /* Create */
 
   const presetTarget = useMemo(() => (uid ? targetOf(sel, uid) : null), [sel, uid]);
   const refreshPresets = useCallback(async () => {
@@ -177,11 +181,16 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   }, [presetTarget]);
   useEffect(() => { void refreshPresets(); }, [refreshPresets]);
 
-  const allPresets = useMemo(() => [
-    ...BUILTIN_PRESETS.map((p) => ({ id: p.id, name: p.name, hint: p.hint, own: false, options: p.options })),
-    ...ownPresets.map((p) => ({ id: p.id, name: p.name, hint: "Eigene Vorlage", own: true, options: p.options })),
-    { id: ORIGINAL_PRESET.id, name: ORIGINAL_PRESET.name, hint: ORIGINAL_PRESET.hint, own: false, options: ORIGINAL_PRESET.options },
-  ], [ownPresets]);
+  const allPresets = useMemo(() => {
+    const builtin = (p: typeof ORIGINAL_PRESET) => ({
+      id: p.id, name: tr(p.name, p.nameEn, locale), hint: tr(p.hint, p.hintEn, locale), own: false, options: p.options,
+    });
+    return [
+      ...BUILTIN_PRESETS.map(builtin),
+      ...ownPresets.map((p) => ({ id: p.id, name: p.name, hint: tr("Eigene Vorlage", "Custom preset", locale), own: true, options: p.options })),
+      builtin(ORIGINAL_PRESET),
+    ];
+  }, [ownPresets, locale]);
 
   const choosePreset = (id: string) => {
     const p = allPresets.find((x) => x.id === id);
@@ -202,11 +211,11 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
 
   const generate = async () => {
     if (Date.now() - mapSince.current > 60_000
-      && !await ask("Karte neu erzeugen", "Neue Karte erzeugen? Nicht gespeicherte Änderungen an der aktuellen Karte gehen verloren.", true)) return;
+      && !await ask(tr("Karte neu erzeugen", "Generate new map"), tr("Neue Karte erzeugen? Nicht gespeicherte Änderungen an der aktuellen Karte gehen verloren.", "Generate a new map? Unsaved changes to the current map will be lost."), true)) return;
     const size = MAP_SIZES.find((s) => s.id === sizeId) ?? MAP_SIZES[0];
     if (!isDesktop()) setOpen(false);
     setStatus(null);
-    const ok = await act((w) => generateMap(w, { pins, stylePreset: genStyle, seed, size }), "Neue Karte wird erzeugt …");
+    const ok = await act((w) => generateMap(w, { pins, stylePreset: genStyle, seed, size }), ["Neue Karte wird erzeugt …", "Generating map …"]);
     if (!ok) return;
     // A new map is a new, unsaved one: no name yet and hidden from players until the DM says otherwise.
     setLoaded(null);
@@ -214,31 +223,36 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
     setAsNew(false);
     setVisible(false);
     const s = win() ? mapStats(win()!) : null;
-    setStatus({ kind: "ok", text: `Neue Karte erzeugt${s ? ` – Seed ${s.seed}, ${s.states} Staaten, ${s.burgs} Orte` : ""}.` });
+    setStatus({ kind: "ok", text: () => s
+      ? tr(
+        `Neue Karte erzeugt – Seed ${s.seed}, ${s.states} ${s.states === 1 ? "Staat" : "Staaten"}, ${s.burgs} ${s.burgs === 1 ? "Ort" : "Orte"}.`,
+        `Map generated – seed ${s.seed}, ${s.states} ${s.states === 1 ? "state" : "states"}, ${s.burgs} ${s.burgs === 1 ? "settlement" : "settlements"}.`,
+      )
+      : tr("Neue Karte erzeugt.", "Map generated.") });
   };
 
   const savePreset = async () => {
     if (!presetTarget || !uid || !canPreset) return;
     try {
-      const id = await saveAzgaarPreset(presetTarget, presetName || name || "Eigene Vorlage", { pins, stylePreset: genStyle ?? style }, uid);
+      const id = await saveAzgaarPreset(presetTarget, presetName || name || tr("Eigene Vorlage", "Custom preset"), { pins, stylePreset: genStyle ?? style }, uid);
       setPresetName("");
       await refreshPresets();
       setPresetId(id);
       setCustomized(false);
-      setStatus({ kind: "ok", text: "Einstellungen als eigene Vorlage gespeichert." });
+      setStatus({ kind: "ok", text: () => tr("Einstellungen als eigene Vorlage gespeichert.", "Settings saved as a custom preset.") });
     } catch (e) {
-      setStatus({ kind: "error", text: `Vorlage nicht gespeichert: ${(e as Error).message}` });
+      setStatus({ kind: "error", text: () => tr(`Vorlage nicht gespeichert: ${(e as Error).message}`, `Could not save preset: ${(e as Error).message}`) });
     }
   };
 
-  /* Ebenen, Bearbeiten, Stil */
+  /* Layers, Edit, Style */
 
   const tool = (t: ToolItem) => {
     const w = win();
     if (!w?.FMG) return;
-    if (!pressTool(w, t)) { setStatus({ kind: "error", text: `„${t.label}“ gibt es in dieser Version des Kartengenerators nicht.` }); return; }
+    if (!pressTool(w, t)) { setStatus({ kind: "error", text: () => tr(`„${t.label}“ gibt es in dieser Version des Kartengenerators nicht.`, `“${t.label}” is unavailable in this version of the map generator.`) }); return; }
     if (!isDesktop()) setOpen(false);
-    if (t.onMap) setStatus({ kind: "info", text: "Tippe auf die Karte, um zu platzieren." });
+    if (t.onMap) setStatus({ kind: "info", text: () => tr("Tippe auf die Karte, um zu platzieren.", "Tap the map to place it.") });
   };
   const layerButton = (l: LayerItem) => (
     <button key={l.layer} type="button" className="azg-chip" aria-pressed={!!layers[l.layer]} disabled={!ready}
@@ -251,16 +265,16 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   const openStyleEditor = () => {
     const w = win();
     if (!w?.TavernBridge) return;
-    w.TavernBridge.showPane("style", "Stil-Details");
+    w.TavernBridge.showPane("style", tr("Stil-Details", "Style details"));
     if (!isDesktop()) setOpen(false);
   };
 
-  /* Kampagne */
+  /* Campaign */
 
   const loadMap = useCallback(async (s: string, id: string) => {
     if (!uid && s === ME) return;
     const target: AzgaarTarget = s === ME ? { kind: "user", uid: uid! } : { kind: "campaign", campaignId: s };
-    setBusy("Karte wird geladen …");
+    setBusy(["Karte wird geladen …", "Loading map …"]);
     if (!isDesktop()) setOpen(false);
     try {
       const { meta, mapText } = await loadAzgaarMap(target, id);
@@ -270,10 +284,10 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
       setSel(s);
       setLoaded({ sel: s, id });
       setAsNew(false);
-      setStatus({ kind: "ok", text: `„${meta.name}“ geladen.` });
+      setStatus({ kind: "ok", text: () => tr(`„${meta.name}“ geladen.`, `Loaded “${meta.name}”.`) });
     } catch (e) {
       const denied = (e as { code?: string }).code === "permission-denied";
-      setStatus({ kind: "error", text: denied ? "Diese Karte ist für dich nicht freigegeben." : (e as Error).message });
+      setStatus({ kind: "error", text: () => denied ? tr("Diese Karte ist für dich nicht freigegeben.", "This map hasn’t been shared with you.") : (e as Error).message });
     } finally {
       setBusy(null);
       sync();
@@ -293,17 +307,17 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
   const save = useCallback(async () => {
     const w = win();
     if (!w || !ready || !uid) {
-      if (!uid) setStatus({ kind: "error", text: "Zum Speichern bitte anmelden." });
+      if (!uid) setStatus({ kind: "error", text: () => tr("Zum Speichern bitte anmelden.", "Sign in to save maps.") });
       return;
     }
-    setBusy("Karte wird gespeichert …");
+    setBusy(["Karte wird gespeichert …", "Saving map …"]);
     setStatus(null);
     try {
       const mapText = await getMapText(w);
       const previewDataUrl = await renderPreview(w);
       const stats = mapStats(w);
       const overwrite = canOverwrite && !asNew;
-      const finalName = name || w.FMG?.options.map.lore.name || "Weltkarte";
+      const finalName = name || w.FMG?.options.map.lore.name || tr("Weltkarte", "World map");
       const id = await saveAzgaarMap(targetOf(sel, uid), {
         name: finalName, mapText, previewDataUrl, seed: stats.seed, options: { pins: w.FMG?.Pins.all() ?? {}, stylePreset: currentStyle(w) }, uid,
         mapId: overwrite ? loaded!.id : undefined,
@@ -313,13 +327,17 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
       setAsNew(false);
       setName(finalName);
       setMaps(null);
-      setStatus({ kind: "ok", text: `Gespeichert in „${targetLabel}“ (${Math.round(mapText.length / 1024)} KB, Seed ${stats.seed}).` });
+      const kb = Math.round(mapText.length / 1024);
+      setStatus({ kind: "ok", text: () => tr(
+        `Gespeichert in „${targetName()}“ (${kb.toLocaleString(formatLocale())} KB, Seed ${stats.seed}).`,
+        `Saved to “${targetName()}” (${kb.toLocaleString(formatLocale())} KB, seed ${stats.seed}).`,
+      ) });
     } catch (e) {
-      setStatus({ kind: "error", text: `Speichern fehlgeschlagen: ${(e as Error).message}` });
+      setStatus({ kind: "error", text: () => tr(`Speichern fehlgeschlagen: ${(e as Error).message}`, `Could not save map: ${(e as Error).message}`) });
     } finally {
       setBusy(null);
     }
-  }, [ready, uid, canOverwrite, asNew, name, sel, loaded, isDm, visible, targetLabel]);
+  }, [ready, uid, canOverwrite, asNew, name, sel, loaded, isDm, visible, targetName]);
 
   const changeVisible = useCallback(async (v: boolean) => {
     setVisible(v);
@@ -328,13 +346,13 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
       try {
         await setMapVisible(sel, loaded.id, v);
         setMaps(null);
-        setStatus({ kind: "ok", text: v ? "Die Karte ist jetzt für Spieler sichtbar." : "Die Karte ist jetzt vor Spielern verborgen." });
+        setStatus({ kind: "ok", text: () => v ? tr("Die Karte ist jetzt für Spieler sichtbar.", "Players can now see the map.") : tr("Die Karte ist jetzt vor Spielern verborgen.", "The map is now hidden from players.") });
       } catch (e) {
         setVisible(!v);
-        setStatus({ kind: "error", text: `Sichtbarkeit nicht geändert: ${(e as Error).message}` });
+        setStatus({ kind: "error", text: () => tr(`Sichtbarkeit nicht geändert: ${(e as Error).message}`, `Could not change visibility: ${(e as Error).message}`) });
       }
     } else {
-      setStatus({ kind: "info", text: v ? "Beim Speichern wird die Karte für Spieler sichtbar." : "Die Karte bleibt beim Speichern vor Spielern verborgen." });
+      setStatus({ kind: "info", text: () => v ? tr("Beim Speichern wird die Karte für Spieler sichtbar.", "Players will see the map once you save it.") : tr("Die Karte bleibt beim Speichern vor Spielern verborgen.", "The map will stay hidden from players when you save it.") });
     }
   }, [isDm, loaded, sel]);
 
@@ -372,7 +390,7 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
     setSection(id);
     setOpen(true);
   };
-  /** Top bar "Vorlagen": the preset list is the first thing in "Erstellen". */
+  /** Top bar presets: the preset list comes first in Create. */
   const showPresets = () => { setSection("create"); setOpen(true); };
   const current = SECTIONS.find((s) => s.id === section)!;
   const chosen = allPresets.find((p) => p.id === presetId);
@@ -380,32 +398,32 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
 
   return (
     <div className={`azg-full${open ? " azg-open" : ""}`}>
-      <header className="azg-top" role="toolbar" aria-label="Weltkarte">
-        <button type="button" className="azg-icon" onClick={onBack} aria-label="Zurück">‹</button>
+      <header className="azg-top" role="toolbar" aria-label={tr("Weltkarte", "World map")}>
+        <button type="button" className="azg-icon" onClick={onBack} aria-label={tr("Zurück", "Back")}>‹</button>
         <button type="button" className="azg-icon azg-menu" aria-expanded={open} aria-controls="azg-panel"
-          aria-label={open ? "Seitenleiste einklappen" : "Seitenleiste ausklappen"} onClick={() => setOpen((o) => !o)}>☰</button>
-        <input className="azg-name" value={name} placeholder={info.world ? `${info.world} – Name der Karte` : "Name der Karte"} aria-label="Name der Karte"
+          aria-label={open ? tr("Seitenleiste einklappen", "Collapse sidebar") : tr("Seitenleiste ausklappen", "Expand sidebar")} onClick={() => setOpen((o) => !o)}>☰</button>
+        <input className="azg-name" value={name} placeholder={info.world ? tr(`${info.world} – Name der Karte`, `${info.world} – Map name`) : tr("Name der Karte", "Map name")} aria-label={tr("Name der Karte", "Map name")}
           onChange={(e) => setName(e.target.value)} />
-        <button type="button" className="azg-bar-btn" aria-label="Vorlagen" title="Vorlagen für neue Karten" onClick={showPresets}>
+        <button type="button" className="azg-bar-btn" aria-label={tr("Vorlagen", "Presets")} title={tr("Vorlagen für neue Karten", "Presets for new maps")} onClick={showPresets}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h10v14H4zM16 7h4v10h-4z" /></svg>
-          <span>Vorlagen</span>
+          <span>{tr("Vorlagen", "Presets")}</span>
         </button>
         {isDm && (
           <button type="button" role="switch" aria-checked={visible} className="azg-bar-btn azg-vis"
-            aria-label="Für Spieler sichtbar" title={visible ? "Spieler sehen diese Karte" : "Vor Spielern verborgen"}
+            aria-label={tr("Für Spieler sichtbar", "Visible to players")} title={visible ? tr("Spieler sehen diese Karte", "Players can see this map") : tr("Vor Spielern verborgen", "Hidden from players")}
             onClick={() => void changeVisible(!visible)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="2.8" />
               {!visible && <path d="M4 4l16 16" />}
             </svg>
-            <span>{visible ? "Für Spieler sichtbar" : "Vor Spielern verborgen"}</span>
+            <span>{visible ? tr("Für Spieler sichtbar", "Visible to players") : tr("Vor Spielern verborgen", "Hidden from players")}</span>
           </button>
         )}
         <button type="button" className="primary azg-save" disabled={!ready || !signedIn || !!busy} onClick={() => void save()}
-          title={signedIn ? saveLabel : "Zum Speichern anmelden"}>Speichern</button>
+          title={signedIn ? saveLabel : tr("Zum Speichern anmelden", "Sign in to save")}>{tr("Speichern", "Save")}</button>
       </header>
 
-      <nav className="azg-tabs" role="tablist" aria-label="Bereiche der Weltkarte">
+      <nav className="azg-tabs" role="tablist" aria-label={tr("Bereiche der Weltkarte", "World map sections")}>
         {SECTIONS.map((s, i) => (
           <button key={s.id} type="button" role="tab" id={`azg-tab-${s.id}`} aria-selected={open && section === s.id} aria-controls="azg-panel"
             className={open && section === s.id ? "active" : ""} onClick={() => pickSection(s.id)}>
@@ -418,13 +436,13 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
       <aside className="azg-panel" id="azg-panel" role="tabpanel" aria-labelledby={`azg-tab-${section}`} hidden={!open}>
         <div className="azg-panel-head">
           <h3>{current.label}</h3>
-          <button type="button" className="azg-icon azg-close" aria-label="Bereich schließen" onClick={() => setOpen(false)}>✕</button>
+          <button type="button" className="azg-icon azg-close" aria-label={tr("Bereich schließen", "Close section")} onClick={() => setOpen(false)}>✕</button>
         </div>
 
         {section === "create" && (
           <div className="azg-sec">
-            <div className="azg-group" role="radiogroup" aria-label="Vorlage">
-              <h4>Vorlage</h4>
+            <div className="azg-group" role="radiogroup" aria-label={tr("Vorlage", "Preset")}>
+              <h4>{tr("Vorlage", "Preset")}</h4>
               <div className="azg-presets">
                 {allPresets.map((p) => (
                   <button key={p.id} type="button" role="radio" aria-checked={presetId === p.id}
@@ -436,40 +454,40 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
             </div>
             <div className="azg-fields">
               <label className="azg-field">
-                <span>Seed <small>(leer = zufällig)</small></span>
-                <input inputMode="numeric" value={seed} placeholder={info.seed ? `aktuell ${info.seed}` : "zufällig"}
+                <span>{tr("Seed", "Seed")} <small>{tr("(leer = zufällig)", "(leave blank for a random seed)")}</small></span>
+                <input inputMode="numeric" value={seed} placeholder={info.seed ? tr(`aktuell ${info.seed}`, `current: ${info.seed}`) : tr("zufällig", "random")}
                   onChange={(e) => setSeed(e.target.value.replace(/\D/g, "").slice(0, 9))} />
               </label>
               <label className="azg-field">
-                <span>Kartengröße</span>
+                <span>{tr("Kartengröße", "Map size")}</span>
                 <select value={sizeId} onChange={(e) => setSizeId(e.target.value)}>
                   {MAP_SIZES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                 </select>
               </label>
             </div>
-            <button type="button" className="primary azg-go" disabled={!ready || !!busy} onClick={() => void generate()}>Neu generieren</button>
+            <button type="button" className="primary azg-go" disabled={!ready || !!busy} onClick={() => void generate()}>{tr("Neu generieren", "Regenerate")}</button>
             <p className="muted azg-hint">
-              {chosen ? `Vorlage „${chosen.name}“${customized ? " (angepasst)" : ""}` : "Eigene Einstellungen"}
-              {info.seed ? ` · aktuelle Karte: Seed ${info.seed}` : ""}
+              {chosen ? `${tr(`Vorlage „${chosen.name}“`, `Preset “${chosen.name}”`)}${customized ? tr(" (angepasst)", " (customized)") : ""}` : tr("Eigene Einstellungen", "Custom settings")}
+              {info.seed ? tr(` · aktuelle Karte: Seed ${info.seed}`, ` · current map: seed ${info.seed}`) : ""}
             </p>
 
             <details className="azg-more">
-              <summary>Erweitert</summary>
+              <summary>{tr("Erweitert", "Advanced")}</summary>
               <div className="azg-fields">
                 <label className="azg-field">
-                  <span>Landform</span>
+                  <span>{tr("Landform", "Landform")}</span>
                   <select value={String(pins.template ?? "")} onChange={(e) => setPin("template", e.target.value)}>
                     {TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                   </select>
                 </label>
                 <label className="azg-field">
-                  <span>Detailgrad</span>
+                  <span>{tr("Detailgrad", "Level of detail")}</span>
                   <select value={String(pins.points ?? 4)} onChange={(e) => setPin("points", Number(e.target.value))}>
                     {DETAIL_LEVELS.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
                   </select>
                 </label>
                 <label className="azg-field">
-                  <span>Kulturkreis der Namen</span>
+                  <span>{tr("Kulturkreis der Namen", "Naming cultures")}</span>
                   <select value={String(pins.culturesSet ?? "")} onChange={(e) => setPin("culturesSet", e.target.value)}>
                     {CULTURE_SETS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                   </select>
@@ -477,37 +495,37 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
                 {NUMBER_PINS.map((n) => (
                   <label key={n.key} className="azg-field azg-half">
                     <span>{n.label}</span>
-                    <input type="number" inputMode="numeric" min={n.min} max={n.max} value={numPin(n.key)} placeholder="zufällig"
+                    <input type="number" inputMode="numeric" min={n.min} max={n.max} value={numPin(n.key)} placeholder={tr("zufällig", "random")}
                       onChange={(e) => setPin(n.key, e.target.value === "" ? "" : Math.max(n.min, Math.min(n.max, Math.round(Number(e.target.value)))))} />
                   </label>
                 ))}
                 <label className="azg-field">
-                  <span>Kartenstil der neuen Karte</span>
+                  <span>{tr("Kartenstil der neuen Karte", "Style for the new map")}</span>
                   <select value={genStyle ?? ""} onChange={(e) => { setGenStyle(e.target.value || undefined); setCustomized(true); }}>
-                    <option value="">Aktuellen Stil behalten</option>
+                    <option value="">{tr("Aktuellen Stil behalten", "Keep current style")}</option>
                     {STYLE_PRESETS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
                 </label>
               </div>
-              <Group label="Welt einstellen">{CREATE_ADVANCED_TOOLS.map(toolButton)}</Group>
+              <Group label={tr("Welt einstellen", "World settings")}>{CREATE_ADVANCED_TOOLS.map(toolButton)}</Group>
               {canPreset ? (
                 <div className="azg-group">
-                  <h4>Als eigene Vorlage sichern</h4>
+                  <h4>{tr("Als eigene Vorlage sichern", "Save as custom preset")}</h4>
                   <div className="azg-row">
-                    <input value={presetName} placeholder="Name der Vorlage" aria-label="Name der Vorlage" onChange={(e) => setPresetName(e.target.value)} />
-                    <button type="button" onClick={() => void savePreset()}>Sichern</button>
+                    <input value={presetName} placeholder={tr("Name der Vorlage", "Preset name")} aria-label={tr("Name der Vorlage", "Preset name")} onChange={(e) => setPresetName(e.target.value)} />
+                    <button type="button" onClick={() => void savePreset()}>{tr("Sichern", "Save")}</button>
                   </div>
                 </div>
-              ) : signedIn ? <p className="muted azg-hint">Vorlagen einer Kampagne sichert nur der DM.</p>
-                : <p className="muted azg-hint">Melde dich an, um eigene Vorlagen zu sichern.</p>}
+              ) : signedIn ? <p className="muted azg-hint">{tr("Vorlagen einer Kampagne sichert nur der DM.", "Only the DM can save campaign presets.")}</p>
+                : <p className="muted azg-hint">{tr("Melde dich an, um eigene Vorlagen zu sichern.", "Sign in to save custom presets.")}</p>}
             </details>
           </div>
         )}
 
         {section === "layers" && (
           <div className="azg-sec">
-            <div className="azg-group" role="group" aria-label="Ansicht">
-              <h4>Ansicht</h4>
+            <div className="azg-group" role="group" aria-label={tr("Ansicht", "View")}>
+              <h4>{tr("Ansicht", "View")}</h4>
               <div className="azg-views">
                 {LAYER_PRESETS.map((p) => (
                   <button key={p.id} type="button" className="azg-view" aria-pressed={activeLayerPreset === p.id} disabled={!ready} title={p.hint}
@@ -517,19 +535,19 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
             </div>
             {LAYER_GROUPS.map((g) => <Group key={g.id} label={g.label}>{g.layers.map(layerButton)}</Group>)}
             <details className="azg-more">
-              <summary>Erweitert</summary>
-              <Group label="Weitere Ebenen">{ADVANCED_LAYERS.map(layerButton)}</Group>
-              <Group label="Anordnung">{toolButton(LAYER_ORDER)}</Group>
+              <summary>{tr("Erweitert", "Advanced")}</summary>
+              <Group label={tr("Weitere Ebenen", "More layers")}>{ADVANCED_LAYERS.map(layerButton)}</Group>
+              <Group label={tr("Anordnung", "Order")}>{toolButton(LAYER_ORDER)}</Group>
             </details>
           </div>
         )}
 
         {section === "edit" && (
           <div className="azg-sec">
-            <p className="muted azg-hint">Jeder Knopf öffnet den passenden Editor auf der Karte.</p>
+            <p className="muted azg-hint">{tr("Jeder Knopf öffnet den passenden Editor auf der Karte.", "Each button opens the corresponding editor on the map.")}</p>
             {EDIT_GROUPS.map((g) => <Group key={g.id} label={g.label}>{g.tools.map(toolButton)}</Group>)}
             <details className="azg-more">
-              <summary>Erweitert</summary>
+              <summary>{tr("Erweitert", "Advanced")}</summary>
               {ADVANCED_EDIT_GROUPS.map((g) => <Group key={g.id} label={g.label}>{g.tools.map(toolButton)}</Group>)}
             </details>
           </div>
@@ -537,12 +555,12 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
 
         {section === "style" && (
           <div className="azg-sec">
-            <div className="azg-group" role="radiogroup" aria-label="Kartenstil">
-              <h4>Kartenstil</h4>
+            <div className="azg-group" role="radiogroup" aria-label={tr("Kartenstil", "Map style")}>
+              <h4>{tr("Kartenstil", "Map style")}</h4>
               <div className="azg-styles">
                 {STYLE_PRESETS.map((s) => (
                   <button key={s.id} type="button" role="radio" aria-checked={style === s.id} className="azg-style" disabled={!ready || !!busy}
-                    onClick={() => void act((w) => applyStyle(w, s.id), "Stil wird angewendet …")}>
+                    onClick={() => void act((w) => applyStyle(w, s.id), ["Stil wird angewendet …", "Applying style …"])}>
                     <img src={stylePreview(s.id)} alt="" loading="lazy" />
                     <span>{s.label}</span>
                   </button>
@@ -550,10 +568,10 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
               </div>
             </div>
             <details className="azg-more">
-              <summary>Details</summary>
-              <p className="muted azg-hint">Farben, Linien und Schriften jedes Kartenelements einzeln einstellen.</p>
+              <summary>{tr("Details", "Details")}</summary>
+              <p className="muted azg-hint">{tr("Farben, Linien und Schriften jedes Kartenelements einzeln einstellen.", "Adjust colors, lines and fonts for each map element.")}</p>
               <div className="azg-chips">
-                <button type="button" className="azg-tool" disabled={!ready} onClick={openStyleEditor}>Stil-Editor öffnen</button>
+                <button type="button" className="azg-tool" disabled={!ready} onClick={openStyleEditor}>{tr("Stil-Editor öffnen", "Open style editor")}</button>
                 {STYLE_DETAIL_TOOLS.map(toolButton)}
               </div>
             </details>
@@ -563,34 +581,34 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
         {section === "campaign" && (
           <div className="azg-sec">
             {!signedIn && user !== undefined && (
-              <p className="azg-note">Zum Speichern und Laden <Link to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}>anmelden</Link>. Export funktioniert auch ohne Konto.</p>
+              <p className="azg-note"><Link to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`}>{tr("Zum Speichern und Laden anmelden", "Sign in to save and load maps")}</Link>{tr(". Export funktioniert auch ohne Konto.", ". You can export without an account.")}</p>
             )}
             <div className="azg-group">
-              <h4>Speichern</h4>
+              <h4>{tr("Speichern", "Save")}</h4>
               <div className="azg-fields">
                 <label className="azg-field">
-                  <span>Name der Karte</span>
-                  <input value={name} placeholder={info.world || "Name der Karte"} onChange={(e) => setName(e.target.value)} />
+                  <span>{tr("Name der Karte", "Map name")}</span>
+                  <input value={name} placeholder={info.world || tr("Name der Karte", "Map name")} onChange={(e) => setName(e.target.value)} />
                 </label>
                 <label className="azg-field">
-                  <span>Speichern in</span>
+                  <span>{tr("Speichern in", "Save to")}</span>
                   <select value={sel} onChange={(e) => { setSel(e.target.value); setAsNew(false); }} disabled={!signedIn}>
-                    <option value={ME}>Meine Karten</option>
-                    {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.ownerId === uid ? " (DM)" : ""}</option>)}
+                    <option value={ME}>{tr("Meine Karten", "My maps")}</option>
+                    {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}{c.ownerId === uid ? tr(" (DM)", " (DM)") : ""}</option>)}
                   </select>
                 </label>
               </div>
               {isDm && (
                 <label className="azg-switch">
                   <input type="checkbox" checked={visible} onChange={(e) => void changeVisible(e.target.checked)} />
-                  <span>Für Spieler sichtbar</span>
+                  <span>{tr("Für Spieler sichtbar", "Visible to players")}</span>
                 </label>
               )}
-              {sel !== ME && !isDm && signedIn && <p className="muted azg-hint">Deine Karte bleibt verborgen, bis der DM sie für alle freigibt.</p>}
+              {sel !== ME && !isDm && signedIn && <p className="muted azg-hint">{tr("Deine Karte bleibt verborgen, bis der DM sie für alle freigibt.", "Your map stays hidden until the DM shares it with everyone.")}</p>}
               {canOverwrite && (
                 <label className="azg-switch">
                   <input type="checkbox" checked={asNew} onChange={(e) => setAsNew(e.target.checked)} />
-                  <span>Als neue Karte anlegen</span>
+                  <span>{tr("Als neue Karte anlegen", "Save as new map")}</span>
                 </label>
               )}
               <button type="button" className="primary azg-go" disabled={!ready || !signedIn || !!busy} onClick={() => void save()}>{saveLabel}</button>
@@ -598,15 +616,15 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
 
             {signedIn && (
               <div className="azg-group">
-                <h4>Laden aus „{targetLabel}“</h4>
-                {maps === null ? <p className="muted azg-hint">Karten werden geladen …</p>
-                  : maps.length === 0 ? <p className="muted azg-hint">Hier sind noch keine Weltkarten gespeichert.</p>
+                <h4>{tr(`Laden aus „${targetLabel}“`, `Load from “${targetLabel}”`)}</h4>
+                {maps === null ? <p className="muted azg-hint">{tr("Karten werden geladen …", "Loading maps …")}</p>
+                  : maps.length === 0 ? <p className="muted azg-hint">{tr("Hier sind noch keine Weltkarten gespeichert.", "No world maps saved here yet.")}</p>
                   : (
                     <div className="azg-maps">
                       {maps.map((m) => (
                         <button key={m.id} type="button" className={`azg-map${loaded?.id === m.id ? " current" : ""}`} onClick={() => void loadMap(sel, m.id)} disabled={!!busy || !ready}>
                           {m.previewDataUrl ? <img src={m.previewDataUrl} alt="" /> : <span className="azg-map-ph" />}
-                          <span><strong>{m.name}</strong><small>{fmtDate(m.updatedAt ?? m.createdAt)}{m.visibleToPlayers ? " · für Spieler sichtbar" : ""}</small></span>
+                          <span><strong>{m.name}</strong><small>{fmtDate(m.updatedAt ?? m.createdAt)}{m.visibleToPlayers ? tr(" · für Spieler sichtbar", " · visible to players") : ""}</small></span>
                         </button>
                       ))}
                     </div>
@@ -615,14 +633,14 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
             )}
 
             <div className="azg-group">
-              <h4>Export</h4>
+              <h4>{tr("Export", "Export")}</h4>
               <div className="azg-chips">
-                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("png")}>Bild (PNG)</button>
-                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("svg")}>Vektor (SVG)</button>
-                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("map")}>Kartendatei (.map)</button>
+                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("png")}>{tr("Bild (PNG)", "Image (PNG)")}</button>
+                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("svg")}>{tr("Vektor (SVG)", "Vector (SVG)")}</button>
+                <button type="button" className="azg-tool" disabled={!ready || !!busy} onClick={() => doExport("map")}>{tr("Kartendatei (.map)", "Map file (.map)")}</button>
               </div>
               <details className="azg-more">
-                <summary>Erweitert</summary>
+                <summary>{tr("Erweitert", "Advanced")}</summary>
                 <div className="azg-chips">{toolButton(EXPORT_DIALOG)}{toolButton(IMPORT_FILE)}</div>
               </details>
             </div>
@@ -630,17 +648,17 @@ export default function AzgaarMap({ campaignId, mapId, onBack }: { campaignId?: 
         )}
 
         <p className="azg-credit">
-          Kartengenerator: <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">Azgaar's Fantasy Map Generator</a> {AZGAAR_VERSION} von Max Haniyeu (Azgaar)
-          {" · "}<a href="/azgaar/LICENSE" target="_blank" rel="noreferrer">MIT-Lizenz</a>
+          {tr("Kartengenerator:", "Map generator:")} <a href="https://github.com/Azgaar/Fantasy-Map-Generator" target="_blank" rel="noreferrer">Azgaar's Fantasy Map Generator</a> {AZGAAR_VERSION} {tr("von", "by")} Max Haniyeu (Azgaar)
+          {" · "}<a href="/azgaar/LICENSE" target="_blank" rel="noreferrer">{tr("MIT-Lizenz", "MIT license")}</a>
         </p>
       </aside>
 
       <div className="azg-stage">
-        <iframe ref={frame} className="azg-frame" src={SRC} title="Weltkarte (Azgaar's Fantasy Map Generator)"
+        <iframe ref={frame} className="azg-frame" src={SRC} title={tr("Weltkarte (Azgaar's Fantasy Map Generator)", "World map (Azgaar's Fantasy Map Generator)")}
           allow="fullscreen; clipboard-write" onLoad={onFrameLoad} />
-        {busy && <div className="azg-busy" aria-live="polite"><span className="azg-spinner" />{busy}</div>}
+        {busy && <div className="azg-busy" aria-live="polite"><span className="azg-spinner" />{tr(...busy)}</div>}
         {status && !busy && (
-          <p className={`azg-toast ${status.kind}`} role="status" onClick={() => setStatus(null)}>{status.text}</p>
+          <p className={`azg-toast ${status.kind}`} role="status" onClick={() => setStatus(null)}>{status.text()}</p>
         )}
       </div>
     </div>

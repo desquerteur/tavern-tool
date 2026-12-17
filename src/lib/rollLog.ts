@@ -1,6 +1,7 @@
 // Campaign roll log: every roll made while a campaign is in context is appended to
 // campaigns/{cid}/rollLog (firestore.rules: create own entries only, no update, DM deletes).
 // Rolls are computed in the browser (no Cloud Functions on Spark), so the log is a record, not proof.
+import { tr } from "../i18n/locale";
 import {
   addDoc, collection, deleteDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, Timestamp, where,
 } from "firebase/firestore";
@@ -28,9 +29,20 @@ export interface RollLogEntry {
 }
 
 export const KIND_LABELS: Record<RollKind, string> = {
-  tray: "Würfelschale", attack: "Angriff", damage: "Schaden", skill: "Fertigkeit", save: "Rettungswurf",
-  ability: "Attributswurf", initiative: "Initiative", spell: "Zauber", builder: "Charaktererstellung",
-  levelup: "Level Up", gold: "Startgold", hp: "Hit Points", deathsave: "Todesrettungswurf", other: "Sonstiges",
+  get tray() { return tr("Würfelschale", "Dice tray"); },
+  get attack() { return tr("Angriff", "Attack"); },
+  get damage() { return tr("Schaden", "Damage"); },
+  get skill() { return tr("Fertigkeit", "Skill"); },
+  get save() { return tr("Rettungswurf", "Saving throw"); },
+  get ability() { return tr("Attributswurf", "Ability check"); },
+  get initiative() { return tr("Initiative", "Initiative"); },
+  get spell() { return tr("Zauber", "Spell"); },
+  get builder() { return tr("Charaktererstellung", "Character creation"); },
+  get levelup() { return tr("Stufenaufstieg", "Level up"); },
+  get gold() { return tr("Startgold", "Starting gold"); },
+  get hp() { return tr("Trefferpunkte", "Hit points"); },
+  get deathsave() { return tr("Todesrettungswurf", "Death saving throw"); },
+  get other() { return tr("Sonstiges", "Other"); },
 };
 
 // ---- Roll context: which campaign/character the current page belongs to ----

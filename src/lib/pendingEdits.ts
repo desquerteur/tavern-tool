@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { LARGE_ACTIVE, largeForm } from "../rules/largeForm";
 import { classTools, humanOriginProblem } from "../rules/humanOrigin";
 import { checkSkilled, lessonInput, LESSON_SKILLED } from "../rules/skilled";
@@ -42,12 +43,12 @@ export function sameValue(a: unknown, b: unknown): boolean {
 }
 
 const deletableKeys = ["humanOriginFeat", "backgroundSkills", "customBackground", "subclass", "sporesPackId", "abilitySlots", "abilityRolls", "rollScope", "landTerrain", "landBonusCantrip", "landRestCampaign", "loreSpells", "savantSpells", "magicInitiate", "weaponMasteries"];
-const invalidEdit = () => new Error("Der Änderungsantrag enthält ungültige Felder.");
+const invalidEdit = () => new Error(tr("Der Änderungsantrag enthält ungültige Felder.", "The change request contains invalid fields."));
 
 export function reviewedPendingEdit(current: Character | undefined, reviewed: PendingEdit): PendingEdit {
   const request = current?.pendingEdit;
   if (!request || !sameValue(request, reviewed)) {
-    throw new Error("Der Änderungsantrag ist nicht mehr aktuell.");
+    throw new Error(tr("Der Änderungsantrag ist nicht mehr aktuell.", "This change request is out of date."));
   }
   return request;
 }
@@ -56,7 +57,7 @@ export function reviewedPendingEdit(current: Character | undefined, reviewed: Pe
 export function pendingEditFields(current: Character, reviewed: PendingEdit, ownerUid: string, rules?: RulesEngine): Record<string, unknown> {
   const request = reviewedPendingEdit(current, reviewed);
   // Only the guided level-up can change a multiclass build. Rejection must remain available.
-  if (current.progression !== undefined) throw new Error("Dieser Antrag ist nach dem Multiclass-Aufstieg veraltet. Bitte ablehnen.");
+  if (current.progression !== undefined) throw new Error(tr("Dieser Antrag ist nach dem Stufenaufstieg mit Klassenkombination veraltet. Bitte lehne ihn ab.", "This request is out of date after a multiclass level-up. Please reject it."));
   if (request.by !== ownerUid || !Number.isFinite(request.at) || !isMap(request.changes)) throw invalidEdit();
   const entries = Object.entries(request.changes);
   if (!entries.length || entries.some(([key, value]) => !PENDING_EDIT_KEYS.includes(key) || value === undefined

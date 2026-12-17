@@ -1,3 +1,4 @@
+import { tr } from "../../i18n/locale";
 // Rules 2024: System Reference Document 5.2 by Wizards of the Coast LLC, licensed under CC-BY-4.0
 // (https://creativecommons.org/licenses/by/4.0/legalcode). Wraps the SRD 5.2 data the app was built on
 // (src/data/srd.ts, progression.ts, spells.json); condition summaries are our own German wording.
@@ -56,7 +57,7 @@ const CONDITIONS = [
 
 export const rules2024: RulesEngine = {
   id: "5e-2024",
-  label: "Regeln 2024 (SRD 5.2)",
+  get label() { return tr("Regeln 2024 (SRD 5.2)", "Rules 2024 (SRD 5.2)"); },
   short: "2024",
   srd: "SRD 5.2",
   speciesLabel: "Spezies",

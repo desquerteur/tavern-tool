@@ -1,6 +1,9 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import { validCustomSheet } from "../rules/customBackground";
 import { revisedLandTrack } from "../rules/druidLand";
-import { getRuleset, loadRules, meetsMulticlass } from "../rules";
+import { getRules, getRuleset, loadRules, meetsMulticlass } from "../rules";
+import { BACKGROUNDS_2014, CLASSES_2014, RACES_2014 } from "../rules/2014/data";
 import { MULTICLASS_REQ } from "../rules/common";
 import { classLevels, type AdvancementPolicy } from "../rules/multiclass";
 import { hasPact, mixedDiceRest, rechargeLong, rechargeShort, tirelessRest } from "../rules/sheetProgression";
@@ -13,6 +16,24 @@ import { db } from "./firebase";
 import type { Campaign, Character, SavedMap } from "./types";
 import { getClass } from "../data/srd";
 import type { CoinLogEntry } from "./coins";
+
+type CampaignErrorCode = "campaign" | "class" | "progression" | "invite" | "attachment" | "request";
+
+/** Keep Error.message for existing callers, but let open views re-render in the current locale. */
+export class CampaignError extends Error {
+  readonly code: CampaignErrorCode;
+  readonly describe: () => string;
+  constructor(code: CampaignErrorCode, describe: () => string) {
+    super(describe());
+    this.code = code;
+    this.describe = describe;
+  }
+}
+
+/** Only display known application errors, never SDK diagnostics. */
+export function campaignError(error: unknown): string | undefined {
+  return error instanceof CampaignError ? error.describe() : undefined;
+}
 
 /**
  * A character attached to a campaign. level/className/species are a snapshot taken when attaching,
@@ -91,9 +112,9 @@ export const DEFAULT_SETTINGS: CampaignSettings = {
 export type RestVariant = "standard" | "gritty" | "heroic";
 /** SRD rest variants: Standard 1 h / 8 h, Gritty Realism 8 h / 7 days, Epic Heroism 5 min / 1 h. */
 export const REST_VARIANTS: Record<RestVariant, { label: string; shortHours: number; longHours: number; text: string }> = {
-  standard: { label: "Standard", shortHours: 1, longHours: 8, text: "Short Rest 1 Stunde · Long Rest 8 Stunden" },
-  gritty: { label: "Gritty Realism", shortHours: 8, longHours: 168, text: "Short Rest 8 Stunden · Long Rest 7 Tage" },
-  heroic: { label: "Epic Heroism", shortHours: 1 / 12, longHours: 1, text: "Short Rest 5 Minuten · Long Rest 1 Stunde" },
+  standard: { get label() { return tr("Standard", "Standard"); }, shortHours: 1, longHours: 8, get text() { return tr("Kurze Rast: 1 Stunde · Lange Rast: 8 Stunden", "Short rest: 1 hour · Long rest: 8 hours"); } },
+  gritty: { get label() { return tr("Harter Realismus", "Gritty realism"); }, shortHours: 8, longHours: 168, get text() { return tr("Kurze Rast: 8 Stunden · Lange Rast: 7 Tage", "Short rest: 8 hours · Long rest: 7 days"); } },
+  heroic: { get label() { return tr("Epischer Heldenmut", "Epic heroism"); }, shortHours: 1 / 12, longHours: 1, get text() { return tr("Kurze Rast: 5 Minuten · Lange Rast: 1 Stunde", "Short rest: 5 minutes · Long rest: 1 hour"); } },
 };
 
 export const settingsOf = (c: Pick<CampaignDoc, "settings" | "allowHomebrew" | "level">): CampaignSettings => {
@@ -187,7 +208,7 @@ export type CampaignMap = Omit<SavedMap, "kind"> & {
   createdBy?: string;
 };
 
-const displayName = (u: User) => u.displayName ?? "Unbekannt";
+const displayName = (u: User) => u.displayName ?? tr("Unbekannt", "Unknown");
 const ref = (id: string) => doc(db, "campaigns", id);
 
 export const watchMyCampaigns = (uid: string, cb: (list: CampaignDoc[]) => void, onError: (e: Error) => void) =>
@@ -332,9 +353,9 @@ function refreshInvitePlayerCount(id: string) {
 /** Join with a link token (firestore.rules: only adding yourself, current token, link on, not expired). */
 export async function joinWithToken(token: string, user: User) {
   const card = await getInviteCard(token);
-  if (!card) throw new Error("Dieser Einladungslink ist ungültig oder wurde ersetzt.");
-  if (!card.active) throw new Error("Der DM hat den Einladungslink ausgeschaltet.");
-  if (inviteExpired(card)) throw new Error("Dieser Einladungslink ist abgelaufen.");
+  if (!card) throw new CampaignError("invite", () => tr("Dieser Einladungslink ist ungültig oder wurde ersetzt.", "This invite link is invalid or has been replaced."));
+  if (!card.active) throw new CampaignError("invite", () => tr("Der DM hat den Einladungslink ausgeschaltet.", "The DM has disabled the invite link."));
+  if (inviteExpired(card)) throw new CampaignError("invite", () => tr("Dieser Einladungslink ist abgelaufen.", "This invite link has expired."));
   try {
     await updateDoc(ref(card.campaignId), {
       members: arrayUnion(user.uid), [`memberNames.${user.uid}`]: displayName(user), joinToken: token,
@@ -342,7 +363,7 @@ export async function joinWithToken(token: string, user: User) {
   } catch {
     // Already a member? Then reading works and joining is not needed.
     const snap = await getDoc(ref(card.campaignId)).catch(() => null);
-    if (!snap?.exists()) throw new Error("Beitritt nicht möglich – der Link ist nicht mehr gültig.");
+    if (!snap?.exists()) throw new CampaignError("invite", () => tr("Beitritt nicht möglich – der Link ist nicht mehr gültig.", "Can’t join – the link is no longer valid."));
   }
   // A refresh failure must not report a committed membership as a failed join.
   await refreshInvitePlayerCount(card.campaignId).catch(() => {});
@@ -393,7 +414,7 @@ export const refFromCharacter = (uid: string, c: Character & { id: string }): Ch
 export async function updateRefs(id: string, fn: (refs: CharacterRef[]) => CharacterRef[]) {
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref(id));
-    if (!snap.exists()) throw new Error("Kampagne nicht gefunden.");
+    if (!snap.exists()) throw new CampaignError("attachment", () => tr("Kampagne nicht gefunden.", "Campaign not found."));
     const refs = ((snap.data() as CampaignDoc).characterRefs ?? []) as CharacterRef[];
     tx.update(ref(id), { characterRefs: clean(fn(refs)) });
   });
@@ -405,9 +426,9 @@ export async function attachCharacter(id: string, r: CharacterRef) {
   await runTransaction(db, async tx => {
     const sheet = (await tx.get(target)).data() as Character | undefined;
     const camp = (await tx.get(ref(id))).data() as CampaignDoc | undefined;
-    if (!sheet || !camp) throw new Error("Charakter oder Kampagne nicht gefunden.");
-    if (getRuleset(sheet) !== getRuleset(camp.settings)) throw new Error("Regelwerke stimmen nicht überein. Erstelle einen passenden Charakter.");
-    if (sheet.campaignId && sheet.campaignId !== id) throw new Error("Dieser Charakter gehört bereits zu einer anderen Kampagne.");
+    if (!sheet || !camp) throw new CampaignError("attachment", () => tr("Charakter oder Kampagne nicht gefunden.", "Character or campaign not found."));
+    if (getRuleset(sheet) !== getRuleset(camp.settings)) throw new CampaignError("attachment", () => tr("Regelwerke stimmen nicht überein. Erstelle einen passenden Charakter.", "The rulesets don’t match. Create a character using the campaign rules."));
+    if (sheet.campaignId && sheet.campaignId !== id) throw new CampaignError("attachment", () => tr("Dieser Charakter gehört bereits zu einer anderen Kampagne.", "This character already belongs to another campaign."));
     assertCampaignClasses(sheet, settingsOf(camp));
     const refs = (camp.characterRefs ?? []).filter(x => x.uid !== r.uid || x.characterId !== r.characterId);
     refs.push(refFromCharacter(r.uid, { ...sheet, id: r.characterId }));
@@ -455,7 +476,7 @@ export async function copyCharacter(uid: string, c: Character & { id: string }) 
   const data: Record<string, unknown> = { ...c };
   delete data.id;
   for (const k of PLAY_STATE) delete data[k];
-  data.name = `${c.name} (Kopie)`;
+  data.name = tr(`${c.name} (Kopie)`, `${c.name} (copy)`);
   data.currentHp = c.maxHp;
   data.tempHp = 0;
   data.updatedAt = Date.now();
@@ -474,7 +495,7 @@ function campaignClassNames(ch: CampaignSheet): string[] {
   // Old imports used an array; never let an unrecognized row bypass the allowlist.
   const names = ch.classes.map(row => {
     const name = typeof row === "string" ? row : (row as { className?: string })?.className;
-    if (!name) throw new Error("Ungültige Klassenverteilung.");
+    if (!name) throw new CampaignError("progression", () => tr("Ungültige Klassenverteilung.", "Invalid class progression."));
     return name;
   });
   return [ch.className, ...names.filter(name => name !== ch.className)];
@@ -484,7 +505,7 @@ function classDifferences(names: string[], settings: AdvancementPolicy): string[
   // Validate request snapshots independently of the character (which a DM cannot yet read).
   if (!names.length || new Set(names).size !== names.length || names.some(name =>
     typeof name !== "string" || !name.trim() || (names.length > 1 && !Object.hasOwn(MULTICLASS_REQ, name)))) {
-    throw new Error("Ungültige Klassenverteilung.");
+    throw new CampaignError("progression", () => tr("Ungültige Klassenverteilung.", "Invalid class progression."));
   }
   const diffs = names.length > 1 && !settings.multiclass ? ["Multiclassing ist nicht erlaubt"] : [];
   for (const name of names) {
@@ -508,9 +529,66 @@ function sheetClassDifferences(ch: CampaignSheet, settings: AdvancementPolicy) {
   return diffs;
 }
 
-export function assertCampaignClasses(ch: CampaignSheet, settings: AdvancementPolicy) {
+export function assertCampaignClasses(ch: CampaignSheet, settings: AdvancementPolicy & Pick<CampaignSettings, "ruleset">) {
   const diffs = sheetClassDifferences(ch, settings);
-  if (diffs.length) throw new Error(diffs.join(" · "));
+  if (diffs.length) throw new CampaignError("class", () => diffs.map((diff) => campaignDifference(diff, settings.ruleset)).join(" · "));
+}
+
+const legacyOptions = { classes: CLASSES_2014, species: RACES_2014, backgrounds: BACKGROUNDS_2014 };
+
+/** A homebrew name may coincide with an unrelated rule label, e.g. a class named "Torch". */
+export function campaignOption(kind: keyof typeof legacyOptions, name: string, edition?: CampaignSettings["ruleset"]) {
+  const options = edition === "5e-2014" ? legacyOptions : getRules(edition);
+  return options[kind].some((option) => option.name === name) ? term(name, edition) : name;
+}
+
+/** Join requests store differences as German sentences. Translate only known formats at display time. */
+export function campaignDifference(diff: string, edition?: CampaignSettings["ruleset"]): string {
+  switch (diff) {
+    case "Multiclassing ist nicht erlaubt":
+      return tr("Klassenkombinationen sind nicht erlaubt", "Multiclassing is not allowed");
+    case "Die alte Klassenliste enthält keine gültige Stufenverteilung.":
+      return tr(diff, "The old class list has no valid level distribution.");
+    case "Ungültige Klassenverteilung.":
+      return tr(diff, "Invalid class progression.");
+    case "Regelwerke stimmen nicht überein – bitte einen neuen Charakter mit dem Kampagnenregelwerk erstellen.":
+      return tr(diff, "The rulesets don’t match. Create a new character using the campaign rules.");
+    case "Attributwerte wurden von Hand eingetragen":
+      return tr(diff, "Ability scores were entered manually");
+    case "Attributmethode unbekannt (Charakter aus einer älteren Version)":
+      return tr(diff, "Unknown ability score method (character from an older version)");
+    case "Eigener Hintergrund ist unvollständig oder ungültig":
+      return tr(diff, "Custom background is incomplete or invalid");
+  }
+  const level = /^Level (\d+) statt Kampagnenlevel (\d+)$/.exec(diff);
+  if (level) return tr(`Stufe ${level[1]} statt Kampagnenstufe ${level[2]}`, `Level ${level[1]} instead of campaign level ${level[2]}`);
+  const unmet = /^Attributvoraussetzungen fehlen: (.+)$/.exec(diff);
+  if (unmet) {
+    const classes = unmet[1].split(", ").map((name) => campaignOption("classes", name, edition)).join(", ");
+    return tr(`Attributvoraussetzungen fehlen: ${classes}`, `Ability score prerequisites not met: ${classes}`);
+  }
+  const denied = /^Klasse (.+) ist in dieser Kampagne nicht erlaubt$/.exec(diff);
+  if (denied) {
+    const name = campaignOption("classes", denied[1], edition);
+    return tr(`Klasse ${name} ist in dieser Kampagne nicht erlaubt`, `The ${name} class is not allowed in this campaign`);
+  }
+  const method = /^Attributmethode (Standard Array|Point Buy|Würfeln) ist nicht erlaubt$/.exec(diff);
+  if (method) {
+    const name = method[1] === "Standard Array" ? tr("Standardwerte", "standard array")
+      : method[1] === "Point Buy" ? tr("Punktekauf", "point buy") : tr("Würfeln", "rolling");
+    return tr(`Attributmethode ${name} ist nicht erlaubt`, `Ability score method not allowed: ${name}`);
+  }
+  const option = /^(Spezies|Hintergrund) (.+) ist (nicht erlaubt|kein SRD-Inhalt \(Homebrew aus\))$/.exec(diff);
+  if (option) {
+    const kind = option[1] === "Spezies" ? (edition === "5e-2014" ? tr("Volk", "Race") : tr("Spezies", "Species")) : tr("Hintergrund", "Background");
+    if (option[3] === "nicht erlaubt") {
+      const name = campaignOption(option[1] === "Spezies" ? "species" : "backgrounds", option[2], edition);
+      return tr(`${kind} ${name} ist nicht erlaubt`, `${kind} not allowed: ${name}`);
+    }
+    return tr(`${kind} ${option[2]} ist kein SRD-Inhalt (eigene Inhalte deaktiviert)`,
+      `${kind} outside the SRD: ${option[2]} (homebrew disabled)`);
+  }
+  return diff;
 }
 
 const METHOD_FROM_CHAR: Record<string, AbilityMethod> = { array: "standard", standard: "standard", pointbuy: "pointbuy", roll: "roll" };
@@ -591,11 +669,11 @@ export async function decideRequest(cid: string, id: string, status: "approved" 
     if (status === "approved") {
       const request = (await tx.get(target)).data() as JoinRequest | undefined;
       const camp = (await tx.get(ref(cid))).data() as CampaignDoc | undefined;
-      if (!request?.className || !camp) throw new Error("Anfrage oder Kampagne nicht gefunden.");
+      if (!request?.className || !camp) throw new CampaignError("request", () => tr("Anfrage oder Kampagne nicht gefunden.", "Request or campaign not found."));
       const names = request.classNames ?? [request.className];
-      if (!Array.isArray(names) || names[0] !== request.className) throw new Error("Ungültige Klassenverteilung.");
+      if (!Array.isArray(names) || names[0] !== request.className) throw new CampaignError("progression", () => tr("Ungültige Klassenverteilung.", "Invalid class progression."));
       const diffs = classDifferences(names, settingsOf(camp));
-      if (diffs.length) throw new Error(diffs.join(" · ") + ". Bitte zuerst die Kampagnenregeln anpassen.");
+      if (diffs.length) throw new CampaignError("class", () => diffs.map((diff) => campaignDifference(diff, camp.settings?.ruleset)).join(" · ") + tr(". Bitte zuerst die Kampagnenregeln anpassen.", ". Adjust the campaign rules first."));
     }
     tx.update(target, { status, decidedAt: Date.now(), note });
   });
@@ -817,8 +895,8 @@ export const DEMO_ID = "demo";
 export const DEMO_DM = "demo-dm";
 export const DEMO_CAMPAIGN: CampaignDoc = {
   id: DEMO_ID,
-  name: "Die Ruinen von Schattenfels",
-  description: "Eine Gruppe Abenteurer erkundet die vergessene Zwergenfestung unter dem Schattenfels – Gerüchte sprechen von einem erwachten Drachen.",
+  get name() { return tr("Die Ruinen von Schattenfels", "The Ruins of Shadowrock"); },
+  get description() { return tr("Eine Gruppe Abenteurer erkundet die vergessene Zwergenfestung unter dem Schattenfels – Gerüchte sprechen von einem erwachten Drachen.", "A band of adventurers explores the forgotten dwarven fortress beneath Shadowrock. Rumor has it that a dragon has awakened."); },
   ownerId: DEMO_DM,
   members: [DEMO_DM, "demo-p1", "demo-p2", "demo-p3", "demo-p4"],
   memberNames: { [DEMO_DM]: "Mira", "demo-p1": "Jonas", "demo-p2": "Lea", "demo-p3": "Felix", "demo-p4": "Sara" },
@@ -832,22 +910,22 @@ export const DEMO_CAMPAIGN: CampaignDoc = {
   level: 5,
   activeMapId: "m1",
   settings: { ...DEFAULT_SETTINGS, startLevel: 3, multiclass: true, rest: { ...DEFAULT_SETTINGS.rest, playersMayRest: false } },
-  notes: "Sitzung 4: Die Gruppe hat das Tor der Festung geöffnet.\n- NSC: Bruder Aldric (Händler, misstrauisch)\n- Quest: Finde den Runenschlüssel\n- Loot: 120 gp, Heiltrank ×2",
+  get notes() { return tr("Sitzung 4: Die Gruppe hat das Tor der Festung geöffnet.\n- NSC: Bruder Aldric (Händler, misstrauisch)\n- Auftrag: Finde den Runenschlüssel\n- Beute: 120 GM, 2 Heiltränke", "Session 4: The party opened the fortress gate.\n- NPC: Brother Aldric (merchant, suspicious)\n- Quest: Find the rune key\n- Loot: 120 gp, 2 potions of healing"); },
 };
 export const DEMO_INVENTORY: PartyInventory = {
   items: [
-    { id: "i1", name: "Potion of Healing", qty: 3, weight: 0.5, notes: "2d4 + 2 HP", holder: "party" },
-    { id: "i2", name: "Rope, Hempen (50 feet)", qty: 1, weight: 10, notes: "", holder: "demo-p1" },
-    { id: "i3", name: "Runenschlüssel (Fragment)", qty: 1, notes: "Questgegenstand – leuchtet bei Zwergenrunen", holder: "demo-p2" },
-    { id: "i4", name: "Thieves' Tools", qty: 1, weight: 1, notes: "", holder: "demo-p3" },
-    { id: "i5", name: "Torch", qty: 6, weight: 1, notes: "", holder: "party" },
+    { id: "i1", get name() { return tr("Heiltrank", "Potion of Healing"); }, qty: 3, weight: 0.5, get notes() { return tr("2W4 + 2 TP", "2d4 + 2 HP"); }, holder: "party" },
+    { id: "i2", get name() { return tr("Hanfseil (50 Fuß)", "Hempen rope (50 feet)"); }, qty: 1, weight: 10, notes: "", holder: "demo-p1" },
+    { id: "i3", get name() { return tr("Runenschlüssel (Fragment)", "Rune key (fragment)"); }, qty: 1, get notes() { return tr("Questgegenstand – leuchtet bei Zwergenrunen", "Quest item – glows near dwarven runes"); }, holder: "demo-p2" },
+    { id: "i4", get name() { return tr("Diebeswerkzeug", "Thieves’ tools"); }, qty: 1, weight: 1, notes: "", holder: "demo-p3" },
+    { id: "i5", get name() { return tr("Fackel", "Torch"); }, qty: 6, weight: 1, notes: "", holder: "party" },
   ],
   coins: { cp: 34, sp: 120, ep: 0, gp: 245, pp: 3 },
 };
 export const DEMO_MAPS: CampaignMap[] = [
-  { id: "m1", name: "Festungstor – Ebene 1", kind: "dungeon", seed: "schattenfels",
+  { id: "m1", get name() { return tr("Festungstor – Ebene 1", "Fortress gate – Level 1"); }, kind: "dungeon", seed: "schattenfels",
     data: JSON.stringify({ seed: "schattenfels", width: 48, height: 32, rooms: 9, theme: "dungeon" }), createdAt: 2, visibleToPlayers: true },
-  { id: "m2", name: "Die Taverne zum Krummen Krug", kind: "dungeon", seed: "krug",
+  { id: "m2", get name() { return tr("Die Taverne zum Krummen Krug", "The Crooked Tankard Tavern"); }, kind: "dungeon", seed: "krug",
     data: JSON.stringify({ seed: "krug", width: 30, height: 22, rooms: 4, theme: "tavern" }), createdAt: 1 },
-  { id: "m3", name: "Weltkarte Nordlande", kind: "azgaar", seed: "424242", createdAt: 0, visibleToPlayers: true },
+  { id: "m3", get name() { return tr("Weltkarte Nordlande", "World map of the Northlands"); }, kind: "azgaar", seed: "424242", createdAt: 0, visibleToPlayers: true },
 ];

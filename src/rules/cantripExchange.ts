@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { Character } from "../lib/types";
 import { projectClass } from "./multiclass";
 import { subclassSpellBenefits } from "./subclassSpells";
@@ -33,6 +34,6 @@ export function checkCantripAdvance(rules: RulesEngine, current: Character, patc
   const added = final.filter(n => rules.getSpell(n)?.level === 0 && !known.includes(n));
   if (after.level !== before.level + 1 || !canExchangeCantrip(rules, name, before.level)
     || removed.length !== 1 || !added.some(n => rules.getSpell(n)?.classes.includes(name) && !benefits.prepared.has(n))) {
-    throw new Error("Ungültiger Cantrip-Tausch für diese Klassenstufe.");
+    throw new Error(tr("Ungültiger Zaubertricktausch für diese Klassenstufe.", "Invalid cantrip swap for this class level."));
   }
 }

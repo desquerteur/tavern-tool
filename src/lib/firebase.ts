@@ -1,8 +1,10 @@
+import { getLocale, localeStore, tr } from "../i18n/locale";
 import { initializeApp } from "firebase/app";
 import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
+  onAuthStateChanged,
   GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -18,7 +20,8 @@ import { firebaseConfig } from "../firebaseConfig";
 const useEmulator = import.meta.env.DEV && import.meta.env.VITE_USE_EMULATOR === "1";
 export const app = initializeApp(useEmulator ? { ...firebaseConfig, projectId: "demo-tavern", apiKey: "demo-key" } : firebaseConfig);
 export const auth = getAuth(app);
-auth.languageCode = "de";
+auth.languageCode = getLocale();
+localeStore.subscribe(() => { auth.languageCode = getLocale(); });
 export const db = getFirestore(app);
 
 // Local testing: VITE_USE_EMULATOR=1 npx vite  (emulators: auth 9099, firestore 8089; other ports via
@@ -29,6 +32,8 @@ if (useEmulator) {
   connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, { disableWarnings: true });
   connectFirestoreEmulator(db, "127.0.0.1", fsPort);
 }
+
+onAuthStateChanged(auth, user => localeStore.identify(user?.uid ?? null));
 
 /** Google popup sign-in (kept for existing callers; the top bar links to /login instead). */
 export const login = () => signInWithPopup(auth, new GoogleAuthProvider());
@@ -72,8 +77,8 @@ export function loginMethods(user: User) {
     if (p.providerId === "password") {
       const phone = phoneFromEmail(p.email);
       return phone
-        ? { id: "phone" as const, label: "Telefon + Passwort", detail: formatPhone(phone) }
-        : { id: "email" as const, label: "E-Mail + Passwort", detail: p.email ?? "" };
+        ? { id: "phone" as const, label: tr("Telefon + Passwort", "Phone + password"), detail: formatPhone(phone) }
+        : { id: "email" as const, label: tr("E-Mail + Passwort", "Email + password"), detail: p.email ?? "" };
     }
     return { id: "other" as const, label: p.providerId, detail: p.email ?? "" };
   });
@@ -115,32 +120,32 @@ export async function registerPhone(e164: string, password: string, displayName?
 
 export const loginPhone = (e164: string, password: string) => signInWithEmailAndPassword(auth, phoneToEmail(e164), password);
 
-/** German message for Firebase auth error codes. */
+/** Localized message for Firebase auth error codes. */
 export function authError(e: unknown, ctx: "email" | "phone" = "email"): string {
   const code = (e as { code?: string })?.code ?? "";
-  const who = ctx === "phone" ? "Telefonnummer" : "E-Mail-Adresse";
+  const who = ctx === "phone" ? tr("Telefonnummer", "phone number") : tr("E-Mail-Adresse", "email address");
   switch (code) {
-    case "auth/invalid-email": return ctx === "phone" ? "Ungültige Telefonnummer." : "Ungültige E-Mail-Adresse.";
+    case "auth/invalid-email": return ctx === "phone" ? tr("Ungültige Telefonnummer.", "Invalid phone number.") : tr("Ungültige E-Mail-Adresse.", "Invalid email address.");
     case "auth/user-not-found":
     case "auth/wrong-password":
     case "auth/invalid-credential":
-    case "auth/invalid-login-credentials": return `${who} oder Passwort ist falsch.`;
-    case "auth/email-already-in-use": return `Diese ${who} ist bereits registriert. Melde dich an.`;
+    case "auth/invalid-login-credentials": return tr(`${who} oder Passwort ist falsch.`, `Incorrect ${who} or password.`);
+    case "auth/email-already-in-use": return tr(`Diese ${who} ist bereits registriert. Melde dich an.`, `This ${who} is already registered. Sign in instead.`);
     case "auth/weak-password":
-    case "auth/password-does-not-meet-requirements": return `Das Passwort ist zu schwach (mindestens ${MIN_PASSWORD} Zeichen).`;
-    case "auth/missing-password": return "Bitte ein Passwort eingeben.";
-    case "auth/too-many-requests": return "Zu viele Versuche. Bitte warte kurz und versuche es erneut.";
-    case "auth/network-request-failed": return "Keine Verbindung. Prüfe deine Internetverbindung.";
-    case "auth/user-disabled": return "Dieses Konto wurde deaktiviert.";
+    case "auth/password-does-not-meet-requirements": return tr(`Das Passwort ist zu schwach (mindestens ${MIN_PASSWORD} Zeichen).`, `The password is too weak (at least ${MIN_PASSWORD} characters).`);
+    case "auth/missing-password": return tr("Bitte ein Passwort eingeben.", "Enter a password.");
+    case "auth/too-many-requests": return tr("Zu viele Versuche. Bitte warte kurz und versuche es erneut.", "Too many attempts. Wait a moment and try again.");
+    case "auth/network-request-failed": return tr("Keine Verbindung. Prüfe deine Internetverbindung.", "Could not connect. Check your internet connection.");
+    case "auth/user-disabled": return tr("Dieses Konto wurde deaktiviert.", "This account has been disabled.");
     case "auth/popup-closed-by-user":
-    case "auth/cancelled-popup-request": return "Anmeldefenster wurde geschlossen.";
-    case "auth/popup-blocked": return "Das Anmeldefenster wurde blockiert. Bitte Pop-ups erlauben.";
-    case "auth/account-exists-with-different-credential": return "Zu dieser E-Mail gibt es schon ein Konto mit anderer Anmeldemethode. Melde dich damit an und verknüpfe Google im Profil.";
-    case "auth/credential-already-in-use": return "Diese Anmeldung gehört bereits zu einem anderen Konto.";
-    case "auth/provider-already-linked": return "Diese Anmeldemethode ist bereits verknüpft.";
-    case "auth/requires-recent-login": return "Aus Sicherheitsgründen bitte ab- und wieder anmelden, dann erneut versuchen.";
-    case "auth/operation-not-allowed": return "Diese Anmeldemethode ist derzeit nicht aktiviert.";
-    case "app/phone-no-reset": return "Für Telefon-Konten gibt es keinen SMS-Reset. Verknüpfe Google im Profil, um dein Konto wiederherstellen zu können.";
-    default: return "Das hat nicht geklappt" + (code ? ` (${code})` : "") + ".";
+    case "auth/cancelled-popup-request": return tr("Anmeldefenster wurde geschlossen.", "The sign-in window was closed.");
+    case "auth/popup-blocked": return tr("Das Anmeldefenster wurde blockiert. Bitte Pop-ups erlauben.", "The sign-in window was blocked. Allow pop-ups and try again.");
+    case "auth/account-exists-with-different-credential": return tr("Zu dieser E-Mail gibt es schon ein Konto mit anderer Anmeldemethode. Melde dich damit an und verknüpfe Google im Profil.", "This email already uses another sign-in method. Sign in that way and link Google in your profile.");
+    case "auth/credential-already-in-use": return tr("Diese Anmeldung gehört bereits zu einem anderen Konto.", "These credentials are already linked to another account.");
+    case "auth/provider-already-linked": return tr("Diese Anmeldemethode ist bereits verknüpft.", "This sign-in method is already linked.");
+    case "auth/requires-recent-login": return tr("Aus Sicherheitsgründen bitte ab- und wieder anmelden, dann erneut versuchen.", "Sign out and back in for security, then try again.");
+    case "auth/operation-not-allowed": return tr("Diese Anmeldemethode ist derzeit nicht aktiviert.", "This sign-in method is not enabled.");
+    case "app/phone-no-reset": return tr("Für Telefon-Konten gibt es keinen SMS-Reset. Verknüpfe Google im Profil, um dein Konto wiederherstellen zu können.", "Phone accounts cannot reset passwords by text. Link Google in your profile to enable account recovery.");
+    default: return tr("Das hat nicht geklappt", "Something went wrong") + (code ? ` (${code})` : "") + ".";
   }
 }

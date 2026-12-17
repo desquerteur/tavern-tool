@@ -1,4 +1,5 @@
 // SRD 5.1 pp. 56–58 and SRD 5.2.1 pp. 24–26, individual class tables (CC BY 4.0).
+import { tr } from "../i18n/locale";
 import { mod, type Abilities } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { advanceClass, classCasting, entryTraining, hitDicePools, spellPools, totalLevel,
@@ -30,7 +31,7 @@ export function classStep(rules: RulesEngine, tracks: readonly ClassLevel[], tar
     newMasteries: masteries - (entry ? 0 : masteryCount(rules.id, target, classLevel - 1)),
     features: (subclass?: string) => rules.featuresFor(target, classLevel, subclass).filter(f => f.level === classLevel),
     hpGain(species: string, newCon: number, subclass?: string, die = cls.hitDie / 2 + 1) {
-      if (!Number.isInteger(die) || die < 1 || die > cls.hitDie) throw new Error("Ungültiger HP-Wurf.");
+      if (!Number.isInteger(die) || die < 1 || die > cls.hitDie) throw new Error(tr("Ungültiger TP-Wurf.", "Invalid HP roll."));
       const con = mod(newCon);
       const retroactive = (con - mod(abilities.con)) * (level - 1);
       const tough = rules.getSpecies(species)?.hpPerLevel ?? 0;

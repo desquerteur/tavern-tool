@@ -87,8 +87,9 @@ Firebase Hosting serves the real files before the SPA rewrite). `/world` (`src/p
 | Kobold Press, [Black Flag Reference Document 1.0](https://koboldpress.com/wp-content/uploads/2025/07/Black-Flag-Creative-Commons-FAQ-v2-2.pdf) | Third-party candidate, not installed. | CC BY 4.0 for the designated reference material, not the whole product line. Review compatibility and preserve its own notices before opt-in use. |
 | EN Publishing, [A5ESRD](https://a5esrd.com/how-to-use-creative-commons) | Third-party candidate, not installed. | CC BY 4.0 reference material only. Separate progression and rules need their own mapping and attribution before opt-in use. |
 
-**Regeln → Regeln** links chapters and searches the selected English SRD locally, loading page data only after typing.
-The search covers PDF pages 3–403 and 5–364 respectively, excluding front matter. Snippets use normalized text,
+**Regeln → Regeln** links chapters and searches the selected edition and language of the SRD locally, loading page data only after typing.
+In English, the search covers PDF pages 3–403 and 5–364 respectively, excluding front matter.
+In German, the corresponding indexes contain 448 and 408 pages. Snippets use normalized text,
 not reconstructed tables. PDF columns, line breaks, hyphenation and page boundaries can affect matches; use the linked
 page for context. Search does not imply character-sheet automation. **Gegenstände** uses the inventory’s
 [edition-specific catalogues and provenance](src/data/items/sources.json), including the exact extraction scope.
@@ -103,10 +104,10 @@ Search indexes, items and stat blocks are normalized adaptations, not MIT code.
 ### Official monster compendium
 
 **Regeln → Monster** is public, with no sign-in or writes. It loads only the selected edition’s snapshot, separately from
-character/campaign rules and imported homebrew. Search matches English names or classifications. Each entry links to its
+character/campaign rules and imported homebrew. Search matches names or classifications in the selected language. Each entry links to its
 publisher page. The scope is **317** separate stat blocks from the 2014 SRD 5.1 monster section and **330** from the 2024
 SRD 5.2.1 monster section, not all official books, equipment, prose-only variants, or stat blocks elsewhere in the PDF.
-The English stat-block text is extracted and reformatted: the PDF is the authority for layout, glyphs, and context.
+The stat-block text in both languages is extracted and reformatted: the PDF is the authority for layout, glyphs, and context.
 
 The [source registry](src/data/officialSrd/sources.json) includes the exact PDF, version, SHA-256, retrieval date,
 license, attribution, and scope. The 5.1 and 5.2.1 attributions are also displayed under **Über / Lizenzen**. The generated
@@ -168,6 +169,34 @@ interrupted run continues when started again.
 Verification: `npm run test:rules` (includes `tests/account-rules.test.mjs`: owner-only deletions, nobody else's
 data, nothing left that mentions the uid) and the emulator browser test `scripts/account-e2e.mjs` (390 / 1440 px,
 setup in its header).
+
+## Language and German reference data
+
+Use **DE / EN** in the top bar. The first visit follows the browser's preferred supported
+language; the device remembers the guest choice and each signed-in account separately.
+The switch changes display labels, not names, notes, maps, private imports or saved rule
+identifiers. The embedded world editor takes the language at startup; reopen it after saving
+to apply a new language to its built-in dialogs without losing work. The product name is
+**Tavern Tool** in both languages.
+
+The German search indexes, monsters, spell descriptions and item text come from the official
+German SRD PDFs linked in [the German source registry](src/data/officialSrd/de/sources.json).
+We normalize layout, map identifiers to the English engine, extract sections and adapt summaries.
+Page numbers refer to the selected language's own PDF. The original German attribution notices are:
+
+> Dieses Werk enthält Material aus dem Systemreferenzdokument 5.1 („SRD 5.1”) von Wizards of the Coast LLC, das unter https://dnd.wizards.com/de/resources/systems-reference-document verfügbar ist. Das SRD 5.1 ist lizenziert gemäß der Lizenz Creative Commons Namensnennung 4.0 International, die unter https://creativecommons.org/licenses/by/4.0/legalcode.de verfügbar ist.
+
+> Dieses Werk enthält Material aus dem Systemreferenzdokument 5.2.1 („SRD 5.2.1“) von Wizards of the Coast LLC, verfügbar unter https://www.dndbeyond.com/srd. Das SRD 5.2.1 ist lizenziert gemäß Creative Commons Namensnennung 4.0 International Public License (verfügbar unter https://creativecommons.org/licenses/by/4.0/legalcode.de).
+
+The scheduled source check above also downloads the two pinned German PDFs to temporary storage,
+checks publisher links and hashes, and runs all four German extractors in comparison mode. The check
+stops on drift; it does not accept a replacement PDF or publish automatically. To reproduce offline,
+put each PDF under `<cache>/<version>/<original-filename>`, then run
+`python scripts/extract-de-pages.py --cache <cache>` and the corresponding `monsters`, `spells`
+and `items` scripts. Use `--write` only after reviewing source changes, mapping and attribution.
+The same check verifies the [revised English spell display corrections](src/data/englishSpellCorrections.json)
+against the pinned page text. Only a reviewed snapshot application regenerates them. This step requires Node
+with the same TypeScript support as the unit tests. Run `npm run check:locales` before shipping. See [Contributing](CONTRIBUTING.md) for UI changes.
 
 ## Requests for the shared item catalog
 

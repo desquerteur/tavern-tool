@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // Mystic Arcanum: SRD 5.1 pp. 48, 111 and SRD 5.2.1 pp. 73, 75–76 (CC BY 4.0).
 // The picks belong to Warlock features, never the Pact Magic spell allowance.
 import type { Character } from "../lib/types";
@@ -28,13 +30,13 @@ export function castableArcana(rules: RulesEngine, level: number, picks: string[
 export function arcanumProblem(rules: RulesEngine, level: number, picks: string[], previous: string[] = [], fixed = false) {
   const rows = arcanumRows(rules, level, picks, previous);
   if (picks.length !== rows.filter(row => row.selected).length) {
-    return "Wähle für Mystic Arcanum nur einen Warlock-Zauber pro freigeschaltetem Grad.";
+    return tr("Wähle für „Mystisches Arkanum“ nur einen Hexenmeisterzauber pro freigeschaltetem Grad.", "For Mystic Arcanum, choose only one Warlock spell per unlocked spell level.");
   }
   const missing = rows.find(row => !row.selected);
-  if (missing) return "Wähle für Mystic Arcanum einen Warlock-Zauber des Grades " + missing.grade + ".";
+  if (missing) return tr(`Wähle für „Mystisches Arkanum“ einen Hexenmeisterzauber des Grades ${missing.grade}.`, `For Mystic Arcanum, choose a level ${missing.grade} Warlock spell.`);
   const changed = rows.filter(row => row.original && row.original !== row.selected);
-  if (changed.length && (fixed || rules.id === "5e-2014")) return "Behalte die bisherigen Zauber von Mystic Arcanum.";
-  if (changed.length > 1) return "Ersetze höchstens einen bisherigen Zauber von Mystic Arcanum durch einen desselben Grades.";
+  if (changed.length && (fixed || rules.id === "5e-2014")) return tr("Behalte die bisherigen Zauber für „Mystisches Arkanum“.", "Keep your existing Mystic Arcanum spells.");
+  if (changed.length > 1) return tr("Ersetze für „Mystisches Arkanum“ höchstens einen Zauber durch einen anderen desselben Grades.", "Replace at most one Mystic Arcanum spell with another of the same level.");
 }
 
 type ArcanumSheet = Pick<Character, "className" | "level" | "features" | "progression">;
@@ -54,7 +56,7 @@ export function checkArcanumAdvance(rules: RulesEngine, current: ArcanumSheet, p
   if (!advancing) {
     if (before.picks.length === after.picks.length && before.picks.every((name, i) => after.picks[i] === name)) return;
     if (patch.level !== undefined || current.className !== "Warlock") {
-      throw new Error("Mystic Arcanum darf nur für die Warlock-Klasse geändert werden.");
+      throw new Error(tr("„Mystisches Arkanum“ darf nur für die Hexenmeisterklasse geändert werden.", "Mystic Arcanum can only be changed for the Warlock class."));
     }
   }
   const issue = arcanumProblem(rules, after.level, after.picks, before.picks, !advancing);

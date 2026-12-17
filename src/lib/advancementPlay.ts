@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { checkSkilled } from "../rules/skilled";
 import { checkWarriorStyle } from "../rules/warriorStyle";
 import { checkFighterStyles } from "../rules/fighterStyles";
@@ -28,7 +29,7 @@ export function commitAdvancement(target: DocumentReference, expected: Character
   rules: RulesEngine, actor: string, method: HpMethod = "average", rolled?: number) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as Character | undefined;
-    if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    if (!current) throw new Error(tr("Der Charakterbogen ist nicht mehr verfügbar.", "This character sheet is no longer available."));
     checkAdvancement(current, expected, patch);
     const nextPrimary = patch.progression?.levels[current.className];
     checkLoreEdit({ ...current, level: current.progression?.levels[current.className] ?? current.level },
@@ -50,14 +51,14 @@ export function commitAdvancement(target: DocumentReference, expected: Character
     if (patch.level !== undefined && current.campaignId) {
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
       if (!campaign || (campaign.settings?.hpMethod ?? "average") !== method) {
-        throw new Error("Die HP-Regel der Kampagne wurde geändert. Bitte öffne den Stufenaufstieg erneut.");
+        throw new Error(tr("Die TP-Regel der Kampagne wurde geändert. Bitte öffne den Stufenaufstieg erneut.", "The campaign’s HP rule has changed. Please reopen the level-up dialog."));
       }
       checkClassStep(current, patch, { multiclass: campaign.settings?.multiclass === true,
         allowedClasses: campaign.settings?.allowedClasses });
       checkFeatPolicy(current, patch, campaign.settings?.feats !== false);
       if (campaign.ownerId !== actor && campaign.settings?.freeEdit !== true
         && !levelReleased(current, campaign.settings?.progression, campaign.level)) {
-        throw new Error("Der Stufenaufstieg ist nicht mehr freigegeben.");
+        throw new Error(tr("Der Stufenaufstieg ist nicht mehr freigegeben.", "Leveling up is no longer approved."));
       }
     }
     if (patch.level !== undefined && method === "roll" && actor === current.ownerId) {

@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { SPELLS } from "../data/spells";
 import { rules2024 } from "./2024";
 import { classLevels } from "./multiclass";
@@ -86,7 +87,7 @@ export function validInitiateTransition(before: Choice, after: Choice) {
   return after.level === before.level + 1 && after.level <= 20 && oneSwap(old, next);
 }
 
-const invalid = () => new Error("Prüfe die Zauberliste, die Klassenstufe und die Auswahl für Magic Initiate.");
+const invalid = () => new Error(tr("Prüfe die Zauberliste, die Klassenstufe und die Auswahl für „Eingeweihter der Magie“.", "Check the spell list, class level and choices for Magic Initiate."));
 const revised = (c: Character) => c.ruleset === undefined || c.ruleset === "5e-2024";
 function markers(c: Character | undefined, name: string, marker: string) {
   const tags = name === c?.className ? c.features : c?.progression?.secondary[name]?.features;

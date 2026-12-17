@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { tr } from "../i18n/locale";
 import { WALL, WATER, generateDungeon, normalizeOptions, type DungeonOptions } from "../lib/dungeon";
 import type { CampaignMap } from "../lib/campaigns";
 
@@ -79,5 +80,5 @@ export function DungeonPreview({ map }: { map: CampaignMap }) {
     });
   }, [dungeon]);
 
-  return <canvas ref={canvas} className="camp-map-canvas" aria-label={`Karte ${map.name}`} />;
+  return <canvas ref={canvas} className="camp-map-canvas" aria-label={tr(`Karte ${map.name}`, `Map: ${map.name}`)} />;
 }

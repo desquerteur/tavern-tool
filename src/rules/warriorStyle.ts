@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+
 // SRD 5.2.1: Paladin and Ranger, level 2. Like Fighter styles and Metamagic,
 // these choices travel with the class's features, never the prepared spell list.
 import { STYLE_ALTERNATIVES } from "../data/feats";
@@ -53,10 +56,10 @@ export function warriorStyle(id: string, cls: string, level: number, before: Tra
   const changed = style !== previous.style || !!added.length || !!removed.length;
   // Existing sheets with an unrecorded style or an empty grant can defer backfill.
   const optional = !!prior && !saved.length && (!previous.style || active);
-  const problem = !prior && !style ? "Wähle einen Fighting Style."
-    : style && !previous.style && !options.some(o => o.name === style) ? "Dieser Kampfstil ist schon vergeben."
-    : active && (!optional || changed) && !valid(pool, picks) ? "Wähle zwei unterschiedliche Cantrips der Liste " + list + "."
-    : saved.length && changed && (!swap || removed.length !== 1) ? "Du kannst nur einen Cantrip dieser Klasse ersetzen."
+  const problem = !prior && !style ? tr("Wähle einen Kampfstil.", "Choose a Fighting Style.")
+    : style && !previous.style && !options.some(o => o.name === style) ? tr("Dieser Kampfstil ist schon vergeben.", "This Fighting Style is already taken.")
+    : active && (!optional || changed) && !valid(pool, picks) ? tr("Wähle zwei verschiedene Zaubertricks aus der Zauberliste: ", "Choose two different cantrips from the spell list: ") + term(list) + "."
+    : saved.length && changed && (!swap || removed.length !== 1) ? tr("Du kannst nur einen Zaubertrick dieser Klasse ersetzen.", "You can replace only one cantrip from this class.")
     : undefined;
   const summary = !style ? "" : removed.length === 1 && added.length === 1
     ? style + ": " + removed[0] + " → " + added[0] : [style, ...picks].join(" · ");
@@ -86,7 +89,7 @@ export function checkWarriorStyle(id: string, current: Character, after: Charact
     const next = track(after, cls);
     if (!next) continue;
     const before = track(current, cls);
-    const invalid = () => new Error("Prüfe den Kampfstil und die Cantrips: " + cls + ".");
+    const invalid = () => new Error(tr("Prüfe den Kampfstil und die Zaubertricks: ", "Check the Fighting Style and cantrips: ") + term(cls) + ".");
     if (!Array.isArray(next.features) || next.features.some(t => typeof t !== "string")) throw invalid();
     const old = before?.features.filter(isGrant) ?? [];
     const tags = next.features.filter(isGrant);

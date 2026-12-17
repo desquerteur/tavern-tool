@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { useState } from "react";
 import type { hitDiceRecovery } from "../rules/multiclassRecovery";
 
@@ -10,9 +11,9 @@ export function DiceRecovery({ dice, save }: {
   const [busy, setBusy] = useState(false);
   const picked = Object.values(choice).reduce((a, b) => a + b, 0);
   return <fieldset className="sh-recovery" disabled={busy}>
-    <legend>Hit Dice zurückerhalten · {picked}/{dice.recoverable}</legend>
+    <legend>{tr("Trefferwürfel zurückerhalten", "Recover Hit Dice")} · {picked}/{dice.recoverable}</legend>
     {Object.entries(dice.spent).filter(([, n]) => n > 0).map(([size, n]) =>
-      <label key={size}>d{size} · {n} verbraucht
+      <label key={size}>{tr("W", "d")}{size} · {n} {tr("verbraucht", "spent")}
         <select value={choice[Number(size)] ?? 0}
           onChange={e => setChoice({ ...choice, [size]: Number(e.target.value) })}>
           {Array.from({ length: Math.min(n, dice.recoverable) + 1 }, (_, i) => <option key={i}>{i}</option>)}
@@ -23,7 +24,7 @@ export function DiceRecovery({ dice, save }: {
       try { await save(dice.recover(choice)); }
       catch (err) { setError((err as Error).message); }
       finally { setBusy(false); }
-    }}>Hit Dice auffüllen</button>
+    }}>{tr("Trefferwürfel auffüllen", "Restore Hit Dice")}</button>
     {error && <p role="alert">{error}</p>}
   </fieldset>;
 }

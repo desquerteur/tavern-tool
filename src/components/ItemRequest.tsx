@@ -1,8 +1,9 @@
+import { tr } from "../i18n/locale";
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useUser } from "../lib/useUser";
 import { submitFeedback } from "../lib/feedback";
-import { requestInput, tr } from "../lib/itemRequest";
+import { requestInput } from "../lib/itemRequest";
 import type { Ruleset } from "../rules/types";
 import "./ItemRequest.css";
 
@@ -53,7 +54,7 @@ function RequestDialog({ user, edition, query }: { user: ReturnType<typeof useUs
         finally { sending.current = false; setBusy(false); }
       }}>
         <p className="muted">{tr("Gemeinsamer Katalog", "Shared catalog")} · {edition.slice(3)} · {tr("Nur mit offener Lizenz", "Open licenses only")}</p>
-        <small className="muted">{tr("Schon auf Englisch gesucht? Zum Beispiel „Rope“ für „Seil“.", "Try searching for a shorter name before requesting an item.")}</small>
+        <small className="muted">{tr("Versuche auch einen kürzeren Suchbegriff, bevor du den Gegenstand anfragst.", "Try searching for a shorter name before requesting an item.")}</small>
         <label>{tr("Name des Gegenstands", "Item name")}
           <input required autoFocus value={name} disabled={busy} maxLength={100} onChange={e => setName(e.target.value)} />
         </label>

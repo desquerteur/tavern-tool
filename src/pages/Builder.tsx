@@ -1,3 +1,6 @@
+import { formatLocale, tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { itemText, spellName, spellText } from "../i18n/reference";
 import { WarriorStyle } from "../components/WarriorStyle";
 import { warriorStyle, withWarriorStyle, type WarriorDraft } from "../rules/warriorStyle";
 import { FighterStyles } from "../components/FighterStyles";
@@ -39,11 +42,11 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { doc, getDoc } from "firebase/firestore";
 import { db, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
-import { BuilderConflict, characterRef, labelKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
+import { BuilderConflict, characterRef, historyKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { GIANTS, giantChoice, giantFeature, isGiantMarker } from "../rules/giantAncestry";
 import { PENDING_EDIT_KEYS } from "../lib/pendingEdits";
-import { attachCharacter, refFromCharacter } from "../lib/campaigns";
-import { watchPackEntries, type ContentEntry } from "../lib/contentPacks";
+import { attachCharacter, CampaignError, refFromCharacter } from "../lib/campaigns";
+import { entryText, watchPackEntries, type ContentEntry } from "../lib/contentPacks";
 import { rollDie } from "../lib/dice";
 import {
   ABILITY_KEYS, lockRoll, parseScopeId, scopeId, scopeOf, watchRolls, type RollRecord, type RollScope,
@@ -67,10 +70,7 @@ import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import "./Character.css";
 
 type StepId = "rules" | "class" | "species" | "abilities" | "background" | "equipment" | "spells" | "finish";
-const STEP_LABELS: Record<StepId, string> = {
-  rules: "Regelwerk", class: "Klasse", species: "Spezies", abilities: "Attribute", background: "Hintergrund",
-  equipment: "Ausrüstung", spells: "Zauber", finish: "Fertig",
-};
+
 const DEFAULT_SCORES: Abilities = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
 const ALL_EIGHT: Abilities = { str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 };
 /** SRD 5.2 point-buy costs (27 points, scores 8–15). */
@@ -79,7 +79,7 @@ const POINT_BUDGET = 27;
 
 // Class tables (cantrips, prepared/known spells, starting gold) come from the rules engine (src/rules).
 const SCHOOLS = ["Abjuration", "Conjuration", "Divination", "Enchantment", "Evocation", "Illusion", "Necromancy", "Transmutation"];
-const TIMES = [["action", "Action"], ["bonus", "Bonus Action"], ["reaction", "Reaction"], ["long", "Länger"]] as const;
+const TIMES = [["action", "Action"], ["bonus", "Bonus Action"], ["reaction", "Reaction"], ["long", "Longer"]] as const;
 
 type Method = "array" | "pointbuy" | "roll";
 type Slots = Record<Ability, number | null>; // ability -> index into the value pool
@@ -98,7 +98,7 @@ interface CampaignSettings {
 }
 interface SpellCard {
   name: string; level: number; school: string; castingTime: string; ritual: boolean; concentration: boolean;
-  range: string; duration: string; components: string; description: string; higherLevels?: string; homebrew?: boolean;
+  range: string; duration: string; components: string; description: string; higherLevels?: string; homebrew?: ContentEntry;
 }
 
 const ARRAY_SLOTS: Slots = { str: 0, dex: 1, con: 2, int: 3, wis: 4, cha: 5 };
@@ -129,13 +129,13 @@ function ChoiceCard(props: {
           <strong>{title}</strong>
           <small>{meta}</small>
         </span>
-        {selected ? <span className="bld-check" aria-label="gewählt">✓</span> : <span className="bld-caret">{open ? "▴" : "▾"}</span>}
+        {selected ? <span className="bld-check" aria-label={tr("gewählt", "selected")}>✓</span> : <span className="bld-caret">{open ? "▴" : "▾"}</span>}
       </button>
       {blurb && <p className="bld-blurb">{blurb}</p>}
       {open && (
         <div className="bld-choice-details">
           {children}
-          <button className="primary bld-choose" disabled={selected} onClick={onChoose}>{selected ? "Gewählt" : chooseLabel}</button>
+          <button className="primary bld-choose" disabled={selected} onClick={onChoose}>{selected ? tr("Gewählt", "Selected") : chooseLabel}</button>
         </div>
       )}
     </div>
@@ -144,6 +144,19 @@ function ChoiceCard(props: {
 
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="bld-facts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+}
+
+function speciesInfo(entry: ContentEntry): [string, string][] {
+  const size: Record<string, string> = {
+    Tiny: tr("Winzig", "Tiny"), Small: tr("Klein", "Small"), Medium: tr("Mittelgroß", "Medium"),
+    Large: tr("Groß", "Large"), Huge: tr("Riesig", "Huge"), Gargantuan: tr("Gigantisch", "Gargantuan"),
+  };
+  return Object.entries(entry.info).slice(0, 5).map(([key, value]) => {
+    if (key === "Größe") return [tr("Größe", "Size"), value.split(", ").map(v => Object.hasOwn(size, v) ? size[v] : v).join(", ")];
+    if (key === "Speed") return [tr("Bewegungsrate", "Speed"), value];
+    if (key === "Unterart von") return [tr("Unterart von", "Subtype of"), value];
+    return [key, value];
+  });
 }
 
 export default function Builder() {
@@ -161,13 +174,24 @@ export default function Builder() {
   // Rules version: chosen first for a solo character; a campaign dictates it; an existing character keeps its own.
   const [ruleset, setRuleset] = useState<Ruleset>(() => normalizeRuleset(params.get("ruleset") ?? DEFAULT_RULESET));
   const { rules: R, ready: rulesReady } = useRules(ruleset);
+  const rule = (value?: string) => term(value ?? "", R.id);
+  const spellLabel = (value: string) => R.getSpell(value) ? spellName(value, R.id) : value;
+  const stepLabels: Record<StepId, string> = {
+    rules: tr("Regelwerk", "Ruleset"), class: tr("Klasse", "Class"),
+    species: R.id === "5e-2014" ? tr("Volk", "Race") : tr("Spezies", "Species"),
+    abilities: tr("Attribute", "Abilities"), background: tr("Hintergrund", "Background"),
+    equipment: tr("Ausrüstung", "Equipment"), spells: tr("Zauber", "Spells"), finish: tr("Fertig", "Finish"),
+  };
+  const die = tr("W", "d");
+  const goldUnit = tr("GM", "GP");
+  const feet = tr("Fuß", "ft");
   const [existing, setExisting] = useState<Character>();
   const [conflictId, setConflictId] = useState<string>();
   const [loading, setLoading] = useState(Boolean(id));
   const [loadedCampaign, setLoadedCampaign] = useState<string>();
-  const [campaignError, setCampaignError] = useState("");
+  const [campaignError, setCampaignError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"missing" | "load" | "roll" | "validation" | "save" | "campaign" | "class" | "initiate">();
   const [openCard, setOpenCard] = useState("");
   const [browse, setBrowse] = useState(false);
 
@@ -275,7 +299,7 @@ export default function Builder() {
     setConflictId(undefined);
     getDoc(characterRef(user.uid, id)).then(async (snap) => {
       if (!snap.exists()) {
-        setError("Charakter nicht gefunden.");
+        setError("missing");
       } else {
         const c = snap.data() as Character;
         if (c.progression !== undefined) {
@@ -337,18 +361,18 @@ export default function Builder() {
         setExpertise(c.expertise ?? []);
       }
       setLoading(false);
-    }).catch((e: Error) => { setError(e.message); setLoading(false); });
+    }).catch(() => { setError("load"); setLoading(false); });
   }, [id, user]);
 
   // Campaign settings (campaigns/{id}.settings, plus legacy top-level flags). Missing = everything allowed.
   useEffect(() => {
     if (!campaignId || !user) return;
     let active = true;
-    setCampaignError("");
+    setCampaignError(false);
     getDoc(doc(db, "campaigns", campaignId)).then((snap) => {
       if (!active) return;
       const data = snap.data();
-      if (!data) throw new Error("Kampagne nicht gefunden.");
+      if (!data) throw new Error(tr("Kampagne nicht gefunden.", "Campaign not found."));
       const s: CampaignSettings = { ...(data.settings ?? {}) };
       setCampaignOwner(data.ownerId);
       setCampaignMembers(data.members ?? []);
@@ -360,7 +384,7 @@ export default function Builder() {
         setMethod(allowed.includes("pointbuy") ? "pointbuy" : "roll");
       }
       setLoadedCampaign(campaignId);
-    }).catch(() => { if (active) setCampaignError("Kampagnenregeln konnten nicht geladen werden."); });
+    }).catch(() => { if (active) setCampaignError(true); });
     return () => { active = false; };
   }, [campaignId, user, id]);
 
@@ -413,11 +437,11 @@ export default function Builder() {
   const allowGM = !campaignId || settings.allowHomebrew === true;
   const granted = [...classSkills, ...(srdSpecies?.skills ?? []), ...speciesSkills];
   const customProblem = !usingCustom ? ""
-    : homebrewBackgrounds.some(b => b.name.toLowerCase() === customName.trim().toLowerCase()) ? "Dieser Hintergrund existiert bereits."
+    : homebrewBackgrounds.some(b => b.name.toLowerCase() === customName.trim().toLowerCase()) ? tr("Dieser Hintergrund existiert bereits.", "This background already exists.")
     : backgroundError(customName, customSkills, details, speciesName, granted, allowGM)
       || (cls && (classSkills.length !== cls.skillCount || classSkills.some(s => !cls.skills.includes(s))
         || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0) || new Set(granted).size !== granted.length)
-        ? "Prüfe die Anzahl und Auswahl deiner Klassen- und Spezies-Skills." : "");
+        ? tr("Prüfe die Anzahl und Auswahl deiner Klassen- und Volksfertigkeiten.", "Check your class and race skill choices and how many you selected.") : "");
   const background = usingCustom ? { ...CUSTOM_BACKGROUND, name: customName.trim(), skills: customSkills }
     : srdBackground ?? (hbBackground
     ? { name: hbBackground.name, abilities: [...ABILITIES], skills: [] as string[], feat: "" }
@@ -487,7 +511,7 @@ export default function Builder() {
   const retainAllocation = keepScores && existing.background === backgroundName;
   const bonusIssue = !revised || !background || finalOnly || retainAllocation ? undefined
     : allocationIssue(background.abilities, base, allocation)
-      ?? (adjusted.overflow ? "Diese Verteilung würde einen Stufenbonus verdrängen. Wähle andere Attribute." : undefined);
+      ?? (adjusted.overflow ? tr("Diese Verteilung würde einen Stufenbonus verdrängen. Wähle andere Attribute.", "This allocation would replace a level-up bonus. Choose different abilities.") : undefined);
   const abilities = keepScores ? { ...existing.abilities } : revised && !finalOnly ? adjusted.scores : { ...base };
   if (!keepScores && !revised) {
     for (const a of ABILITIES) abilities[a] += srdSpecies?.asi?.[a] ?? 0;
@@ -528,7 +552,7 @@ export default function Builder() {
         if (live(hpKey(n))) continue;
         await rollLocked(hpKey(n), { label: `Hit Points Level ${n} (d${cls.hitDie})`, sides: cls.hitDie, count: 1 });
       }
-    } catch (e) { setError((e as Error).message); }
+    } catch { setError("roll"); }
     setHpBusy(false);
   }
 
@@ -560,7 +584,7 @@ export default function Builder() {
   const [goldBusy, setGoldBusy] = useState(false);
   const rollGold = async () => {
     setGoldBusy(true);
-    try { await rollLocked("gold", { label: `Startgold (${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP)`, sides: goldSpec.sides, count: goldSpec.count }); } catch (e) { setError((e as Error).message); }
+    try { await rollLocked("gold", { label: `Startgold (${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP)`, sides: goldSpec.sides, count: goldSpec.count }); } catch { setError("roll"); }
     setGoldBusy(false);
   };
   // SRD 5.1 starting wealth: the average, or one locked roll of the class dice.
@@ -569,7 +593,7 @@ export default function Builder() {
     : goldMode === "roll" || (goldRolls && goldRoll) ? goldRoll : R.startingGold(className).fixed;
 
   // --- starting equipment (new characters only; an existing character keeps its inventory) ---
-  const catalog = useItemCatalog(R.id, !id && !!cls);
+  const catalog = useItemCatalog(R.id, !!cls && (!id || step === "equipment"));
   const classPkgs = !id && cls ? classPackages(R.id, cls.name) : [];
   const classPkg = classPkgs.find((p) => p.key === classEquip.pkg) ?? classPkgs[0];
   const kitName = usingCustom ? "Acolyte" : srdBackground?.name;
@@ -582,6 +606,12 @@ export default function Builder() {
   ]) : undefined;
   const equipment = existing ? existing.equipment : resolved?.text ?? [];
   const inventory = existing ? (Array.isArray(existing.items) ? existing.items : []) : resolved?.items ?? [];
+  const equipmentName = (item: (typeof inventory)[number]) => {
+    const entry = item.srd && catalog?.items.find(i => i.id === item.srd);
+    if (entry && entry.name === item.name) return itemText(entry, R.id).name;
+    // Starting packages can override the catalog name; never reinterpret an edited or custom item.
+    return existing ? item.name : rule(item.name);
+  };
   const sameModifiers = sameProgression && ABILITIES.every(a => mod(existing.abilities[a]) === mod(abilities[a]));
   const ac = sameModifiers ? existing.ac : characterArmorClass(R, { className, level, subclass: chosenSubclass, abilities }, splitEquipment(equipment).items, inventory).total;
 
@@ -654,13 +684,13 @@ export default function Builder() {
   const conflictStep = !duplicate ? undefined
     : background?.skills.includes(duplicate) || duplicate === backgroundTool ? "background"
     : classSkills.includes(duplicate) || fixedTools.includes(duplicate) ? "class" : "species";
-  const skilledIssue = conflictStep ? `${STEP_LABELS[conflictStep]}: ${duplicate} ist bereits durch Skilled abgedeckt.` : undefined;
+  const skilledIssue = conflictStep ? `${stepLabels[conflictStep]}: ${tr(`${rule(duplicate)} ist bereits durch Begabt abgedeckt.`, `${duplicate} is already covered by Skilled.`)}` : undefined;
   const later = retainedInitiates(existing, className, level);
   const humanList = humanOriginFeat?.feat === "Magic Initiate" ? humanOriginFeat.list : undefined;
   const conflictList = INITIATE_LISTS.find(l => later[l] && (l === originList || l === humanList));
-  const humanIssue = conflictList ? `Magic Initiate: ${conflictList} ist bereits durch ein Feat vergeben.`
+  const humanIssue = conflictList ? tr(`Eingeweihter der Magie: ${rule(conflictList)} ist bereits durch ein Talent vergeben.`, `Magic Initiate: ${conflictList} is already granted by a feat.`)
     : !human || (optionalHuman && !humanDraft) ? undefined
-    : humanDraft?.feat === "Magic Initiate" && !humanOriginFeat ? "Vervollständige Magic Initiate für Versatile."
+    : humanDraft?.feat === "Magic Initiate" && !humanOriginFeat ? tr("Vervollständige Eingeweihter der Magie für Vielseitig.", "Complete Magic Initiate for Versatile.")
     : humanOriginProblem(humanOriginFeat, backgroundName, otherFeats, otherSkills, otherTools);
   const humanSpells = humanOriginFeat?.feat === "Magic Initiate" ? humanOriginFeat.picks : undefined;
   const hasMeta = sorcerer && metaCount(R.id, level) > 0;
@@ -688,12 +718,12 @@ export default function Builder() {
   let lessonIssue: string | undefined;
   if (takesLesson && originalList) {
     later[originalList] = oldWarlock!.laterInitiates![originalList]!;
-    if (!lessonLists.includes(originalList)) lessonIssue = `Magic Initiate: ${originalList} ist schon vergeben. Ändere die Herkunft oder die Invocation.`;
+    if (!lessonLists.includes(originalList)) lessonIssue = tr(`Eingeweihter der Magie: ${rule(originalList)} ist schon vergeben. Ändere die Herkunft oder die Anrufung.`, `Magic Initiate: ${originalList} is already taken. Change the origin or invocation.`);
   } else if (chooseLesson) {
     const { list, picks } = lessonMagic;
     if (list && lessonLists.includes(list) && validInitiate(list, picks)) {
       later[list] = { className, level: 0, picks };
-    } else lessonIssue = "Vervollständige Magic Initiate für Lessons of the First Ones.";
+    } else lessonIssue = tr("Vervollständige Eingeweihter der Magie für Lektionen der Ältesten.", "Complete Magic Initiate for Lessons of the First Ones.");
   }
   const laterSpells = Object.values(later).flatMap(({ picks }) => [picks.cantrip1, picks.cantrip2, picks.spell]);
   const invocationInput = {
@@ -716,7 +746,11 @@ export default function Builder() {
     && oldWarlock.spells.includes(PATRON_SPELL) && normalizeRuleset(oldWarlock.ruleset) === R.id;
   const invocationIssue = hasInvocations ? invocationProblem(invocationInput, invocations) : undefined;
   const invocationError = lessonIssue ?? (unchangedWarlock ? lessonProblem(invocationInput, invocations) : invocationIssue);
-  const invocationSummary = [invocations.boon, ...invocations.picks, ...Object.values(later).filter(g => !g.level).map(g => [g.picks.cantrip1, g.picks.cantrip2, g.picks.spell].join(", ")), ...(invocations.training ?? []), ...invocations.cantrips, ...invocations.rituals].filter(Boolean).join(", ");
+  const invocationSummary = [
+    rule(invocations.boon), ...invocations.picks.map(pick => pick.split(": ").map(value => R.getSpell(value) ? spellLabel(value) : rule(value)).join(": ")),
+    ...Object.values(later).filter(g => !g.level).flatMap(g => [g.picks.cantrip1, g.picks.cantrip2, g.picks.spell].map(spellLabel)),
+    ...(invocations.training ?? []).map(rule), ...invocations.cantrips.map(spellLabel), ...invocations.rituals.map(spellLabel),
+  ].filter(Boolean).join(", ");
   const savantWho = { ruleset: R.id, className, subclass: chosenSubclass, level };
   const existingEvoker = existing && hasEvocationSavant(existing);
   const oldSavant = hasEvocationSavant(savantWho) ? existing?.savantSpells : undefined;
@@ -760,7 +794,7 @@ export default function Builder() {
   const homebrewSpells = isCaster && settings.allowHomebrew ? homebrew.filter((e) => fitsRuleset(e.source, ruleset) && e.type === "spell" && !R.getSpell(e.name) && !gains.prepared.has(e.name) && (e.level ?? 1) <= highest).map((e): SpellCard => ({
       name: e.name, level: e.level ?? 1, school: e.school ?? "Homebrew", castingTime: e.info.Zeitaufwand ?? "",
       ritual: false, concentration: (e.info.Dauer ?? "").includes("Concentration"), range: e.info.Reichweite ?? "",
-      duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: true,
+      duration: e.info.Dauer ?? "", components: e.info.Komponenten ?? "", description: e.entriesText, homebrew: e,
     })) : [];
   const levelOf = (n: string) => R.getSpell(n)?.level ?? homebrewSpells.find(s => s.name === n)?.level ?? 1;
   const secrets = bardSecrets(R, className, level, abilities, chosenSpells, levelOf);
@@ -775,25 +809,32 @@ export default function Builder() {
   const chosenCantrips = secrets?.cantrips ?? chosenSpells.filter((n) => levelOf(n) === 0).length;
   // Keep the draft when changing roles so the player decides which cantrip to drop.
   const orderCantripError = orders.length > 0 && chosenCantrips > maxCantrips && !(unchangedList && order === savedOrder)
-    ? `Höchstens ${maxCantrips} Cantrips erlaubt. Wähle die überzähligen Cantrips unter Zauber ab.`
+    ? tr(`Höchstens ${maxCantrips} Zaubertricks erlaubt. Wähle die überzähligen unter Zauber ab.`, `You can have at most ${maxCantrips} cantrips. Remove the extras under Spells.`)
     : !savedOrder && orderExtra(order) && chosenCantrips < maxCantrips
-      ? `Wähle für ${order} insgesamt ${maxCantrips} Cantrips unter Zauber.` : undefined;
+      ? tr(`Wähle für ${rule(order)} insgesamt ${maxCantrips} Zaubertricks unter Zauber.`, `For ${order}, choose a total of ${maxCantrips} cantrips under Spells.`) : undefined;
   const chosenLeveled = secrets?.known ?? chosenSpells.length - chosenCantrips;
   // The level selector keeps the draft, including any previously selected Secrets.
   const lostSecrets = className === "Bard" && level < 10 && (unavailable.some(n => R.getSpell(n))
     || chosenCantrips > maxCantrips || chosenLeveled > maxPrepared);
   const secretError = unchangedList ? undefined : lostSecrets
-    ? "Prüfe Zauberliste und Anzahl: Magical Secrets gibt es erst ab Bardenstufe 10." : secrets?.problem;
+    ? tr("Prüfe Zauberliste und Anzahl: Magische Geheimnisse gibt es erst ab Bardenstufe 10.", "Check your spell list and count: Magical Secrets requires Bard level 10.") : secrets?.problem;
   const spellFull = (s: SpellCard) => secrets ? !secrets.allows(s.name, s.level)
     : s.level === 0 ? chosenCantrips >= maxCantrips : chosenLeveled >= maxPrepared;
   const spellsDone = !isCaster || (!orderCantripError && !secretError && loreDone && savantDone && !invocationError && !arcanumError && !metaError && chosenCantrips >= maxCantrips && chosenLeveled >= maxPrepared);
-  const shownSpells = spellPool.filter((s) =>
+  // Keep the canonical card for filters, selection and saves. Only load translated bodies on the spell step.
+  const query = search.trim().toLocaleLowerCase(formatLocale());
+  const shownSpells = step !== "spells" ? [] : spellPool.filter((s) =>
     (maxCantrips > 0 && spellTab === "cantrip" ? s.level === 0 : s.level > 0)
     && (levelFilter === "all" || s.level === levelFilter)
     && (!schoolFilter || s.school === schoolFilter)
-    && (!timeFilter || timeKind(s.castingTime) === timeFilter)
-    && (!search.trim() || `${s.name} ${s.description}`.toLowerCase().includes(search.trim().toLowerCase())))
-    .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    && (!timeFilter || s.castingTime.split(/ or (?=\d+ (?:minute|hour))/i).some(time => timeKind(time) === timeFilter)))
+    .map(s => {
+      if (s.homebrew) return { s, display: { ...s, description: entryText(s.homebrew) } };
+      const detail = R.getSpell(s.name);
+      return { s, display: detail ? spellText(detail, R.id) : s };
+    })
+    .filter(({ s, display }) => !query || `${display.name} ${display.description} ${s.name} ${s.description}`.toLocaleLowerCase(formatLocale()).includes(query))
+    .sort((a, b) => a.s.level - b.s.level || a.display.name.localeCompare(b.display.name, formatLocale()));
 
   function toggleSpell(s: SpellCard) {
     setSpells((list) => {
@@ -887,8 +928,8 @@ export default function Builder() {
     try {
       await Promise.all([minTime, ...todo.map((i) =>
         rollLocked(ABILITY_KEYS[i], { label: `Attributswurf ${i + 1} (4d6, niedrigster fällt weg)`, sides: 6, count: 4, dropLowest: true }))]);
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError("roll");
     } finally {
       window.clearInterval(timer);
       setTumble((t) => Object.fromEntries(Object.entries(t).filter(([k]) => !todo.includes(Number(k)))));
@@ -899,32 +940,36 @@ export default function Builder() {
   const toggle = (list: string[], value: string) =>
     list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
+  function validationMessage() {
+    if (chosenSubclass && sporesPackId && !spores && !retainSpores) return tr("Der gewählte TCE-Import ist nicht verfügbar.", "The selected TCE import is unavailable.");
+    if (giantMissing) return tr("Wähle eine riesische Abstammung.", "Choose a Giant Ancestry.");
+    if (warrior?.problem) return warrior.problem;
+    if (fighter?.problem) return fighter.problem;
+    if (orderMissing) return tr(`Wähle die Rolle für ${rule(orderTitle(orders[0]))}.`, `Choose a role for ${orderTitle(orders[0])}.`);
+    if (powerMissing) return tr(`Wähle eine Option für ${rule(powerTitle(className))}.`, `Choose an option for ${powerTitle(className)}.`);
+    if (orderCantripError) return orderCantripError;
+    if (!hunterComplete) return tr("Vervollständige deine Entscheidungen für den Jäger.", "Complete your Hunter choices.");
+    if (customProblem) return customProblem;
+    if (bonusIssue) return bonusIssue;
+    if (skilledIssue) return skilledIssue;
+    if (humanIssue) return humanIssue;
+    if (!initiateDone) return tr("Vervollständige deine Zauberauswahl für Eingeweihter der Magie.", "Complete your spell choices for Magic Initiate.");
+    if (!landDone) return tr("Vervollständige deine Entscheidungen für den Zirkel des Landes.", "Complete your Circle of the Land choices.");
+    if (!savantDone) return tr("Prüfe deine Zauberauswahl für Gelehrter der Hervorrufungsmagie.", "Check your Evocation Savant spell choices.");
+    if (metaError) return metaError;
+    if (arcanumError) return arcanumError;
+    if (invocationError) return invocationError;
+    if (secretError) return secretError;
+    if (!loreDone) return tr(`Prüfe deine Zauberauswahl für ${rule(loreFeature(R))}.`, `Check your spell choices for ${loreFeature(R)}.`);
+    if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) return tr("Wähle alle zusätzlichen Volksattribute und Fertigkeiten.", "Choose all additional racial ability increases and skills.");
+    if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) return tr("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne.", "Rulesets do not match. Create a new character for this campaign.");
+  }
+
   async function save() {
     if (!user || !rulesReady || !cls || !species || !background) return;
-    if (chosenSubclass && sporesPackId && !spores && !retainSpores) { setError("Der gewählte TCE-Import ist nicht verfügbar."); return; }
-    if (giantMissing) { setError("Bitte eine Giant Ancestry wählen."); return; }
-    if (warrior?.problem) { setError(warrior.problem); return; }
-    if (fighter?.problem) { setError(fighter.problem); return; }
-    if (orderMissing) { setError(`Bitte die Rolle für ${orderTitle(orders[0])} wählen.`); return; }
-    if (powerMissing) { setError(`Bitte eine Option für ${powerTitle(className)} wählen.`); return; }
-    if (orderCantripError) { setError(orderCantripError); return; }
-    if (!hunterComplete) { setError("Bitte die Entscheidungen für Hunter vervollständigen."); return; }
-    if (customProblem) { setError(customProblem); return; }
-    if (bonusIssue) { setError(bonusIssue); return; }
-    if (skilledIssue) { setError(skilledIssue); return; }
-    if (humanIssue) { setError(humanIssue); return; }
-    if (!initiateDone) { setError("Bitte die Zauberauswahl für Magic Initiate vervollständigen."); return; }
-    if (!landDone) { setError("Bitte die Entscheidungen für Circle of the Land vervollständigen."); return; }
-    if (!savantDone) { setError("Bitte die Zauberauswahl für Evocation Savant prüfen."); return; }
-    if (metaError) { setError(metaError); return; }
-    if (arcanumError) { setError(arcanumError); return; }
-    if (invocationError) { setError(invocationError); return; }
-    if (secretError) { setError(secretError); return; }
-    if (!loreDone) { setError(`Bitte die Zauberauswahl für ${loreFeature(R)} prüfen.`); return; }
-    if (asiPicks.length !== (srdSpecies?.asiChoice?.count ?? 0) || speciesSkills.length !== (srdSpecies?.skillChoice ?? 0)) { setError("Bitte die zusätzlichen Volksattribute und Skills vollständig wählen."); return; }
-    if (existing && campaignId && normalizeRuleset(existing.ruleset) !== normalizeRuleset(settings.ruleset)) { setError("Regelwerke stimmen nicht überein. Erstelle einen neuen Charakter für diese Kampagne."); return; }
+    if (validationMessage()) { setError("validation"); return; }
     setSaving(true);
-    setError("");
+    setError(undefined);
     const originFeat = background.feat ? [`${background.feat} (Feat)`] : [];
     const features = [
       ...R.featuresFor(cls.name, level, chosenSubclass).map((f) => f.name),
@@ -1016,7 +1061,13 @@ export default function Builder() {
           character.features = [...character.features.filter(f => f !== INITIATE_FEAT), ...Array<string>(count).fill(INITIATE_FEAT)];
         }
       }
-      checkLaterInitiates(existing, character, "review");
+      try {
+        checkLaterInitiates(existing, character, "review");
+      } catch {
+        setError("initiate");
+        setSaving(false);
+        return;
+      }
       if (!id) {
         const savedId = await saveCharacter(user.uid, character, draftId ?? undefined);
         await logChange(user.uid, savedId, user.uid, byName, ["name", ...(terrain ? ["landTerrain"] : []), ...(bonus ? ["landBonusCantrip"] : []), ...(character.loreSpells ? ["loreSpells"] : []), ...(savant ? ["savantSpells"] : [])],
@@ -1055,7 +1106,7 @@ export default function Builder() {
       const keys = Object.keys(changes);
       if (!keys.length) { navigate(`/sheet/${id}`); return; }
 
-      // In a campaign (not as its DM, no "freies Bearbeiten") mechanical changes wait for the DM, except a
+      // In a campaign (not as its DM, no free editing) mechanical changes wait for the DM, except a
       // plain level-up by exactly one level (firestore.rules).
       const locked = Boolean(existing.campaignId && campaignOwner && campaignOwner !== user.uid
         && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
@@ -1087,7 +1138,7 @@ export default function Builder() {
       await updateCharacterFields(user.uid, id, direct, existing);
       await logChange(user.uid, id, user.uid, byName, keys, {
         pending: mech.length > 0,
-        summary: mech.length ? `Wartet auf Freigabe durch den DM: ${labelKeys(mech)}` : `Bearbeitet: ${labelKeys(keys)}`,
+        summary: mech.length ? `Wartet auf Freigabe durch den DM: ${historyKeys(mech)}` : `Bearbeitet: ${historyKeys(keys)}`,
       });
       if (campaignParam && !existing.campaignId) {
         await attachCharacter(campaignParam, refFromCharacter(user.uid, { ...existing, ...character, id })).catch(() => {});
@@ -1095,7 +1146,7 @@ export default function Builder() {
       navigate(`/sheet/${id}${mech.length ? "?pending=1" : ""}`);
     } catch (e) {
       if (e instanceof BuilderConflict) setConflictId(id ?? draftId ?? undefined);
-      setError(`Speichern fehlgeschlagen: ${(e as Error).message}`);
+      setError(e instanceof CampaignError && (e.code === "campaign" || e.code === "class") ? e.code : "save");
       setSaving(false);
     }
   }
@@ -1103,50 +1154,50 @@ export default function Builder() {
   if (user && conflictId && conflictId === (id ?? draftId)) {
     return <div className="bld-page">
       <div className="card bld-signin">
-        <h1>Im Charakterbogen fortfahren</h1>
-        <p>Der Charakter ist bereits gespeichert. Der Editor für einzelne Klassen kann eine neue Klassenverteilung nicht übernehmen.</p>
-        <p>Öffne den aktuellen Bogen und wähle dort beim Stufenaufstieg die gewünschte Klasse.</p>
-        <Link className="btn" to={`/sheet/${conflictId}`}>Zum Charakterbogen</Link>
+        <h1>{tr("Im Charakterbogen fortfahren", "Continue on the character sheet")}</h1>
+        <p>{tr("Der Charakter ist bereits gespeichert. Der Editor für einzelne Klassen kann eine neue Klassenverteilung nicht übernehmen.", "This character is already saved. The single-class editor cannot apply a new class distribution.")}</p>
+        <p>{tr("Öffne den aktuellen Bogen und wähle dort beim Stufenaufstieg die gewünschte Klasse.", "Open the current sheet and choose a class when you level up.")}</p>
+        <Link className="btn" to={`/sheet/${conflictId}`}>{tr("Zum Charakterbogen", "Open character sheet")}</Link>
       </div>
     </div>;
   }
-  if (campaignError) return <p className="card" role="alert">{campaignError}</p>;
-  if (!rulesReady || user === undefined || (user && (loading || (campaignId && loadedCampaign !== campaignId)))) return <div className="bld-page muted">Lädt…</div>;
+  if (campaignError) return <p className="card" role="alert">{tr("Kampagnenregeln konnten nicht geladen werden.", "Could not load campaign rules.")}</p>;
+  if (!rulesReady || user === undefined || (user && (loading || (campaignId && loadedCampaign !== campaignId)))) return <div className="bld-page muted">{tr("Lädt…", "Loading…")}</div>;
   if (user === null && !preview) {
     return (
       <div className="bld-page">
         <div className="card bld-signin">
           <span className="bld-signin-icon">🧙</span>
-          <h1>Charakter erstellen</h1>
-          <p className="muted">Melde dich an, um deinen Helden Schritt für Schritt zu bauen und zu speichern.</p>
-          <button className="primary" onClick={login}>Mit Google anmelden</button>
-          <button className="ghost" onClick={() => navigate("/sheet/demo")}>Demo-Charakter ansehen</button>
+          <h1>{tr("Charakter erstellen", "Create character")}</h1>
+          <p className="muted">{tr("Melde dich an, um deinen Helden Schritt für Schritt zu bauen und zu speichern.", "Sign in to build and save your character step by step.")}</p>
+          <button className="primary" onClick={login}>{tr("Mit Google anmelden", "Sign in with Google")}</button>
+          <button className="ghost" onClick={() => navigate("/sheet/demo")}>{tr("Demo-Charakter ansehen", "View demo character")}</button>
         </div>
       </div>
     );
   }
 
   const missing = [
-    !cls && "Klasse", !species && "Spezies", giantMissing && "Giant Ancestry", !scoresComplete && "Attribute", (!background || customProblem) && "Hintergrund",
-    hpRollsMissing && "Hit Points würfeln", classPkg?.gold && goldMode === "roll" && !goldRoll && "Startgold würfeln",
-    !id && !!cls && !resolved && "Ausrüstung lädt", equipOpen.length > 0 && "Ausrüstung wählen", !masteryDone && "Weapon Mastery",
-    terrains.length > 0 && !terrain && "Circle-Gelände",
-    gains.bonusCantrips > 0 && !bonus && "Bonus-Cantrip",
+    !cls && stepLabels.class, !species && stepLabels.species, giantMissing && rule("Giant Ancestry"), !scoresComplete && stepLabels.abilities, (!background || customProblem) && stepLabels.background,
+    hpRollsMissing && tr("Trefferpunkte würfeln", "Roll hit points"), classPkg?.gold && goldMode === "roll" && !goldRoll && tr("Startgold würfeln", "Roll starting gold"),
+    !id && !!cls && !resolved && tr("Ausrüstung lädt", "Loading equipment"), equipOpen.length > 0 && tr("Ausrüstung wählen", "Choose equipment"), !masteryDone && rule("Weapon Mastery"),
+    terrains.length > 0 && !terrain && tr("Gelände des Zirkels", "Circle terrain"),
+    gains.bonusCantrips > 0 && !bonus && tr("Zusätzlicher Zaubertrick", "Bonus cantrip"),
     fighter?.problem, warrior?.problem,
-    orderMissing && orderTitle(orders[0]),
-    powerMissing && powerTitle(className),
+    orderMissing && rule(orderTitle(orders[0])),
+    powerMissing && rule(powerTitle(className)),
     orderCantripError,
-    !loreDone && loreFeature(R),
-    secretError && "Magical Secrets (Zauber)",
-    metaError && "Metamagic (Zauber)",
-    arcanumError && "Mystic Arcanum (Zauber)",
-    invocationError && "Eldritch Invocations (Zauber)",
+    !loreDone && rule(loreFeature(R)),
+    secretError && `${rule("Magical Secrets")} (${stepLabels.spells})`,
+    metaError && `${rule("Metamagic")} (${stepLabels.spells})`,
+    arcanumError && `${rule("Mystic Arcanum")} (${stepLabels.spells})`,
+    invocationError && `${rule("Eldritch Invocations")} (${stepLabels.spells})`,
     bonusIssue,
     skilledIssue,
     humanIssue,
-    !initiateDone && "Magic Initiate",
-    !savantDone && "Evocation Savant",
-    !name.trim() && "Name",
+    !initiateDone && rule("Magic Initiate"),
+    !savantDone && rule("Evocation Savant"),
+    !name.trim() && tr("Name", "Name"),
   ].filter(Boolean) as string[];
   const done: Record<StepId, boolean> = {
     rules: rulesReady, class: Boolean(cls) && !fighter?.problem && !warrior?.problem && !orderMissing && !powerMissing && landDone && hunterComplete, species: Boolean(species) && !giantMissing, abilities: scoresComplete, background: Boolean(background) && !bonusIssue && initiateDone && !humanIssue && !customProblem,
@@ -1157,7 +1208,7 @@ export default function Builder() {
 
   const classOptions = cls && (
     <div className="card bld-options">
-      <h3>Skills <span className="bld-count">{classSkills.length}/{cls.skillCount}</span></h3>
+      <h3>{tr("Fertigkeiten", "Skills")} <span className="bld-count">{classSkills.length}/{cls.skillCount}</span></h3>
       <div className="bld-chips">
         {cls.skills.map((s) => {
           const grantedElsewhere = !classSkills.includes(s) && (background?.skills.includes(s)
@@ -1166,29 +1217,29 @@ export default function Builder() {
           return (
             <button key={s} className={`bld-chip ${on ? "on" : ""}`}
               disabled={grantedElsewhere || (!on && classSkills.length >= cls.skillCount)}
-              onClick={() => setClassSkills((l) => toggle(l, s))}>{s}</button>
+              onClick={() => setClassSkills((l) => toggle(l, s))}>{rule(s)}</button>
           );
         })}
       </div>
       {level >= R.subclassLevel(className) ? (<>
-        <h3>Subclass</h3>
+        <h3>{tr("Unterklasse", "Subclass")}</h3>
         <div className="bld-chips">
           <button className={`bld-chip ${subclass === R.subclassOf(cls.name) ? "on" : ""}`}
-            onClick={() => { setSubclass((s) => s === R.subclassOf(cls.name) ? "" : R.subclassOf(cls.name)!); setSporesPackId(undefined); }}>{R.subclassOf(cls.name)}</button>
+            onClick={() => { setSubclass((s) => s === R.subclassOf(cls.name) ? "" : R.subclassOf(cls.name)!); setSporesPackId(undefined); }}>{rule(R.subclassOf(cls.name))}</button>
           {sporesOptions.map((e, i) => <button key={e.packId} aria-pressed={sporesPackId === e.packId}
             className={`bld-chip ${sporesPackId === e.packId ? "on" : ""}`}
             onClick={() => {
               const selected = sporesPackId === e.packId;
               setSubclass(selected ? "" : SPORES_CIRCLE);
               setSporesPackId(selected ? undefined : e.packId);
-            }}>{SPORES_CIRCLE} · {SPORES_LABEL}{sporesOptions.length > 1 ? ` (${i + 1})` : ""}</button>)}
+            }}>{tr("Zirkel der Sporen", SPORES_CIRCLE)} · {tr(SPORES_LABEL, "TCE · private import")}{sporesOptions.length > 1 ? ` (${i + 1})` : ""}</button>)}
         </div>
         {className === "Druid" && allowSpores && <p className="muted">
-          {sporesOptions.length ? <>Originalquelle: <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast). In den 2024-Regeln als Legacy-Unterklasse ab Stufe 3.</>
-            : <>Zirkel der Sporen ist über einen kompatiblen <Link to="/content">privaten Import</Link> verfügbar. Importiere nur Inhalte, die du hier verwenden darfst.</>}
+          {sporesOptions.length ? <>{tr("Originalquelle:", "Original source:")} <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> {tr("(Wizards of the Coast). In den 2024-Regeln als Legacy-Unterklasse ab Stufe 3.", "(Wizards of the Coast). Available as a legacy subclass from level 3 under the 2024 rules.")}</>
+            : <>{tr("Zirkel der Sporen ist über einen kompatiblen", "Circle of Spores is available through a compatible")} <Link to="/content">{tr("privaten Import", "private import")}</Link>{tr(" verfügbar. Importiere nur Inhalte, die du hier verwenden darfst.", ". Import only content you have permission to use here.")}</>}
         </p>}
-        {retainSpores && !spores && <p className="muted">{SPORES_CIRCLE}: Der gespeicherte TCE-Import ist nicht verfügbar. Automatische Vorteile sind deaktiviert.</p>}
-      </>) : <p className="muted">Subclass ab Level {R.subclassLevel(className)}: {R.subclassOf(cls.name)}</p>}
+        {retainSpores && !spores && <p className="muted">{tr("Zirkel der Sporen", SPORES_CIRCLE)}: {tr("Der gespeicherte TCE-Import ist nicht verfügbar. Automatische Vorteile sind deaktiviert.", "The saved TCE import is unavailable. Automatic benefits are disabled.")}</p>}
+      </>) : <p className="muted">{tr("Unterklasse ab Stufe", "Subclass at level")} {R.subclassLevel(className)}: {rule(R.subclassOf(cls.name))}</p>}
       {hunterOptions.map(group => <HunterChoice key={group.key} groups={[group]} value={hunterChoices}
         edition={R.id} onChange={setHunterDraft} disabled={!!hunterPick(group, existing?.hunterChoices)} />)}
       {terrains.length > 0 && <TerrainChoice options={terrains} value={terrain} onChange={setLandTerrain} edition={R.id}
@@ -1196,28 +1247,28 @@ export default function Builder() {
       {gains.bonusCantrips > 0 && <LandCantripChoice options={bonusChoices} value={bonus} onChange={setLandCantrip}
         disabled={!!existing?.landBonusCantrip} />}
       {expertiseMax > 0 && (<>
-        <h3>Expertise <span className="bld-count">{chosenExpertise.length}/{expertiseMax}</span></h3>
-        {expertiseOptions.length === 0 && <p className="muted">Wähle zuerst Skills (und den Hintergrund).</p>}
+        <h3>{tr("Expertise", "Expertise")} <span className="bld-count">{chosenExpertise.length}/{expertiseMax}</span></h3>
+        {expertiseOptions.length === 0 && <p className="muted">{tr("Wähle zuerst Fertigkeiten und Hintergrund.", "Choose your skills and background first.")}</p>}
         <div className="bld-chips">
           {expertiseOptions.map((s) => {
             const on = chosenExpertise.includes(s);
             return (
               <button key={s} className={`bld-chip ${on ? "on" : ""}`} disabled={!on && chosenExpertise.length >= expertiseMax}
-                onClick={() => setExpertise(toggle(chosenExpertise, s))}>{s}</button>
+                onClick={() => setExpertise(toggle(chosenExpertise, s))}>{rule(s)}</button>
             );
           })}
         </div>
       </>)}
-      {isCaster && <p className="muted">Zauber wählst du im Schritt „Zauber“.</p>}
+      {isCaster && <p className="muted">{tr("Zauber wählst du im Schritt „Zauber“.", "Choose your spells in the Spells step.")}</p>}
     </div>
   );
 
-  /** Summary of the current pick with a "Ändern" button, shown instead of the full list. */
+  /** Summary of the current pick with a "Change" button, shown instead of the full list. */
   const pickedCard = (color: string, icon: string, title: string, meta: string) => (
     <div className="bld-picked" style={{ ["--cls" as string]: color }}>
       <span className="bld-icon">{icon}</span>
-      <span className="bld-choice-title"><small>Gewählt</small><strong>{title}</strong><small>{meta}</small></span>
-      <button onClick={() => setBrowse(true)}>Ändern</button>
+      <span className="bld-choice-title"><small>{tr("Gewählt", "Selected")}</small><strong>{title}</strong><small>{meta}</small></span>
+      <button onClick={() => setBrowse(true)}>{tr("Ändern", "Change")}</button>
     </div>
   );
 
@@ -1225,49 +1276,56 @@ export default function Builder() {
     <div className="bld-page">
       <header className="bld-head">
         <div>
-          <h1>{id ? "Charakter bearbeiten" : "Charakter erstellen"}</h1>
-          {campaignId && <div className="bld-campaign">🏰 Kampagnenregeln aktiv · {R.label} · Level {level}</div>}
+          <h1>{id ? tr("Charakter bearbeiten", "Edit character") : tr("Charakter erstellen", "Create character")}</h1>
+          {campaignId && <div className="bld-campaign">🏰 {tr("Kampagnenregeln aktiv", "Campaign rules active")} · {R.label} · {tr("Stufe", "Level")} {level}</div>}
         </div>
-        <label className="bld-level">Level
+        <label className="bld-level">{tr("Stufe", "Level")}
           <select value={level} onChange={(e) => { setLevel(Number(e.target.value)); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); }}>
             {Array.from({ length: 20 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
           </select>
         </label>
       </header>
 
-      <nav className="bld-steps" aria-label="Schritte">
+      <nav className="bld-steps" aria-label={tr("Schritte", "Steps")}>
         {steps.map((sid, i) => (
           <button key={sid} ref={(el) => { stepRefs.current[sid] = el; }}
             className={`bld-step ${sid === step ? "current" : ""} ${done[sid] ? "done" : ""}`}
             aria-current={sid === step ? "step" : undefined} onClick={() => goStep(i)}>
             <span className="bld-step-num">{done[sid] && sid !== step ? "✓" : i + 1}</span>
-            <span className="bld-step-label">{STEP_LABELS[sid]}</span>
+            <span className="bld-step-label">{stepLabels[sid]}</span>
           </button>
         ))}
       </nav>
-      {error && <p className="chr-error">{error}</p>}
+      {error && <p className="chr-error" role="alert">{error === "missing" ? tr("Charakter nicht gefunden.", "Character not found.")
+        : error === "load" ? tr("Der Charakter konnte nicht geladen werden.", "Could not load this character.")
+        : error === "roll" ? tr("Der Wurf konnte nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.", "Could not save the roll. Check your connection and try again.")
+        : error === "campaign" ? tr("Die Kampagne ist nicht mehr verfügbar.", "This campaign is no longer available.")
+        : error === "class" ? tr("Diese Klasse ist in der Kampagne nicht erlaubt.", "This class is not allowed in the campaign.")
+        : error === "initiate" ? tr("Prüfe Zauberliste, Klassenstufe und Auswahl für Eingeweihter der Magie.", "Check your spell list, class level and Magic Initiate choices.")
+        : error === "save" ? tr("Speichern fehlgeschlagen. Prüfe deine Eingaben und versuche es erneut.", "Save failed. Check your entries and try again.")
+        : validationMessage()}</p>}
       {skilledIssue && !last && <p className="bld-hint" role="alert">{skilledIssue}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>Regelwerk wählen</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setGiantDraft(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>{tr("Regelwerk wählen", "Choose a ruleset")}</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setGiantDraft(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
-        <div className="bld-intro"><h2>Klasse wählen</h2><p className="muted">Die Klasse bestimmt Kampfstil, Hit Points und Fähigkeiten.</p></div>
+        <div className="bld-intro"><h2>{tr("Klasse wählen", "Choose a class")}</h2><p className="muted">{tr("Die Klasse bestimmt Kampfstil, Trefferpunkte und Fähigkeiten.", "Your class determines your fighting style, hit points and abilities.")}</p></div>
         {cls && !browse ? (<>
-          {pickedCard(classMeta(cls.name).color, classMeta(cls.name).icon, cls.name, `Hit Die d${cls.hitDie} · ${cls.primary}`)}
+          {pickedCard(classMeta(cls.name).color, classMeta(cls.name).icon, rule(cls.name), `${tr("Trefferwürfel", "Hit Die")} ${die}${cls.hitDie} · ${rule(cls.primary)}`)}
           {fighter && <FighterStyles model={fighter} onChange={setFighterDraft} />}
           {warrior && <WarriorStyle model={warrior} onChange={setWarriorDraft} />}
           {savedOrder ? (
-            <p className="card"><strong>{orderTitle(savedOrder)}: {savedOrder}</strong> · {orderDescription(savedOrder)}</p>
+            <p className="card"><strong>{rule(orderTitle(savedOrder))}: {rule(savedOrder)}</strong> · {orderDescription(savedOrder)}</p>
           ) : orders.length > 0 && (<>
-            {sameClass && <p className="muted">Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.</p>}
+            {sameClass && <p className="muted">{tr("Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.", "This older sheet has no role. Choose one now or skip this step.")}</p>}
             <ClassOrder id={R.id} className={className} value={order} onChange={setOrderDraft} />
-            {sameClass && order && <button onClick={() => setOrderDraft(undefined)}>Später wählen</button>}
+            {sameClass && order && <button onClick={() => setOrderDraft(undefined)}>{tr("Später wählen", "Choose later")}</button>}
           </>)}
           {savedPower ? (
-            <p className="card"><strong>{powerTitle(className)}: {savedPower}</strong> · {powerDescription(className, level, savedPower)}</p>
+            <p className="card"><strong>{rule(powerTitle(className))}: {rule(savedPower)}</strong> · {powerDescription(className, level, savedPower)}</p>
           ) : powers.length > 0 && (<>
-            {deferPower && <p className="muted">Auf diesem älteren Bogen fehlt die Wahl für {powerTitle(className)}. Du kannst sie jetzt ergänzen oder überspringen.</p>}
+            {deferPower && <p className="muted">{tr(`Auf diesem älteren Bogen fehlt die Wahl für ${rule(powerTitle(className))}. Du kannst sie jetzt ergänzen oder überspringen.`, `This older sheet has no selection for ${powerTitle(className)}. Choose now or skip this step.`)}</p>}
             <ClassPower id={R.id} className={className} level={level} value={power} onChange={setPowerDraft} />
-            {deferPower && power && <button onClick={() => setPowerDraft(undefined)}>Später wählen</button>}
+            {deferPower && power && <button onClick={() => setPowerDraft(undefined)}>{tr("Später wählen", "Choose later")}</button>}
           </>)}
           {classOptions}
         </>) : (
@@ -1275,18 +1333,18 @@ export default function Builder() {
             {visibleClasses.map((c) => {
               const meta = classMeta(c.name);
               return (
-                <ChoiceCard key={c.name} color={meta.color} icon={meta.icon} title={c.name}
-                  meta={`d${c.hitDie} · ${c.primary}`} blurb={meta.blurb}
+                <ChoiceCard key={c.name} color={meta.color} icon={meta.icon} title={rule(c.name)}
+                  meta={`${die}${c.hitDie} · ${rule(c.primary)}`} blurb={meta.blurb}
                   selected={c.name === className} open={openCard === c.name}
                   onToggle={() => setOpenCard(openCard === c.name ? "" : c.name)}
-                  onChoose={() => chooseClass(c.name)} chooseLabel="Klasse wählen">
+                  onChoose={() => chooseClass(c.name)} chooseLabel={tr("Klasse wählen", "Choose class")}>
                   <Facts rows={[
-                    ["Hit Die", `d${c.hitDie}`],
-                    ["Primär", c.primary],
-                    ["Saving Throws", c.saves.map((a) => ABILITY_NAMES[a]).join(", ")],
-                    ["Skills", `${c.skillCount} aus ${c.skills.length}`],
-                    ["Features", c.features.join(", ")],
-                    ...(c.caster ? [["Spellcasting", ABILITY_NAMES[c.caster]] as [string, string]] : []),
+                    [tr("Trefferwürfel", "Hit Die"), `${die}${c.hitDie}`],
+                    [tr("Hauptattribut", "Primary ability"), rule(c.primary)],
+                    [tr("Rettungswürfe", "Saving throws"), c.saves.map((a) => rule(ABILITY_NAMES[a])).join(", ")],
+                    [tr("Fertigkeiten", "Skills"), `${c.skillCount} ${tr("aus", "of")} ${c.skills.length}`],
+                    [tr("Merkmale", "Features"), c.features.map(rule).join(", ")],
+                    ...(c.caster ? [[tr("Zauberwirken", "Spellcasting"), rule(ABILITY_NAMES[c.caster])] as [string, string]] : []),
                   ]} />
                 </ChoiceCard>
               );
@@ -1296,57 +1354,57 @@ export default function Builder() {
       </>)}
 
       {step === "species" && (<>
-        <div className="bld-intro"><h2>Spezies wählen</h2><p className="muted">Deine Herkunft gibt dir Speed und besondere Traits.</p></div>
-        {species && !browse ? pickedCard("var(--gold)", SPECIES_META[species.name]?.icon ?? "🧬", species.name,
-          `Speed ${species.speed} ft${species.traits.length ? ` · ${species.traits.join(", ")}` : ""}`) : (
+        <div className="bld-intro"><h2>{R.id === "5e-2014" ? tr("Volk wählen", "Choose a race") : tr("Spezies wählen", "Choose a species")}</h2><p className="muted">{tr("Deine Herkunft bestimmt deine Bewegungsrate und besonderen Merkmale.", "Your ancestry determines your speed and special traits.")}</p></div>
+        {species && !browse ? pickedCard("var(--gold)", SPECIES_META[species.name]?.icon ?? "🧬", srdSpecies ? rule(species.name) : species.name,
+          `${rule("Speed")} ${species.speed} ${feet}${species.traits.length ? ` · ${species.traits.map(rule).join(", ")}` : ""}`) : (
           <div className="bld-grid">
             {visibleSpecies.map((s) => (
-              <ChoiceCard key={s.name} color="var(--gold)" icon={SPECIES_META[s.name]?.icon ?? "🧑"} title={s.name}
-                meta={`Speed ${s.speed} ft`} blurb={SPECIES_META[s.name]?.blurb ?? ""}
+              <ChoiceCard key={s.name} color="var(--gold)" icon={SPECIES_META[s.name]?.icon ?? "🧑"} title={rule(s.name)}
+                meta={`${rule("Speed")} ${s.speed} ${feet}`} blurb={SPECIES_META[s.name]?.blurb ?? ""}
                 selected={s.name === speciesName} open={openCard === s.name}
                 onToggle={() => setOpenCard(openCard === s.name ? "" : s.name)}
-                onChoose={() => chooseSpecies(s.name)} chooseLabel="Spezies wählen">
-                <Facts rows={[["Speed", `${s.speed} ft`], ["Traits", s.traits.join(", ")]]} />
+                onChoose={() => chooseSpecies(s.name)} chooseLabel={R.id === "5e-2014" ? tr("Volk wählen", "Choose race") : tr("Spezies wählen", "Choose species")}>
+                <Facts rows={[[tr("Bewegungsrate", "Speed"), `${s.speed} ${feet}`], [tr("Merkmale", "Traits"), s.traits.map(rule).join(", ")]]} />
               </ChoiceCard>
             ))}
             {homebrewSpecies.map((e) => (
               <ChoiceCard key={`hb-${e.name}`} color="var(--surface-2)" icon="🧬" title={e.name}
-                meta={`Homebrew · ${e.source}`} blurb={shortLine(e.entriesText)}
+                meta={`Homebrew · ${e.source}`} blurb={shortLine(entryText(e))}
                 selected={e.name === speciesName} open={openCard === `hb-${e.name}`}
                 onToggle={() => setOpenCard(openCard === `hb-${e.name}` ? "" : `hb-${e.name}`)}
-                onChoose={() => chooseSpecies(e.name)} chooseLabel="Spezies wählen">
-                <Facts rows={Object.entries(e.info).slice(0, 5)} />
+                onChoose={() => chooseSpecies(e.name)} chooseLabel={R.id === "5e-2014" ? tr("Volk wählen", "Choose race") : tr("Spezies wählen", "Choose species")}>
+                <Facts rows={speciesInfo(e)} />
               </ChoiceCard>
             ))}
           </div>
         )}
         {goliath && !browse && (
           <div className="card bld-options">
-            <h3>Giant Ancestry</h3>
-            <select aria-label="Giant Ancestry" required={!optionalGiant} value={giant?.id ?? ""}
+            <h3>{tr("Riesische Abstammung", "Giant Ancestry")}</h3>
+            <select aria-label={tr("Riesische Abstammung", "Giant Ancestry")} required={!optionalGiant} value={giant?.id ?? ""}
               onChange={e => setGiantDraft(e.target.value)}>
-              <option value="">{optionalGiant ? "Später wählen" : "Riesenerbe wählen …"}</option>
-              {GIANTS.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              <option value="">{optionalGiant ? tr("Später wählen", "Choose later") : tr("Riesische Abstammung wählen …", "Choose giant ancestry …")}</option>
+              {GIANTS.map(g => <option key={g.id} value={g.id}>{rule(g.name)}</option>)}
             </select>
             {giant && <p>{giant.detail}</p>}
-            <p className="muted">{profBonus(level)} Anwendungen pro Long Rest (Proficiency Bonus).</p>
+            <p className="muted">{profBonus(level)} {tr("Anwendungen pro langer Rast (Übungsbonus).", "uses per long rest (proficiency bonus).")}</p>
           </div>
         )}
         {(srdSpecies?.skillChoice ?? 0) > 0 && (
           <div className="card bld-options">
-            <h3>Zusätzliche Skills ({speciesSkills.length}/{srdSpecies?.skillChoice})</h3>
+            <h3>{tr("Zusätzliche Fertigkeiten", "Additional skills")} ({speciesSkills.length}/{srdSpecies?.skillChoice})</h3>
             {Array.from({ length: srdSpecies?.skillChoice ?? 0 }, (_, i) => (
-              <select key={i} aria-label={`Spezies-Skill ${i + 1}`} value={speciesSkills[i] ?? ""}
+              <select key={i} aria-label={`${stepLabels.species} – ${tr("Fertigkeit", "skill")} ${i + 1}`} value={speciesSkills[i] ?? ""}
                 disabled={i > speciesSkills.length}
                 onChange={e => setSpeciesSkills(list => {
                   const picks = [...list];
                   picks[i] = e.target.value;
                   return picks.filter(Boolean);
                 })}>
-                <option value="">– wählen –</option>
+                <option value="">{tr("– wählen –", "– choose –")}</option>
                 {Object.keys(SKILLS).filter(s => s === speciesSkills[i] || (!classSkills.includes(s)
                   && !background?.skills.includes(s) && !speciesSkills.includes(s) && !skilledSkills.includes(s)))
-                  .map(s => <option key={s}>{s}</option>)}
+                  .map(s => <option key={s} value={s}>{rule(s)}</option>)}
               </select>
             ))}
           </div>
@@ -1354,41 +1412,41 @@ export default function Builder() {
       </>)}
 
       {step === "abilities" && (<>
-        {srdSpecies?.asiChoice && <div className="card"><h3>Volk: zusätzliche +1 ({asiPicks.length}/{srdSpecies.asiChoice.count})</h3>{ABILITIES.filter((a) => !srdSpecies.asiChoice?.exclude?.includes(a)).map((a) => <button key={a} className={asiPicks.includes(a) ? "primary" : ""} onClick={() => setAsiPicks((v) => v.includes(a) ? v.filter((x) => x !== a) : v.length < (srdSpecies.asiChoice?.count ?? 0) ? [...v, a] : v)}>{ABILITY_NAMES[a]}</button>)}</div>}
-        <div className="bld-intro"><h2>Attribute</h2><p className="muted">Wähle eine Methode und verteile die Werte auf die sechs Attribute.</p></div>
+        {srdSpecies?.asiChoice && <div className="card"><h3>{tr("Volk: zusätzliche +1", "Race: additional +1")} ({asiPicks.length}/{srdSpecies.asiChoice.count})</h3>{ABILITIES.filter((a) => !srdSpecies.asiChoice?.exclude?.includes(a)).map((a) => <button key={a} className={asiPicks.includes(a) ? "primary" : ""} onClick={() => setAsiPicks((v) => v.includes(a) ? v.filter((x) => x !== a) : v.length < (srdSpecies.asiChoice?.count ?? 0) ? [...v, a] : v)}>{rule(ABILITY_NAMES[a])}</button>)}</div>}
+        <div className="bld-intro"><h2>{tr("Attribute", "Abilities")}</h2><p className="muted">{tr("Wähle eine Methode und verteile die Werte auf die sechs Attribute.", "Choose a method and assign the scores to your six abilities.")}</p></div>
         {allowedMethods.length > 1 && (
           <div className="bld-methods" role="tablist" style={{ gridTemplateColumns: `repeat(${allowedMethods.length}, 1fr)` }}>
             {allowedMethods.map((m) => (
               <button key={m} role="tab" aria-selected={method === m} className={method === m ? "active" : ""} onClick={() => switchMethod(m)}>
-                {m === "array" ? "Standard Array" : m === "pointbuy" ? "Point Buy" : "Würfeln"}
+                {m === "array" ? tr("Standardwerte", "Standard array") : m === "pointbuy" ? tr("Punktekauf", "Point buy") : tr("Würfeln", "Roll")}
               </button>
             ))}
           </div>
         )}
 
-        {method === "array" && <p className="bld-hint">Tippe einen Wert und dann ein Attribut – oder ziehe ihn am PC per Drag &amp; Drop. Belegte Werte werden getauscht.</p>}
+        {method === "array" && <p className="bld-hint">{tr("Tippe einen Wert und dann ein Attribut an oder ziehe den Wert am PC auf das Attribut. Belegte Werte werden getauscht.", "Tap a score and then an ability, or drag and drop on desktop. Assigned scores swap places.")}</p>}
         {method === "pointbuy" && (
           <div className={`bld-points ${pointsSpent > POINT_BUDGET ? "over" : ""}`}>
-            <span>Punkte übrig</span><strong>{POINT_BUDGET - pointsSpent}</strong><small>von {POINT_BUDGET} · Werte 8–15</small>
+            <span>{tr("Punkte übrig", "Points left")}</span><strong>{POINT_BUDGET - pointsSpent}</strong><small>{tr("von", "of")} {POINT_BUDGET} · {tr("Werte 8–15", "scores 8–15")}</small>
           </div>
         )}
         {method === "roll" && (
           <div className="card bld-roll">
             <div className="bld-roll-head">
               <div>
-                <h3>4d6, niedrigster Würfel fällt weg</h3>
-                <p className="muted">Jeder Wurf zählt genau einmal – das Ergebnis wird sofort gespeichert und bleibt fest.</p>
+                <h3>{tr("4W6, niedrigster Würfel fällt weg", "Roll 4d6 and drop the lowest die")}</h3>
+                <p className="muted">{tr("Jeder Wurf zählt genau einmal – das Ergebnis wird sofort gespeichert und bleibt fest.", "Each roll counts once. The result is saved immediately and cannot be changed.")}</p>
               </div>
               {!manualEntry && !id && ABILITY_KEYS.some((_, i) => !isRolled(i)) && (
                 <button className="primary" disabled={rolling.length > 0}
                   onClick={() => rollSets(ABILITY_KEYS.map((_, i) => i).filter((i) => !isRolled(i)))}>
-                  🎲 {anyRolled ? "Restliche würfeln" : "Alle würfeln"}
+                  🎲 {anyRolled ? tr("Restliche würfeln", "Roll remaining") : tr("Alle würfeln", "Roll all")}
                 </button>
               )}
             </div>
-            {id && !manualEntry && <p className="bld-hint">Gespeicherte Würfe – du kannst die Summen nur anders verteilen.</p>}
+            {id && !manualEntry && <p className="bld-hint">{tr("Gespeicherte Würfe – du kannst die Summen nur anders verteilen.", "Saved rolls – you can only reassign the totals.")}</p>}
             {!manualEntry && (<>
-              <p className="bld-hint">Tippe eine Summe und dann ein Attribut – am PC auch per Drag &amp; Drop.</p>
+              <p className="bld-hint">{tr("Tippe eine Summe und dann ein Attribut an oder ziehe die Summe am PC auf das Attribut.", "Tap a total and then an ability, or drag and drop on desktop.")}</p>
               <div className="bld-roll-sets">
                 {rolls.map((r, i) => {
                   const assignedTo = ABILITIES.find((a) => rollSlots[a] === i);
@@ -1406,11 +1464,11 @@ export default function Builder() {
                         onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
                         onClick={() => setPicked(picked === i ? null : i)}>
                         {r.dice.length && !isRolling ? total(r) : "–"}
-                        {assignedTo && <small>{assignedTo.toUpperCase()}</small>}
+                        {assignedTo && <small>{rule(assignedTo.toUpperCase())}</small>}
                       </button>
                       {!isRolled(i) && !id ? (
-                        <button className="ghost bld-set-roll" disabled={isRolling} onClick={() => rollSets([i])} aria-label="Würfeln">🎲</button>
-                      ) : <span className="bld-set-lock" title={rec?.at ? `Gewürfelt ${rec.at.toDate().toLocaleString("de-AT")}` : "Gewürfelt"}>🔒</span>}
+                        <button className="ghost bld-set-roll" disabled={isRolling} onClick={() => rollSets([i])} aria-label={tr("Würfeln", "Roll")}>🎲</button>
+                      ) : <span className="bld-set-lock" title={rec?.at ? `${tr("Gewürfelt", "Rolled")} ${rec.at.toDate().toLocaleString(formatLocale())}` : tr("Gewürfelt", "Rolled")}>🔒</span>}
                     </div>
                   );
                 })}
@@ -1419,13 +1477,13 @@ export default function Builder() {
             {manualAllowed && !id && (
               <label className="bld-manual-toggle">
                 <input type="checkbox" checked={manualEntry} onChange={(e) => { setManualEntry(e.target.checked); setPicked(null); }} />
-                Am Tisch gewürfelt – Werte selbst eintragen
+                {tr("Am Tisch gewürfelt – Werte selbst eintragen", "Rolled at the table – enter scores manually")}
               </label>
             )}
             {legacyEdit && (
               <p className="muted">{campaignId
-                ? "Werte aus einer früheren Version – in der Kampagne nur durch den DM änderbar."
-                : "Werte aus einer früheren Version – hier direkt anpassbar."}</p>
+                ? tr("Werte aus einer früheren Version – in der Kampagne nur durch die Spielleitung änderbar.", "Scores from an earlier version – only the DM can change them in this campaign.")
+                : tr("Werte aus einer früheren Version – hier direkt anpassbar.", "Scores from an earlier version – edit them directly here.")}</p>
             )}
           </div>
         )}
@@ -1438,7 +1496,7 @@ export default function Builder() {
                 <button key={i} draggable onDragStart={(e) => e.dataTransfer.setData("text/plain", String(i))}
                   className={`bld-pool-chip ${picked === i ? "picked" : ""} ${holder ? "assigned" : ""}`}
                   onClick={() => setPicked(picked === i ? null : i)}>
-                  {v}{holder && <small>{holder.toUpperCase()}</small>}
+                  {v}{holder && <small>{rule(holder.toUpperCase())}</small>}
                 </button>
               );
             })}
@@ -1451,11 +1509,11 @@ export default function Builder() {
             const bonus = abilities[a] - base[a];
             const target = usesPool && picked !== null;
             const inner = (<>
-              <span className="bld-ab-code">{a.toUpperCase()}</span>
-              <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
+              <span className="bld-ab-code">{rule(a.toUpperCase())}</span>
+              <span className="bld-ab-name">{rule(ABILITY_NAMES[a])}</span>
               <span className="bld-ab-score">{value || "–"}</span>
               <span className="bld-ab-mod">{value ? fmtMod(mod(abilities[a])) : " "}</span>
-              {bonus > 0 && <span className="bld-ab-bonus">+{bonus} gesamt</span>}
+              {bonus > 0 && <span className="bld-ab-bonus">+{bonus} {tr("gesamt", "total")}</span>}
             </>);
             if (method === "pointbuy") {
               const v = pointBuy[a];
@@ -1464,19 +1522,19 @@ export default function Builder() {
                 <div key={a} className="bld-ab panel-light">
                   {inner}
                   <div className="bld-ab-steppers">
-                    <button aria-label={`${ABILITY_NAMES[a]} senken`} disabled={v <= 8} onClick={() => setPointBuy({ ...pointBuy, [a]: v - 1 })}>−</button>
-                    <button aria-label={`${ABILITY_NAMES[a]} erhöhen`} disabled={v >= 15 || pointsSpent + nextCost > POINT_BUDGET}
+                    <button aria-label={tr(`${rule(ABILITY_NAMES[a])} senken`, `Decrease ${ABILITY_NAMES[a]}`)} disabled={v <= 8} onClick={() => setPointBuy({ ...pointBuy, [a]: v - 1 })}>−</button>
+                    <button aria-label={tr(`${rule(ABILITY_NAMES[a])} erhöhen`, `Increase ${ABILITY_NAMES[a]}`)} disabled={v >= 15 || pointsSpent + nextCost > POINT_BUDGET}
                       onClick={() => setPointBuy({ ...pointBuy, [a]: v + 1 })}>+</button>
                   </div>
-                  <small className="bld-ab-cost">Kosten {POINT_COST[v]}</small>
+                  <small className="bld-ab-cost">{tr("Kosten", "Cost")} {POINT_COST[v]}</small>
                 </div>
               );
             }
             if (!usesPool) {
               return (
                 <label key={a} className="bld-ab panel-light">
-                  <span className="bld-ab-code">{a.toUpperCase()}</span>
-                  <span className="bld-ab-name">{ABILITY_NAMES[a]}</span>
+                  <span className="bld-ab-code">{rule(a.toUpperCase())}</span>
+                  <span className="bld-ab-name">{rule(ABILITY_NAMES[a])}</span>
                   <input type="number" inputMode="numeric" min={3} max={20} value={manual[a] || ""} disabled={Boolean(id && campaignId)}
                     onChange={(e) => setManual({ ...manual, [a]: Math.min(20, Math.max(0, Number(e.target.value))) })} />
                   <span className="bld-ab-mod">{manual[a] ? fmtMod(mod(abilities[a])) : " "}</span>
@@ -1498,36 +1556,36 @@ export default function Builder() {
       </>)}
 
       {step === "background" && (<>
-        <div className="bld-intro"><h2>Hintergrund wählen</h2><p className="muted">{R.id === "5e-2014" ? "Dein Hintergrund gibt dir zwei Skills und ein Merkmal." : "Bringt Skills, einen Feat und Attributsboni."}</p></div>
-        {background && !browse ? pickedCard("var(--gold)", BACKGROUND_META[background.name]?.icon ?? "📜", background.name || CUSTOM_BACKGROUND.name,
-          [background.skills.join(", "), background.feat && `Feat: ${background.feat}`].filter(Boolean).join(" · ") || (usingCustom ? "SRD 5.1" : "Homebrew")) : (
+        <div className="bld-intro"><h2>{tr("Hintergrund wählen", "Choose a background")}</h2><p className="muted">{R.id === "5e-2014" ? tr("Dein Hintergrund verleiht dir zwei Fertigkeiten und ein Merkmal.", "Your background grants two skills and a feature.") : tr("Dein Hintergrund verleiht dir Fertigkeiten, ein Talent und Attributsboni.", "Your background grants skills, a feat and ability score increases.")}</p></div>
+        {background && !browse ? pickedCard("var(--gold)", BACKGROUND_META[background.name]?.icon ?? "📜", srdBackground && !usingCustom ? rule(background.name) : background.name || rule(CUSTOM_BACKGROUND.name),
+          [background.skills.map(rule).join(", "), background.feat && `${tr("Talent", "Feat")}: ${rule(background.feat)}`].filter(Boolean).join(" · ") || (usingCustom ? "SRD 5.1" : "Homebrew")) : (
           <div className="bld-grid">
             {visibleBackgrounds.map((b) => (
-              <ChoiceCard key={b.name} color="var(--gold)" icon={BACKGROUND_META[b.name]?.icon ?? "📜"} title={b.name}
-                meta={b.skills.join(", ")} blurb={BACKGROUND_META[b.name]?.blurb ?? ""}
+              <ChoiceCard key={b.name} color="var(--gold)" icon={BACKGROUND_META[b.name]?.icon ?? "📜"} title={rule(b.name)}
+                meta={b.skills.map(rule).join(", ")} blurb={BACKGROUND_META[b.name]?.blurb ?? ""}
                 selected={b.name === backgroundName} open={openCard === b.name}
                 onToggle={() => setOpenCard(openCard === b.name ? "" : b.name)}
-                onChoose={() => chooseBackground(b.name)} chooseLabel="Hintergrund wählen">
+                onChoose={() => chooseBackground(b.name)} chooseLabel={tr("Hintergrund wählen", "Choose background")}>
                 <Facts rows={[
-                  ["Skills", b.skills.join(", ")],
-                  ["Feat", b.feat],
-                  ["Attribute", b.abilities.map((a) => ABILITY_NAMES[a]).join(", ")],
+                  [tr("Fertigkeiten", "Skills"), b.skills.map(rule).join(", ")],
+                  ...(b.feat ? [[tr("Talent", "Feat"), rule(b.feat)] as [string, string]] : []),
+                  ...(b.abilities.length ? [[tr("Attribute", "Abilities"), b.abilities.map((a) => rule(ABILITY_NAMES[a])).join(", ")] as [string, string]] : []),
                 ]} />
               </ChoiceCard>
             ))}
-            {offerCustom && <ChoiceCard color="var(--gold)" icon="📜" title={CUSTOM_BACKGROUND.name}
-              meta="2 Skills · 2 Kenntnisse · 1 Merkmal" blurb="Gestalte deine Herkunft nach SRD 5.1."
+            {offerCustom && <ChoiceCard color="var(--gold)" icon="📜" title={rule(CUSTOM_BACKGROUND.name)}
+              meta={tr("2 Fertigkeiten · 2 Kenntnisse · 1 Merkmal", "2 skills · 2 proficiencies · 1 feature")} blurb={tr("Gestalte deine Herkunft nach SRD 5.1.", "Customize your background using SRD 5.1.")}
               selected={usingCustom} open={openCard === "custom"}
               onToggle={() => setOpenCard(openCard === "custom" ? "" : "custom")}
-              onChoose={() => chooseBackground("", true)} chooseLabel="Hintergrund wählen">
-              <p>Wähle später das Acolyte-Paket oder Startgold anstelle beider Ausrüstungspakete.</p>
+              onChoose={() => chooseBackground("", true)} chooseLabel={tr("Hintergrund wählen", "Choose background")}>
+              <p>{tr("Wähle später das Akolythenpaket oder Startgold anstelle beider Ausrüstungspakete.", "Later, choose the Acolyte package or take starting gold instead of both equipment packages.")}</p>
             </ChoiceCard>}
             {homebrewBackgrounds.map((e) => (
               <ChoiceCard key={`hb-${e.name}`} color="var(--surface-2)" icon="📜" title={e.name}
-                meta={`Homebrew · ${e.source}`} blurb={shortLine(e.entriesText)}
+                meta={`Homebrew · ${e.source}`} blurb={shortLine(entryText(e))}
                 selected={e.name === backgroundName} open={openCard === `hb-${e.name}`}
                 onToggle={() => setOpenCard(openCard === `hb-${e.name}` ? "" : `hb-${e.name}`)}
-                onChoose={() => chooseBackground(e.name)} chooseLabel="Hintergrund wählen">
+                onChoose={() => chooseBackground(e.name)} chooseLabel={tr("Hintergrund wählen", "Choose background")}>
                 <Facts rows={Object.entries(e.info).slice(0, 5)} />
               </ChoiceCard>
             ))}
@@ -1542,10 +1600,10 @@ export default function Builder() {
         {originList && !browse && <MagicInitiateChoice list={originList} value={initiatePicks} onChange={setInitiateDraft} disabled={!!savedInitiate} />}
         {background && R.abilityBonusSource === "background" && !browse && (
           <div className="card bld-options">
-            <h3>Attributsboni</h3>
-            {finalOnly ? <p className="muted">Dieser Bogen enthält nur Endwerte. Hintergrundboni sind bereits enthalten. Ändere die Werte bei Bedarf unter Attribute.</p> : <>
-            {id && <p className="muted">Bei unveränderten Basiswerten bleiben Stufenboni erhalten.</p>}
-            <div className="bld-chips" role="group" aria-label="Verteilung der Attributsboni">
+            <h3>{tr("Attributsboni", "Ability score increases")}</h3>
+            {finalOnly ? <p className="muted">{tr("Dieser Bogen enthält nur Endwerte. Hintergrundboni sind bereits enthalten. Ändere die Werte bei Bedarf unter Attribute.", "This sheet stores only final scores, including background bonuses. Change them under Abilities if needed.")}</p> : <>
+            {id && <p className="muted">{tr("Bei unveränderten Basiswerten bleiben Stufenboni erhalten.", "Level-up bonuses are preserved if you leave base scores unchanged.")}</p>}
+            <div className="bld-chips" role="group" aria-label={tr("Verteilung der Attributsboni", "Assign ability score increases")}>
               <button className={`bld-chip ${!triple ? "on" : ""}`} aria-pressed={!triple}
                 onClick={() => setTriple(undefined)}>+2 / +1</button>
               <button className={`bld-chip ${triple ? "on" : ""}`} aria-pressed={!!triple}
@@ -1558,12 +1616,12 @@ export default function Builder() {
             {triple ? <div className="bld-bonus-row">
               <span className="bld-bonus-label">+1</span>
               {background.abilities.length === 3
-                ? <strong>{background.abilities.map(a => ABILITY_NAMES[a]).join(" · ")}</strong>
+                ? <strong>{background.abilities.map(a => rule(ABILITY_NAMES[a])).join(" · ")}</strong>
                 : <div className="bld-chips">{background.abilities.map(a => {
                   const picked = triple.includes(a);
                   return <button key={a} className={`bld-chip ${picked ? "on" : ""}`} aria-pressed={picked}
                     disabled={!picked && triple.length >= 3}
-                    onClick={() => setTriple(picked ? triple.filter(t => t !== a) : [...triple, a])}>{ABILITY_NAMES[a]}</button>;
+                    onClick={() => setTriple(picked ? triple.filter(t => t !== a) : [...triple, a])}>{rule(ABILITY_NAMES[a])}</button>;
                 })}</div>}
             </div> : ([["+2", plus2, setPlus2, plus1], ["+1", plus1, setPlus1, plus2]] as const).map(([label, value, set, other]) => (
               <div key={label} className="bld-bonus-row">
@@ -1571,7 +1629,7 @@ export default function Builder() {
                 <div className="bld-chips">
                   {background.abilities.map((a) => (
                     <button key={a} className={`bld-chip ${value === a ? "on" : ""}`} aria-pressed={value === a} disabled={a === other}
-                      onClick={() => set(value === a ? "" : a)}>{ABILITY_NAMES[a]}</button>
+                      onClick={() => set(value === a ? "" : a)}>{rule(ABILITY_NAMES[a])}</button>
                   ))}
                 </div>
               </div>
@@ -1583,52 +1641,52 @@ export default function Builder() {
       </>)}
 
       {step === "equipment" && (<>
-        {humanIssue && <p className="bld-hint" role="alert">Hintergrund: {humanIssue}</p>}
+        {humanIssue && <p className="bld-hint" role="alert">{tr("Hintergrund:", "Background:")} {humanIssue}</p>}
         <div className="bld-intro">
-          <h2>Ausrüstung</h2>
-          <p className="muted">{existing ? "Ein bestehender Charakter behält sein Inventar." : R.id === "5e-2014"
-            ? "Startausrüstung der Klasse laut SRD 5.1 mit ihren (a)/(b)-Wahlen plus die Ausrüstung des Hintergrunds – oder Startgold."
-            : "Klasse und Hintergrund bieten laut SRD 5.2.1 je ein Paket oder Gold."} Gegenstände landen angelegt im Inventar.</p>
+          <h2>{tr("Ausrüstung", "Equipment")}</h2>
+          <p className="muted">{existing ? tr("Ein bestehender Charakter behält sein Inventar.", "An existing character keeps their inventory.") : R.id === "5e-2014"
+            ? tr("Startausrüstung der Klasse laut SRD 5.1 mit ihren (a)/(b)-Wahlen plus die Ausrüstung des Hintergrunds – oder Startgold.", "Choose your class equipment (options a/b) and background equipment, or take starting gold instead (SRD 5.1).")
+            : tr("Klasse und Hintergrund bieten laut SRD 5.2.1 je ein Paket oder Gold.", "Your class and background each offer a package or gold (SRD 5.2.1).")} {tr("Gegenstände landen angelegt im Inventar.", "Items start equipped in your inventory.")}</p>
         </div>
         {cls && existing ? (
           <div className="card bld-options">
-            <h3>🎒 Aktuelles Inventar bleibt</h3>
-            <p className="muted">{[...inventory.map((i) => (i.qty > 1 ? `${i.qty} × ${i.name}` : i.name)), ...splitEquipment(existing.equipment).items].join(", ") || "Keine Gegenstände."}</p>
-            <p className="bld-hint">Weitere SRD-Gegenstände fügst du auf dem Bogen unter Inventar hinzu.</p>
+            <h3>🎒 {tr("Aktuelles Inventar bleibt", "Keep current inventory")}</h3>
+            <p className="muted">{[...inventory.map((i) => (i.qty > 1 ? `${i.qty} × ${equipmentName(i)}` : equipmentName(i))), ...splitEquipment(existing.equipment).items].join(", ") || tr("Keine Gegenstände.", "No items.")}</p>
+            <p className="bld-hint">{tr("Weitere SRD-Gegenstände fügst du auf dem Bogen unter Inventar hinzu.", "Add other SRD items in the Inventory section of your sheet.")}</p>
           </div>
         ) : cls ? (<>
           <StartingEquipmentChoice edition={R.id} catalog={catalog} testId="class-equipment"
-            title={`${cls.name}`} icon={<span aria-hidden>{classMeta(cls.name).icon}</span>}
+            title={rule(cls.name)} icon={<span aria-hidden>{classMeta(cls.name).icon}</span>}
             packages={classPkgs} value={classEquip} onChange={setClassEquip}
-            goldLabel={() => goldMode === "roll" && !goldRoll ? `${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} GP` : `${startGold} GP`}
-            goldExtra={goldMode === "fixed" ? <span className="muted">Von der Spielleitung festgelegt.</span> : goldRolls && (goldRoll ? (
+            goldLabel={() => goldMode === "roll" && !goldRoll ? `${goldSpec.count}${die}${goldSpec.sides} × ${goldSpec.mult} ${goldUnit}` : `${startGold} ${goldUnit}`}
+            goldExtra={goldMode === "fixed" ? <span className="muted">{tr("Von der Spielleitung festgelegt.", "Set by the DM.")}</span> : goldRolls && (goldRoll ? (
               <span className="bld-dice bld-mt">
                 {live("gold")?.dice.map((d, i) => <span key={i} className="bld-die">{d}</span>)} <span className="muted">🔒 × {goldSpec.mult}</span>
               </span>
             ) : (
               <button className="bld-mt" disabled={goldBusy} onClick={(e) => { e.stopPropagation(); void rollGold(); }}>
-                🎲 {goldSpec.count}d{goldSpec.sides} × {goldSpec.mult} würfeln (einmalig){goldMode === "class" ? ` – sonst Durchschnitt ${R.startingGold(className).fixed} GP` : ""}
+                🎲 {tr(`${goldSpec.count}W${goldSpec.sides} × ${goldSpec.mult} würfeln (einmalig)`, `Roll ${goldSpec.count}d${goldSpec.sides} × ${goldSpec.mult} (once)`)}{goldMode === "class" ? ` – ${tr("sonst Durchschnitt", "otherwise average")} ${R.startingGold(className).fixed} ${goldUnit}` : ""}
               </button>
             ))} />
           {bgPkgs.length > 0 && kitName && (
             <StartingEquipmentChoice edition={R.id} catalog={catalog} testId="background-equipment"
-              title={`Hintergrund: ${kitName}`} icon={<span aria-hidden>{BACKGROUND_META[kitName]?.icon ?? "📜"}</span>}
+              title={`${stepLabels.background}: ${rule(kitName)}`} icon={<span aria-hidden>{BACKGROUND_META[kitName]?.icon ?? "📜"}</span>}
               packages={bgPkgs} value={bgEquip} onChange={setBgEquip} />
           )}
           {classPkg?.dropsBackground && kitName && backgroundPackages(R.id, kitName).length > 0 && (
-            <p className="bld-hint">Mit Startgold entfällt laut SRD 5.1 auch die Ausrüstung des Hintergrunds.</p>
+            <p className="bld-hint">{tr("Mit Startgold entfällt laut SRD 5.1 auch die Ausrüstung des Hintergrunds.", "Under SRD 5.1, taking starting gold also replaces background equipment.")}</p>
           )}
-          {!background && <p className="bld-hint">Wähle einen Hintergrund, um auch seine Ausrüstung zu erhalten.</p>}
+          {!background && <p className="bld-hint">{tr("Wähle einen Hintergrund, um auch seine Ausrüstung zu erhalten.", "Choose a background to receive its equipment.")}</p>}
           {resolved && (
             <div className="card bld-options se-result" data-testid="equipment-result">
-              <h3>Ergebnis</h3>
-              <p className="muted">{[...resolved.items.map((i) => `${i.qty > 1 ? `${i.qty} × ` : ""}${i.name}${i.equipped ? " ✓" : ""}`),
-                ...resolved.text.map((t) => `${t} (Freitext)`), `${resolved.gp} GP`].join(", ")}</p>
-              <p className="bld-hint">✓ = angelegt · Armor Class: {ac}</p>
+              <h3>{tr("Ergebnis", "Result")}</h3>
+              <p className="muted">{[...resolved.items.map((i) => `${i.qty > 1 ? `${i.qty} × ` : ""}${equipmentName(i)}${i.equipped ? " ✓" : ""}`),
+                ...resolved.text.map((t) => `${rule(t)} (${tr("Freitext", "free text")})`), `${resolved.gp} ${goldUnit}`].join(", ")}</p>
+              <p className="bld-hint">✓ = {tr("angelegt · Rüstungsklasse:", "equipped · Armor Class:")} {ac}</p>
             </div>
           )}
         </>) : (
-          <div className="card empty">Wähle zuerst eine Klasse.<br /><button className="primary bld-mt" onClick={() => goStep(0)}>Zur Klasse</button></div>
+          <div className="card empty">{tr("Wähle zuerst eine Klasse.", "Choose a class first.")}<br /><button className="primary bld-mt" onClick={() => goStep(0)}>{tr("Zur Klasse", "Go to class")}</button></div>
         )}
         {cls && masteryMax > 0 && (
           <WeaponMasteryChoice className={cls.name} count={masteryMax} value={masteryPicks} onChange={setMasteryDraft}
@@ -1638,124 +1696,124 @@ export default function Builder() {
 
       {step === "spells" && cls && (<>
         <div className="bld-intro">
-          <h2>Zauber wählen</h2>
-          <p className="muted">Aus der {cls.name}-Liste bis Spell Level {highest}. Anzahl laut Klassentabelle für Level {level}.</p>
-          {gains.prepared.size > 0 && <p className="muted">{spores ? "Bonus-Cantrip und immer vorbereitete Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {[...gains.prepared].join(", ")}.</p>}
-          {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">Bei doppelt gewählten Circle Spells kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleiben sie vorbereitet.</p>}
-          {gains.expanded.size > 0 && <p className="muted">Die zusätzlichen Zauber von The Fiend sind wählbar und zählen zum Limit.</p>}
+          <h2>{tr("Zauber wählen", "Choose spells")}</h2>
+          <p className="muted">{tr(`Zauberliste für ${rule(cls.name)} bis Grad ${highest}. Die Anzahl richtet sich nach der Klassentabelle für Stufe ${level}.`, `Choose from the ${cls.name} list through spell level ${highest}. The number of spells comes from the class table for level ${level}.`)}</p>
+          {gains.prepared.size > 0 && <p className="muted">{spores ? tr("Zusätzlicher Zaubertrick und immer vorbereitete Zauber (zählen nicht zum Limit)", "Bonus cantrip and always-prepared spells (do not count against the limit)") : tr("Immer vorbereitet (zählt nicht zum Limit)", "Always prepared (does not count against the limit)")}: {[...gains.prepared].map(spellLabel).join(", ")}.</p>}
+          {chosenSpells.some(n => gains.temporary.has(n)) && <p className="muted">{tr("Hast du einen Zirkelzauber doppelt gewählt, kannst du den normalen Platz freigeben. Solange das Land aktiv ist, bleibt der Zauber vorbereitet.", "If you chose a Circle Spell twice, you can free up its regular slot. It stays prepared while that land is active.")}</p>}
+          {gains.expanded.size > 0 && <p className="muted">{tr("Die zusätzlichen Zauber des Unholds sind wählbar und zählen zum Limit.", "You can choose the Fiend’s additional spells. They count against your limit.")}</p>}
 
         </div>
         {!!savantChoices.length && <SavantSpellChoice rules={R} picks={savantChoices} book={chosenSpells} value={pickedSavant} onChange={setSavantDraft} />}
-        {oldSavant && <p className="muted">Evocation Savant · im Spellbook: {Object.values(oldSavant).join(", ")}.</p>}
-        {oldSavant && !savantDone && <p role="alert">Diese Stufe erlaubt nicht alle gespeicherten Savant-Zauber.</p>}
+        {oldSavant && <p className="muted">{tr("Gelehrter der Hervorrufungsmagie · im Zauberbuch:", "Evocation Savant · in spellbook:")} {Object.values(oldSavant).map(spellLabel).join(", ")}.</p>}
+        {oldSavant && !savantDone && <p role="alert">{tr("Diese Stufe erlaubt nicht alle gespeicherten Zauber aus Gelehrter der Hervorrufungsmagie.", "Not all saved Savant spells are available at this level.")}</p>}
         {hasLore && <LoreSpellChoice rules={R} options={lorePool} value={lorePicks}
           onChange={setLoreDraft} disabled={!!oldLore} />}
-        {oldLore && !loreDone && <p role="alert">Diese Stufe erlaubt nicht alle gespeicherten Lore-Zauber.</p>}
-        {secrets && <p className="muted" data-testid="bard-secrets"><strong>Magical Secrets:</strong> {secrets.hint}</p>}
+        {oldLore && !loreDone && <p role="alert">{tr("Diese Stufe erlaubt nicht alle gespeicherten Zauber des Wissens.", "Not all saved Lore spells are available at this level.")}</p>}
+        {secrets && <p className="muted" data-testid="bard-secrets"><strong>{tr("Magische Geheimnisse:", "Magical Secrets:")}</strong> {secrets.hint}</p>}
         {orderCantripError && <p role="alert">{orderCantripError}</p>}
         {(secretError || secrets?.problem) && <p role="alert">{secretError ?? secrets?.problem}</p>}
         {unavailable.map(n => <button key={n} className="ghost" onClick={() => setSpells(list => list.filter(x => x !== n))}>
-          {n} entfernen (nicht in der aktuellen Auswahl)
+          {tr(`${spellLabel(n)} entfernen (nicht in der aktuellen Auswahl)`, `Remove ${n} (not in the current selection)`)}
         </button>)}
         <div className="bld-spell-tabs">
           {maxCantrips > 0 && (
             <button className={`bld-spell-tab ${spellTab === "cantrip" ? "active" : ""} ${chosenCantrips >= maxCantrips ? "full" : ""}`}
               onClick={() => { setSpellTab("cantrip"); setLevelFilter("all"); }}>
-              <span>Cantrips</span><strong>{chosenCantrips} / {maxCantrips} gewählt</strong>
+              <span>{tr("Zaubertricks", "Cantrips")}</span><strong>{chosenCantrips} / {maxCantrips} {tr("gewählt", "selected")}</strong>
             </button>
           )}
           <button className={`bld-spell-tab ${spellTab === "spell" || maxCantrips === 0 ? "active" : ""} ${chosenLeveled >= maxPrepared ? "full" : ""}`}
             style={maxCantrips === 0 ? { gridColumn: "1 / -1" } : undefined}
             onClick={() => { setSpellTab("spell"); setLevelFilter("all"); }}>
-            <span>{spellCountKind === "known" ? "Bekannte Zauber" : "Vorbereitete Zauber"}</span><strong>{chosenLeveled} / {maxPrepared} gewählt</strong>
+            <span>{spellCountKind === "known" ? tr("Bekannte Zauber", "Known spells") : tr("Vorbereitete Zauber", "Prepared spells")}</span><strong>{chosenLeveled} / {maxPrepared} {tr("gewählt", "selected")}</strong>
           </button>
         </div>
         <div className="bld-filters">
-          <input type="search" placeholder="Zauber suchen…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          <select value={schoolFilter} onChange={(e) => setSchoolFilter(e.target.value)} aria-label="School">
-            <option value="">Alle Schools</option>
-            {SCHOOLS.map((s) => <option key={s}>{s}</option>)}
+          <input type="search" placeholder={tr("Zauber suchen…", "Search spells…")} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <select value={schoolFilter} onChange={(e) => setSchoolFilter(e.target.value)} aria-label={tr("Schule", "School")}>
+            <option value="">{tr("Alle Schulen", "All schools")}</option>
+            {SCHOOLS.map((s) => <option key={s} value={s}>{rule(s)}</option>)}
           </select>
-          <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)} aria-label="Casting Time">
-            <option value="">Jede Casting Time</option>
-            {TIMES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value)} aria-label={tr("Zeitaufwand", "Casting time")}>
+            <option value="">{tr("Beliebiger Zeitaufwand", "Any casting time")}</option>
+            {TIMES.map(([k, label]) => <option key={k} value={k}>{k === "long" ? tr("Länger", label) : rule(label)}</option>)}
           </select>
         </div>
         {(spellTab === "spell" || maxCantrips === 0) && highest > 1 && (
           <div className="bld-level-chips">
             {(["all", ...Array.from({ length: highest }, (_, i) => i + 1)] as const).map((l) => (
               <button key={l} className={`bld-chip ${levelFilter === l ? "on" : ""}`} onClick={() => setLevelFilter(l)}>
-                {l === "all" ? "Alle Level" : `Level ${l}`}
+                {l === "all" ? tr("Alle Grade", "All levels") : rule(`Level ${l}`)}
               </button>
             ))}
           </div>
         )}
         <div className="bld-spells">
-          {shownSpells.map((s) => {
+          {shownSpells.map(({ s, display }) => {
             const on = spells.includes(s.name);
             const full = spellFull(s);
             return (
               <div key={s.name} className={`bld-spell ${on ? "on" : ""}`}>
                 <button className="bld-spell-main" disabled={!on && full} onClick={() => toggleSpell(s)} aria-pressed={on}>
-                  <span className="bld-spell-lvl">{s.level === 0 ? "C" : s.level}<small>{s.level === 0 ? "Cantrip" : "Level"}</small></span>
+                  <span className="bld-spell-lvl">{s.level === 0 ? tr("Z", "C") : s.level}<small>{s.level === 0 ? tr("Zaubertrick", "Cantrip") : tr("Grad", "Level")}</small></span>
                   <span className="bld-spell-text">
-                    <strong>{s.name}</strong>
-                    <span className="bld-spell-meta">{s.school} · {s.castingTime}{s.range && ` · ${s.range}`}</span>
-                    <span className="bld-spell-desc">{shortLine(s.description)}</span>
+                    <strong>{display.name}</strong>
+                    <span className="bld-spell-meta">{display.school} · {display.castingTime}{display.range && ` · ${display.range}`}</span>
+                    <span className="bld-spell-desc">{shortLine(display.description)}</span>
                     {(s.concentration || s.ritual || s.homebrew) && (
                       <span className="bld-spell-tags">
-                        {s.concentration && <span className="bld-tag">Concentration</span>}
-                        {s.ritual && <span className="bld-tag">Ritual</span>}
-                        {s.homebrew && <span className="bld-tag">Homebrew</span>}
+                        {s.concentration && <span className="bld-tag">{tr("Konzentration", "Concentration")}</span>}
+                        {s.ritual && <span className="bld-tag">{tr("Ritual", "Ritual")}</span>}
+                        {s.homebrew && <span className="bld-tag">{tr("Homebrew", "Homebrew")}</span>}
                       </span>
                     )}
                   </span>
                   <span className="bld-spell-box">✓</span>
                 </button>
                 <button className="bld-spell-more" onClick={() => setExpanded(expanded === s.name ? "" : s.name)}>
-                  {expanded === s.name ? "Weniger" : "Details"}
+                  {expanded === s.name ? tr("Weniger", "Less") : tr("Details", "Details")}
                 </button>
                 {expanded === s.name && (
                   <div className="bld-spell-full">
-                    {[s.duration && `Duration: ${s.duration}`, s.components && `Components: ${s.components}`].filter(Boolean).join(" · ")}
-                    {"\n\n"}{s.description}{s.higherLevels ? `\n\nUsing a Higher-Level Spell Slot. ${s.higherLevels}` : ""}
+                    {[display.duration && `${tr("Wirkungsdauer", "Duration")}: ${display.duration}`, display.components && `${tr("Komponenten", "Components")}: ${display.components}`].filter(Boolean).join(" · ")}
+                    {"\n\n"}{display.description}{display.higherLevels ? `\n\n${tr("Auf höheren Graden.", "Using a Higher-Level Spell Slot.")} ${display.higherLevels}` : ""}
                   </div>
                 )}
               </div>
             );
           })}
-          {shownSpells.length === 0 && <div className="card empty">Keine Zauber passen zu den Filtern.</div>}
+          {shownSpells.length === 0 && <div className="card empty">{tr("Keine Zauber passen zu den Filtern.", "No spells match these filters.")}</div>}
         </div>
         {hasMeta && (unchangedMeta && metaIssue ? (
           <div className="card bld-options">
-            <h3>Metamagic</h3>
-            <p className="bld-hint">Bisherige Auswahl: {savedMeta.join(", ") || "keine"}. Du kannst sie unverändert behalten oder neu wählen.</p>
-            <button onClick={() => setMetaEdit(savedMeta)}>Metamagic bearbeiten</button>
+            <h3>{tr("Metamagie", "Metamagic")}</h3>
+            <p className="bld-hint">{tr("Bisherige Auswahl:", "Current selection:")} {savedMeta.map(rule).join(", ") || tr("keine", "none")}. {tr("Du kannst sie unverändert behalten oder neu wählen.", "Keep it as is or choose again.")}</p>
+            <button onClick={() => setMetaEdit(savedMeta)}>{tr("Metamagie bearbeiten", "Edit Metamagic")}</button>
           </div>
         ) : <MetamagicChoice edition={R.id} level={level} value={metamagic} onChange={setMetaEdit} />)}
         {hasMeta && oldSorcerer && metaEdit && (
-          <button onClick={() => setMetaEdit(undefined)}>Gespeicherte Metamagic wiederherstellen</button>
+          <button onClick={() => setMetaEdit(undefined)}>{tr("Gespeicherte Metamagie wiederherstellen", "Restore saved Metamagic")}</button>
         )}
         {hasArcanum && (keepArcanum && arcanumIssue ? (
           <div className="card stack">
-            <h3>Mystic Arcanum</h3>
-            <p className="bld-hint">Bisherige Auswahl: {oldArcanum.join(", ") || "keine"}. Du kannst sie unverändert behalten oder ergänzen.</p>
-            <button onClick={() => setArcanumEdit(arcana)}>Mystic Arcanum bearbeiten</button>
+            <h3>{tr("Mystisches Arkanum", "Mystic Arcanum")}</h3>
+            <p className="bld-hint">{tr("Bisherige Auswahl:", "Current selection:")} {oldArcanum.map(spellLabel).join(", ") || tr("keine", "none")}. {tr("Du kannst sie unverändert behalten oder ergänzen.", "Keep it as is or add to it.")}</p>
+            <button onClick={() => setArcanumEdit(arcana)}>{tr("Mystisches Arkanum bearbeiten", "Edit Mystic Arcanum")}</button>
           </div>
         ) : <MysticArcanum rules={R} level={level} value={arcana} onChange={setArcanumEdit} />)}
         {hasArcanum && oldWarlock && arcanumEdit &&
-          <button onClick={() => setArcanumEdit(undefined)}>Gespeicherte Arcana wiederherstellen</button>}
+          <button onClick={() => setArcanumEdit(undefined)}>{tr("Gespeicherte Arkana wiederherstellen", "Restore saved Arcana")}</button>}
         {hasInvocations && (unchangedWarlock && invocationIssue && !invocationError ? (
           <div className="card bld-options">
-            <h3>Eldritch Invocations</h3>
-            <p className="bld-hint">Bisherige Auswahl: {invocationSummary || "keine"}. Du kannst sie unverändert behalten oder neu wählen.</p>
-            <button onClick={() => setInvocationEdit(invocations)}>Invocations bearbeiten</button>
+            <h3>{tr("Schauerliche Anrufungen", "Eldritch Invocations")}</h3>
+            <p className="bld-hint">{tr("Bisherige Auswahl:", "Current selection:")} {invocationSummary || tr("keine", "none")}. {tr("Du kannst sie unverändert behalten oder neu wählen.", "Keep it as is or choose again.")}</p>
+            <button onClick={() => setInvocationEdit(invocations)}>{tr("Anrufungen bearbeiten", "Edit invocations")}</button>
           </div>
         ) : <InvocationChoice input={invocationInput} value={invocations} onChange={setInvocationEdit} />)}
         {chooseLesson && <LaterInitiateChoice kind="lesson" options={lessonLists} value={lessonMagic} onChange={setLessonMagic} />}
         {lessonIssue && <p className="bld-hint" role="alert">{lessonIssue}</p>}
         {hasInvocations && oldWarlock && invocationEdit && (
-          <button onClick={() => setInvocationEdit(undefined)}>Gespeicherte Invocations wiederherstellen</button>
+          <button onClick={() => setInvocationEdit(undefined)}>{tr("Gespeicherte Anrufungen wiederherstellen", "Restore saved invocations")}</button>
         )}
       </>)}
 
@@ -1765,75 +1823,75 @@ export default function Builder() {
             <div className="bld-summary-top">
               <span className="bld-portrait">{classMeta(className).icon}</span>
               <div className="bld-summary-name">
-                <label htmlFor="bld-name">Name</label>
-                <input id="bld-name" value={name} maxLength={60} placeholder="Wie heißt dein Held?" onChange={(e) => setName(e.target.value)} />
+                <label htmlFor="bld-name">{tr("Name", "Name")}</label>
+                <input id="bld-name" value={name} maxLength={60} placeholder={tr("Wie heißt dein Held?", "What is your character’s name?")} onChange={(e) => setName(e.target.value)} />
                 <div className="bld-summary-line">
-                  Level {level}{speciesName && ` · ${speciesName}`}{className && ` · ${className}`}{chosenSubclass && ` (${chosenSubclass})`}
+                  {tr("Stufe", "Level")} {level}{speciesName && ` · ${srdSpecies ? rule(speciesName) : speciesName}`}{className && ` · ${rule(className)}`}{chosenSubclass && ` (${chosenSubclass === SPORES_CIRCLE ? tr("Zirkel der Sporen", SPORES_CIRCLE) : rule(chosenSubclass)})`}
                 </div>
-                {giant && <div className="muted">Giant Ancestry: {giant.name}</div>}
-                {background && <div className="muted">Hintergrund: {background.name}</div>}
+                {giant && <div className="muted">{tr("Riesische Abstammung:", "Giant Ancestry:")} {rule(giant.name)}</div>}
+                {background && <div className="muted">{tr("Hintergrund:", "Background:")} {srdBackground && !usingCustom ? rule(background.name) : background.name}</div>}
               </div>
             </div>
             <div className="bld-stats">
-              <div><span>Hit Points</span><strong>{cls && !hpRollsMissing ? maxHp : "–"}</strong></div>
-              <div><span>Armor Class</span><strong>{ac}</strong></div>
-              <div><span>Proficiency</span><strong>{fmtMod(profBonus(level))}</strong></div>
-              <div><span>Speed</span><strong>{species?.speed ?? "–"}</strong></div>
+              <div><span>{tr("Trefferpunkte", "Hit Points")}</span><strong>{cls && !hpRollsMissing ? maxHp : "–"}</strong></div>
+              <div><span>{tr("Rüstungsklasse", "Armor Class")}</span><strong>{ac}</strong></div>
+              <div><span>{tr("Übungsbonus", "Proficiency")}</span><strong>{fmtMod(profBonus(level))}</strong></div>
+              <div><span>{tr("Bewegungsrate", "Speed")}</span><strong>{species?.speed ?? "–"}</strong></div>
             </div>
             {hpMethod === "roll" && cls && level > 1 && !keepRolledHp && (
               <div className="bld-hp-roll">
-                <span className="muted">Hit Points werden gewürfelt (d{cls.hitDie} pro Level ab Level 2).</span>
+                <span className="muted">{tr(`Trefferpunkte werden gewürfelt (W${cls.hitDie} pro Stufe ab Stufe 2).`, `Roll for hit points (d${cls.hitDie} per level starting at level 2).`)}</span>
                 {hpRolls.some((r) => r !== undefined) && (
                   <span className="bld-dice">{hpRolls.map((r, i) => <span key={i} className="bld-die">{r ?? "?"}</span>)}</span>
                 )}
                 {hpRollsMissing
-                  ? <button disabled={hpBusy} onClick={rollHp}>🎲 Hit Points würfeln (einmalig)</button>
-                  : <span className="muted">🔒 Gewürfelt</span>}
+                  ? <button disabled={hpBusy} onClick={rollHp}>🎲 {tr("Trefferpunkte würfeln (einmalig)", "Roll hit points (once)")}</button>
+                  : <span className="muted">🔒 {tr("Gewürfelt", "Rolled")}</span>}
               </div>
             )}
-            {hpMethod === "max" && <p className="muted">Kampagnenregel: maximale Hit Points pro Level.</p>}
+            {hpMethod === "max" && <p className="muted">{tr("Kampagnenregel: maximale Trefferpunkte pro Stufe.", "Campaign rule: maximum hit points per level.")}</p>}
             <div className="bld-mini-abilities">
               {ABILITIES.map((a) => (
-                <div key={a} className="panel-light"><span>{a.toUpperCase()}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
+                <div key={a} className="panel-light"><span>{rule(a.toUpperCase())}</span><strong>{abilities[a] ? fmtMod(mod(abilities[a])) : "–"}</strong><small>{abilities[a] || "–"}</small></div>
               ))}
             </div>
-            {warrior?.summary && <p className="muted">Fighting Style: {warrior.summary}</p>}
-            {fighter?.first && <p className="muted">Fighting Style: {[fighter.first, fighter.champion].filter(Boolean).join(" · ")}</p>}
-            {order && <p className="muted">{orderTitle(order)}: {order}</p>}
-            {power && <p className="muted">{powerTitle(className)}: {power}</p>}
-            {hasMeta && <p className="muted" data-testid="builder-metamagic">Metamagic: {metamagic.join(", ") || "keine"}</p>}
-            {hasArcanum && <p className="muted">Mystic Arcanum: {arcana.join(", ") || "keine"}</p>}
-            {hasInvocations && <p className="muted" data-testid="builder-invocations">Eldritch Invocations: {invocationSummary || "keine"}</p>}
-            {hasLore && <p className="muted">{loreFeature(R)}: {lorePicks.filter(Boolean).join(", ") || "noch keine gewählt"}</p>}
-            {!!savantNames.length && <p className="muted">Evocation Savant · im Spellbook: {savantNames.join(", ")}</p>}
-            {masteryMax > 0 && <p className="muted">Weapon Mastery: {masteryPicks.map((w) => masteryWeapon(w)?.name ?? w).join(", ") || "noch keine gewählt"}</p>}
-            {isCaster && <p className="muted">Zauber: {chosenSpells.length ? chosenSpells.join(", ") : "noch keine gewählt"}{gains.prepared.size > 0 && <> · {spores ? "Sporen-Zauber" : "Immer vorbereitet"}: {[...gains.prepared].join(", ")}</>}</p>}
+            {warrior?.summary && <p className="muted">{tr("Kampfstil:", "Fighting Style:")} {warrior.summary.split(/( · |: | → )/).map(value => R.getSpell(value) ? spellLabel(value) : rule(value)).join("")}</p>}
+            {fighter?.first && <p className="muted">{tr("Kampfstil:", "Fighting Style:")} {[fighter.first, fighter.champion].filter(Boolean).map(rule).join(" · ")}</p>}
+            {order && <p className="muted">{rule(orderTitle(order))}: {rule(order)}</p>}
+            {power && <p className="muted">{rule(powerTitle(className))}: {rule(power)}</p>}
+            {hasMeta && <p className="muted" data-testid="builder-metamagic">{tr("Metamagie:", "Metamagic:")} {metamagic.map(rule).join(", ") || tr("keine", "none")}</p>}
+            {hasArcanum && <p className="muted">{tr("Mystisches Arkanum:", "Mystic Arcanum:")} {arcana.map(spellLabel).join(", ") || tr("keine", "none")}</p>}
+            {hasInvocations && <p className="muted" data-testid="builder-invocations">{tr("Schauerliche Anrufungen:", "Eldritch Invocations:")} {invocationSummary || tr("keine", "none")}</p>}
+            {hasLore && <p className="muted">{rule(loreFeature(R))}: {lorePicks.filter(Boolean).map(spellLabel).join(", ") || tr("noch keine gewählt", "none selected yet")}</p>}
+            {!!savantNames.length && <p className="muted">{tr("Gelehrter der Hervorrufungsmagie · im Zauberbuch:", "Evocation Savant · in spellbook:")} {savantNames.map(spellLabel).join(", ")}</p>}
+            {masteryMax > 0 && <p className="muted">{tr("Waffenbeherrschung:", "Weapon Mastery:")} {masteryPicks.map((w) => rule(masteryWeapon(w)?.name ?? w)).join(", ") || tr("noch keine gewählt", "none selected yet")}</p>}
+            {isCaster && <p className="muted">{tr("Zauber:", "Spells:")} {chosenSpells.length ? chosenSpells.map(spellLabel).join(", ") : tr("noch keine gewählt", "none selected yet")}{gains.prepared.size > 0 && <> · {spores ? tr("Sporen-Zauber", "Spore spells") : tr("Immer vorbereitet", "Always prepared")}: {[...gains.prepared].map(spellLabel).join(", ")}</>}</p>}
             {missing.length > 0
-              ? <p className="chr-error">Es fehlt noch: {missing.join(", ")}</p>
-              : <p className="bld-ready">Alles bereit – speichere deinen Charakter.</p>}
+              ? <p className="chr-error">{tr("Es fehlt noch:", "Still missing:")} {missing.join(", ")}</p>
+              : <p className="bld-ready">{tr("Alles bereit – speichere deinen Charakter.", "All set – save your character.")}</p>}
           </div>
           <div className="card bld-options bld-story">
-            <label htmlFor="bld-appearance">Aussehen <span className="muted">(optional)</span></label>
+            <label htmlFor="bld-appearance">{tr("Aussehen", "Appearance")} <span className="muted">{tr("(optional)", "(optional)")}</span></label>
             <textarea id="bld-appearance" rows={3} maxLength={2000} value={appearance}
-              placeholder="Größe, Haare, Augen, Kleidung, Auffälliges …" onChange={(e) => setAppearance(e.target.value)} />
-            <label htmlFor="bld-backstory">Hintergrundgeschichte <span className="muted">(optional)</span></label>
+              placeholder={tr("Größe, Haare, Augen, Kleidung, Auffälliges …", "Height, hair, eyes, clothes, distinguishing features…")} onChange={(e) => setAppearance(e.target.value)} />
+            <label htmlFor="bld-backstory">{tr("Hintergrundgeschichte", "Backstory")} <span className="muted">{tr("(optional)", "(optional)")}</span></label>
             <textarea id="bld-backstory" rows={5} maxLength={8000} value={backstory}
-              placeholder="Woher kommt dein Held, was treibt ihn an?" onChange={(e) => setBackstory(e.target.value)} />
+              placeholder={tr("Woher kommt dein Held, was treibt ihn an?", "Where is your character from and what drives them?")} onChange={(e) => setBackstory(e.target.value)} />
             {id && existing?.campaignId && settings.freeEdit !== true && campaignOwner !== user?.uid && (
-              <p className="muted">In dieser Kampagne brauchen Änderungen an Klasse, Spezies, Hintergrund, Attributen und Zaubern
-                (außer beim Level Up) die Freigabe des DM. Name, Aussehen und Geschichte änderst du frei.</p>
+              <p className="muted">{tr("In dieser Kampagne muss die Spielleitung Änderungen an Klasse, Herkunft, Hintergrund, Attributen und Zaubern genehmigen, außer beim Stufenaufstieg. Name, Aussehen und Geschichte änderst du frei.",
+                "In this campaign, changes to class, ancestry, background, abilities and spells need DM approval unless you are leveling up. You can freely edit your name, appearance and backstory.")}</p>
             )}
           </div>
         </div>
       )}
 
       <div className="bld-bar">
-        <button disabled={stepIndex === 0} onClick={() => goStep(stepIndex - 1)}>← Zurück</button>
+        <button disabled={stepIndex === 0} onClick={() => goStep(stepIndex - 1)}>← {tr("Zurück", "Back")}</button>
         <span className="bld-bar-pos">{stepIndex + 1} / {steps.length}</span>
         {last ? (
-          <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? "Speichert…" : "Speichern"}</button>
+          <button className="primary" disabled={missing.length > 0 || saving} onClick={save}>{saving ? tr("Speichert…", "Saving…") : tr("Speichern", "Save")}</button>
         ) : (
-          <button className="primary" disabled={step === conflictStep || (step === "species" && giantMissing) || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || powerMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>Weiter →</button>
+          <button className="primary" disabled={step === conflictStep || (step === "species" && giantMissing) || (step === "background" && (!!bonusIssue || !!humanIssue || !initiateDone || !!customProblem)) || (step === "class" && (!!fighter?.problem || !!warrior?.problem || orderMissing || powerMissing || !landDone || !hunterComplete)) || (step === "spells" && (!!orderCantripError || !!secretError || !loreDone || !savantDone || !!invocationError || !!arcanumError || !!metaError))} onClick={() => goStep(stepIndex + 1)}>{tr("Weiter", "Next")} →</button>
         )}
       </div>
     </div>

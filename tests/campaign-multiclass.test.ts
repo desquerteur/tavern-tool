@@ -1,3 +1,4 @@
+import { localeStore } from "../src/i18n/locale";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -62,16 +63,49 @@ test("all class restrictions appear in the join check and remain binding on fres
   assert.deepEqual(api.checkCharacter(ch, restrictions, 5, { species: ["Elf"], backgrounds: ["Sage"] }),
     ["Multiclassing ist nicht erlaubt", "Klasse Warlock ist in dieser Kampagne nicht erlaubt"]);
   assert.throws(() => api.assertCampaignClasses({ ...ch, level: 6 }, allowed), /Gesamtstufe/);
-  assert.throws(() => api.assertCampaignClasses({ ...ch, abilities: { ...ch.abilities, cha: 12 } }, allowed), /Warlock/);
-  seed(ch, restrictions);
-  await assert.rejects(api.attachCharacter("a", card), /Warlock/);
-  db.docs.set("campaigns/a/requests/u__p", { className: "Fighter", classNames: ["Fighter", "Warlock"] });
-  await assert.rejects(api.decideRequest("a", "u__p", "approved"), /Warlock/);
-  assert.equal(db.writes.size, 0);
+  const before = localeStore.get();
+  try {
+    for (const [locale, expected] of [["de", /Hexenmeister/], ["en", /Warlock/]] as const) {
+      localeStore.choose(locale);
+      assert.throws(() => api.assertCampaignClasses({ ...ch, abilities: { ...ch.abilities, cha: 12 } }, allowed), expected);
+      seed(ch, restrictions);
+      await assert.rejects(api.attachCharacter("a", card), expected);
+      db.docs.set("campaigns/a/requests/u__p", { className: "Fighter", classNames: ["Fighter", "Warlock"] });
+      await assert.rejects(api.decideRequest("a", "u__p", "approved"), expected);
+      assert.equal(db.writes.size, 0);
+    }
+  } finally { localeStore.choose(before); }
   seed(ch);
   await api.attachCharacter("a", { ...card, level: 1 });
   assert.deepEqual(db.writes.get("campaigns/a")?.characterRefs, [card]);
   assert.equal(db.writes.get(target)?.pendingLevelUp, "<delete>");
+});
+
+test("display language changes neither join request snapshots nor custom labels", () => {
+  const previous = localeStore.get();
+  try {
+    const differences = () => api.checkCharacter(ch, restrictions, 4, { species: ["Elf"], backgrounds: ["Sage"] });
+    localeStore.choose("de");
+    const persisted = differences();
+    assert.equal(api.campaignOption("classes", "Wizard"), "Magier");
+    assert.equal(api.campaignOption("classes", "Dwarf"), "Dwarf");
+    assert.equal(api.campaignOption("species", "Dwarf", "5e-2024"), "Zwerg");
+    assert.equal(api.campaignOption("species", "Wizard"), "Wizard");
+    assert.equal(api.campaignOption("species", "Hill Dwarf", "5e-2014"), "Hügelzwerg");
+    assert.equal(api.campaignDifference("Hintergrund Wizard ist nicht erlaubt"), "Hintergrund Wizard ist nicht erlaubt");
+    assert.equal(api.campaignDifference(persisted[0]), "Stufe 5 statt Kampagnenstufe 4");
+    assert.equal(api.REST_VARIANTS.heroic.text, "Kurze Rast: 5 Minuten · Lange Rast: 1 Stunde");
+    assert.equal(api.DEMO_CAMPAIGN.name, "Die Ruinen von Schattenfels");
+    localeStore.choose("en");
+    assert.deepEqual(differences(), persisted);
+    assert.deepEqual(persisted.map((line) => api.campaignDifference(line)), [
+      "Level 5 instead of campaign level 4", "Multiclassing is not allowed", "The Warlock class is not allowed in this campaign",
+    ]);
+    assert.equal(api.campaignDifference("Hintergrund Kräuterkundiger ist nicht erlaubt"), "Background not allowed: Kräuterkundiger");
+    assert.equal(api.campaignDifference("My custom note"), "My custom note");
+    assert.equal(api.REST_VARIANTS.heroic.text, "Short rest: 5 minutes · Long rest: 1 hour");
+    assert.equal(api.DEMO_CAMPAIGN.name, "The Ruins of Shadowrock");
+  } finally { localeStore.choose(previous); }
 });
 
 test("copies retain choices but no grants, provenance timestamps or spent counters", async () => {
@@ -111,7 +145,13 @@ test("a stale draft, direct rebuild and queued approval cannot flatten a multicl
   await edit.updateCharacterFields("u", "p", { name: "Chris" }, before);
   assert.equal(Object.hasOwn(db.writes.get(target)!, "currentHp"), false);
   seed({ ...before, pendingEdit, campaignId: "a" }, restrictions);
-  await assert.rejects(edit.applyPendingEdit("u", "p", pendingEdit, "dm"), /Wizard/);
+  const previous = localeStore.get();
+  try {
+    localeStore.choose("de");
+    await assert.rejects(edit.applyPendingEdit("u", "p", pendingEdit, "dm"), /Magier/);
+    localeStore.choose("en");
+    await assert.rejects(edit.applyPendingEdit("u", "p", pendingEdit, "dm"), /Wizard/);
+  } finally { localeStore.choose(previous); }
   assert.equal(db.writes.size, 0);
 });
 

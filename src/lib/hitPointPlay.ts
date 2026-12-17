@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import { runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
@@ -15,12 +17,12 @@ export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> 
 export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
   const hp = hpPatch(expected, R, action);
   const endurance = options?.endurance === true;
-  if (endurance && options.relentless) throw new Error("Wähle entweder Relentless Endurance oder Relentless Rage.");
-  if (endurance && !canEndure(expected, R, action)) throw new Error("Relentless Endurance ist nicht verfügbar.");
+  if (endurance && options.relentless) throw new Error(tr(`Wähle entweder „${term("Relentless Endurance", R.id)}“ oder „Unerbittlicher Kampfrausch“.`, "Choose either Relentless Endurance or Relentless Rage."));
+  if (endurance && !canEndure(expected, R, action)) throw new Error(tr(`${term("Relentless Endurance", R.id)} ist nicht verfügbar.`, "Relentless Endurance is unavailable."));
   if (endurance) hp.currentHp = 1;
   const check = concentrationCheck(expected, R, action, options, endurance);
   const relentless = options?.relentless ? relentlessRage(expected, R, action, options) : null;
-  if (options?.relentless && !relentless) throw new Error("Relentless Rage ist nicht verfügbar.");
+  if (options?.relentless && !relentless) throw new Error(tr("Unerbittlicher Kampfrausch ist nicht verfügbar.", "Relentless Rage is unavailable."));
   const save = check?.kind === "save" ? check : relentless;
   const roll = save ? rollD20(save.bonus, save.mode) : undefined;
   if (relentless && roll && roll.total >= relentless.dc) hp.currentHp = relentless.hp;
@@ -40,12 +42,12 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       || current.maxHp !== expected.maxHp || current.exhaustion !== expected.exhaustion
       || current.deathSaves?.success !== expected.deathSaves?.success
       || current.deathSaves?.fail !== expected.deathSaves?.fail) {
-      throw new Error("Charakter oder HP geändert. Bitte erneut versuchen.");
+      throw new Error(tr("Charakter oder TP geändert. Bitte erneut versuchen.", "The character or HP has changed. Please try again."));
     }
     const damage = action.kind === "damage";
     const spell = expected.concentration;
     if (damage && (current.concentration !== spell || (spell && current.spellCasts?.[spell] !== expected.spellCasts?.[spell]))) {
-      throw new Error("Konzentration geändert.");
+      throw new Error(tr("Konzentration geändert.", "Concentration has changed."));
     }
     // Compare the save inputs as well as identity, edition and class progression.
     checkAdvancement(current, expected, damage && (spell || result.relentless) ? {
@@ -56,13 +58,13 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
     if (result.endurance) {
       if (current.species !== expected.species || current.usesUsed?.[RELENTLESS_ENDURANCE_KEY] !== expected.usesUsed?.[RELENTLESS_ENDURANCE_KEY]
         || !canEndure(current, R, action)) {
-        throw new Error("Relentless Endurance geändert. Bitte erneut versuchen.");
+        throw new Error(tr(`${term("Relentless Endurance", R.id)} geändert. Bitte erneut versuchen.`, "Relentless Endurance has changed. Please try again."));
       }
     } else if (result.relentless) {
       const keys = [RAGE_KEY, PERSISTENT_RAGE_KEY, RELENTLESS_RAGE_KEY];
       if (keys.some(key => current.usesUsed?.[key] !== expected.usesUsed?.[key])
         || !relentlessRage(current, R, action, options)) {
-        throw new Error("Rage geändert. Bitte erneut versuchen.");
+        throw new Error(tr("Kampfrausch geändert. Bitte erneut versuchen.", "Rage has changed. Please try again."));
       }
     }
     // Merge the whole map only in the demo; never overwrite another feature's concurrent use.

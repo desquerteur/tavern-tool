@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { profBonus } from "../data/srd";
 import { fmtMod, mod } from "../lib/types";
 import type { SurvivalSheet } from "./championSurvival";
@@ -9,17 +10,23 @@ export const GIANT_KEY = "Giant Ancestry";
 // SRD 5.2.1, pp. 85–86. Timing, targets and damage resolution stay with the table.
 export const GIANTS = [
   { id: "Cloud", name: "Cloud’s Jaunt",
-    detail: "Bonusaktion: Teleportiere dich magisch bis zu 30 ft an einen freien Platz, den du sehen kannst." },
+    get detail() { return tr("Bonusaktion: Teleportiere dich magisch bis zu 30 Fuß an einen freien Platz, den du sehen kannst.",
+      "As a bonus action, magically teleport up to 30 ft to an unoccupied space you can see."); } },
   { id: "Fire", name: "Fire’s Burn",
-    detail: "Wenn dein Angriffswurf trifft und Schaden verursacht, erleidet das Ziel zusätzlich 1d10 Feuerschaden." },
+    get detail() { return tr("Wenn dein Angriffswurf trifft und Schaden verursacht, erleidet das Ziel zusätzlich 1W10 Feuerschaden.",
+      "When your attack roll hits and deals damage, the target takes an extra 1d10 fire damage."); } },
   { id: "Frost", name: "Frost’s Chill",
-    detail: "Wenn dein Angriffswurf trifft und Schaden verursacht, erleidet das Ziel zusätzlich 1d6 Kälteschaden. Seine Bewegungsrate sinkt bis zum Beginn deines nächsten Zugs um 10 ft." },
+    get detail() { return tr("Wenn dein Angriffswurf trifft und Schaden verursacht, erleidet das Ziel zusätzlich 1W6 Kälteschaden. Seine Bewegungsrate sinkt bis zum Beginn deines nächsten Zugs um 10 Fuß.",
+      "When your attack roll hits and deals damage, the target takes an extra 1d6 cold damage and its speed drops by 10 ft until the start of your next turn."); } },
   { id: "Hill", name: "Hill’s Tumble",
-    detail: "Wenn du mit einem Angriffswurf eine Kreatur der Größe Large oder kleiner triffst und ihr Schaden zufügst, kannst du sie zu Boden werfen (Prone)." },
+    get detail() { return tr("Wenn du mit einem Angriffswurf eine Kreatur der Größenkategorie Groß oder kleiner triffst und ihr Schaden zufügst, kannst du sie zu Boden werfen (Zustand: Liegend).",
+      "When your attack roll hits and damages a Large or smaller creature, you can knock it prone."); } },
   { id: "Stone", name: "Stone’s Endurance",
-    detail: "Reaktion, wenn du Schaden erleidest: Verringere den Schaden um 1d12 + CON-Modifikator." },
+    get detail() { return tr("Reaktion, wenn du Schaden erleidest: Verringere den Schaden um 1W12 + Konstitutionsmodifikator.",
+      "When you take damage, use your reaction to reduce it by 1d12 + your Constitution modifier."); } },
   { id: "Storm", name: "Storm’s Thunder",
-    detail: "Reaktion, wenn dir eine Kreatur in höchstens 60 ft Entfernung Schaden zufügt: Sie erleidet 1d8 Schallschaden (Thunder)." },
+    get detail() { return tr("Reaktion, wenn dir eine Kreatur in höchstens 60 Fuß Entfernung Schaden zufügt: Sie erleidet 1W8 Schallschaden.",
+      "When a creature within 60 ft damages you, use your reaction to deal 1d8 thunder damage to it."); } },
 ] as const;
 
 export function giantFeature(id: string) {

@@ -1,3 +1,7 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { spellName } from "../i18n/reference";
+
 // SRD 5.1 pp. 46–50 and SRD 5.2.1 pp. 70–75, 87 (Wizards of the Coast, CC BY 4.0).
 // Only class-local feature tags are persisted, including on secondary Warlock tracks.
 import type { RulesEngine } from "./types";
@@ -166,11 +170,11 @@ export function invocationOptions(input: InvocationInput, draft: InvocationDraft
   return (legacy ? old : revised).map(({ name, level }) => {
     const prerequisite = requires.get(name);
     const targets = legacy ? undefined : targetsFor(name, input, draft);
-    const reason = input.level < level ? "Ab Warlock-Stufe " + level
-      : prerequisite && !(legacy ? draft.boon === prerequisite : draft.picks.includes(prerequisite)) ? "Erfordert " + prerequisite
+    const reason = input.level < level ? tr("Ab Hexenmeisterstufe ", "Requires Warlock level ") + level
+      : prerequisite && !(legacy ? draft.boon === prerequisite : draft.picks.includes(prerequisite)) ? tr("Erfordert ", "Requires ") + term(prerequisite, input.rules.id)
       : legacy && blast.includes(name) && !input.spells.includes("Eldritch Blast")
-        && !(draft.boon === tome && draft.cantrips.includes("Eldritch Blast")) ? "Erfordert Eldritch Blast"
-      : targets?.length === 0 ? "Noch kein passendes Ziel" : undefined;
+        && !(draft.boon === tome && draft.cantrips.includes("Eldritch Blast")) ? tr("Erfordert ", "Requires ") + spellName("Eldritch Blast", input.rules.id)
+      : targets?.length === 0 ? tr("Noch kein passendes Ziel", "No suitable target yet") : undefined;
     return { name, level, targets, reason };
   }).sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
@@ -222,21 +226,21 @@ export function lessonProblem(input: InvocationInput, draft: InvocationDraft): s
   const prior = invocationDraft(input.previous ?? []);
   const picks = draft.training ?? [];
   if (input.rules.id !== "5e-2024" || !draft.picks.includes(LESSON_SKILLED)) {
-    if (picks.length) return "Übungen ohne Lessons of the First Ones.";
+    if (picks.length) return tr("Diese Übungen erfordern „Lektionen der Ältesten“.", "These proficiencies require Lessons of the First Ones.");
     if (prior.picks.includes(LESSON_SKILLED)) return input.trainingLock;
     return;
   }
-  if (input.level < 2) return "Lessons of the First Ones erfordert Warlock-Stufe 2.";
+  if (input.level < 2) return tr("„Lektionen der Ältesten“ erfordert Hexenmeisterstufe 2.", "Lessons of the First Ones requires Warlock level 2.");
   if (prior.picks.includes(LESSON_SKILLED) && prior.training?.length) {
     if (prior.training.length !== picks.length || prior.training.some((p, i) => p !== picks[i])) {
-      return "Die bisherigen Übungen aus Lessons bleiben erhalten.";
+      return tr("Behalte die bisherigen Übungen aus „Lektionen der Ältesten“.", "Keep your existing proficiencies from Lessons of the First Ones.");
     }
     // A later track may independently grant a previously chosen tool (Rogue).
     // An unchanged set is not a new selection and must not strand that character.
     return;
   } else if (!picks.length && (input.allowBareTraining || prior.picks.includes(LESSON_SKILLED))) return;
   if (!validSkilled(picks, input.trainingOptions ?? availableTraining(input.background ?? "", []))) {
-    return "Wähle für Lessons drei verschiedene, noch nicht beherrschte Fertigkeiten oder Werkzeuge.";
+    return tr("Wähle für „Lektionen der Ältesten“ drei verschiedene Fertigkeiten oder Werkzeuge, die du noch nicht beherrschst.", "For Lessons of the First Ones, choose three different skills or tools you are not already proficient in.");
   }
 }
 
@@ -244,36 +248,36 @@ export function invocationProblem(input: InvocationInput, draft: InvocationDraft
   const prior = invocationDraft(input.previous ?? []);
   const legacy = input.rules.id === "5e-2014";
   const boon = legacy && input.level >= 3;
-  if (boon ? !draft.boon || !BOONS.includes(draft.boon) : !!draft.boon) return "Prüfe die Wahl für Pact Boon.";
-  if (prior.boon && prior.boon !== draft.boon) return "Dein Pact Boon bleibt beim Aufstieg erhalten.";
+  if (boon ? !draft.boon || !BOONS.includes(draft.boon) : !!draft.boon) return tr("Prüfe deine Wahl für „Segen des Pakts“.", "Check your Pact Boon selection.");
+  if (prior.boon && prior.boon !== draft.boon) return tr("Dein Segen des Pakts bleibt beim Aufstieg erhalten.", "Keep your Pact Boon when you level up.");
   const count = invocationCountFor(input.rules, input.level);
-  if (draft.picks.length !== count) return "Wähle genau " + count + " Eldritch Invocations.";
-  if (new Set(draft.picks).size !== count) return "Wähle jede Option mit demselben Ziel nur einmal.";
+  if (draft.picks.length !== count) return tr(`Benötigte Anzahl schauerlicher Anrufungen: ${count}`, `Required number of Eldritch Invocations: ${count}`);
+  if (new Set(draft.picks).size !== count) return tr("Wähle jede Option mit demselben Ziel nur einmal.", "Choose each option only once per target.");
   const trainingIssue = lessonProblem(input, draft);
   if (trainingIssue) return trainingIssue;
   const removed = prior.picks.filter(p => !draft.picks.includes(p));
   if (removed.length > 1 || removed.some(p => !canReplaceInvocation(input, p))) {
-    return "Ersetze höchstens eine Invocation, die keine Voraussetzung für eine andere ist.";
+    return tr("Ersetze höchstens eine Anrufung, die keine Voraussetzung für eine andere ist.", "Replace at most one invocation that is not required by another.");
   }
   const options = invocationOptions(input, draft);
   for (const pick of draft.picks) {
     const option = options.find(o => o.name === invocationName(pick));
     // Keep an old unrecognized free-text record verbatim. It cannot grant a prerequisite.
     if (prior.picks.includes(pick) && !canonicalInvocation(input.rules, pick)) continue;
-    if (!option) return "Unbekannte Invocation: " + pick;
-    if (option.reason) return option.name + ": " + option.reason;
+    if (!option) return tr("Unbekannte Anrufung: ", "Unknown invocation: ") + pick;
+    if (option.reason) return term(option.name, input.rules.id) + ": " + option.reason;
     if (option.targets ? !option.targets.some(t => pick === option.name + ": " + t) : pick !== option.name) {
-      return "Prüfe das Ziel für " + option.name + ".";
+      return tr("Prüfe das Ziel für ", "Check the target for ") + term(option.name, input.rules.id) + ".";
     }
   }
   const choices = tomeChoices(input, draft);
   const valid = (names: string[], pool: string[], n: number) =>
     names.length === n && new Set(names).size === n && names.every(s => pool.includes(s));
-  if (!valid(draft.cantrips, choices.cantrips, choices.cantripCount)) return "Prüfe die Cantrips im Book of Shadows.";
-  if (!valid(draft.rituals, choices.rituals, choices.ritualCount)) return "Prüfe die Rituale im Book of Shadows.";
-  if (legacy && prior.cantrips.length && !sameSet(prior.cantrips, draft.cantrips)) return "Die Cantrips des Pakts bleiben erhalten.";
+  if (!valid(draft.cantrips, choices.cantrips, choices.cantripCount)) return tr("Prüfe die Zaubertricks im Buch der Schatten.", "Check the cantrips in your Book of Shadows.");
+  if (!valid(draft.rituals, choices.rituals, choices.ritualCount)) return tr("Prüfe die Rituale im Buch der Schatten.", "Check the rituals in your Book of Shadows.");
+  if (legacy && prior.cantrips.length && !sameSet(prior.cantrips, draft.cantrips)) return tr("Behalte die Zaubertricks des Pakts.", "Keep your pact cantrips.");
   if (legacy && prior.rituals.length && draft.picks.includes(book) && !sameSet(prior.rituals, draft.rituals)) {
-    return "Die Rituale bleiben beim Aufstieg erhalten.";
+    return tr("Die Rituale bleiben beim Aufstieg erhalten.", "Keep your rituals when you level up.");
   }
   return undefined;
 }

@@ -1,3 +1,5 @@
+import { formatLocale, tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import { RULESETS, normalizeRuleset, useRules } from "../rules";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -6,7 +8,7 @@ import {
   DEFAULT_SETTINGS, REST_VARIANTS, clampLevel, inviteUrl, readCampaign,
   type AbilityMethod, type CampaignSettings, type HpMethod, type RestVariant,
 } from "../lib/campaigns";
-import { BANNER_MOTIFS, BANNER_PALETTES, Banner } from "./CampaignBanner";
+import { bannerMotifs, BANNER_PALETTES, Banner } from "./CampaignBanner";
 
 /**
  * Campaign setup wizard (create) and "Kampagnen-Einstellungen" (edit, DM only).
@@ -23,12 +25,6 @@ interface Props {
   onClose: () => void;
   onFinish?: (id: string | undefined, r: WizardResult) => void; // after the invite step
 }
-
-const STEPS = ["Basis", "Start", "Charaktere", "Rast & Spiel", "Karten", "Übersicht", "Einladen"] as const;
-
-const ABILITY_LABELS: Record<AbilityMethod, string> = { standard: "Standard Array", pointbuy: "Point Buy", roll: "Würfeln (4d6)" };
-const HP_LABELS: Record<HpMethod, string> = { average: "Durchschnitt", roll: "Würfeln", max: "Maximum" };
-const GOLD_LABELS = { fixed: "Fester Betrag", class: "Nach Klasse & Hintergrund", rolled: "Gewürfelt" } as const;
 
 function Choice<T extends string>({ value, options, onChange, labels }: {
   value: T; options: readonly T[]; onChange: (v: T) => void; labels: Record<T, string>;
@@ -54,7 +50,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
 }
 
 /** Multi-select chips; undefined = everything allowed. */
-function MultiChips({ label, all, value, onChange }: { label: string; all: string[]; value?: string[]; onChange: (v?: string[]) => void }) {
+function MultiChips({ label, all, value, onChange, display }: { label: string; all: string[]; display: (name: string) => string; value?: string[]; onChange: (v?: string[]) => void }) {
   const sel = value ?? all;
   const toggle = (n: string) => {
     const next = sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n];
@@ -62,13 +58,13 @@ function MultiChips({ label, all, value, onChange }: { label: string; all: strin
   };
   return (
     <fieldset className="wiz-field">
-      <legend>{label} <small className="muted">{value ? `${sel.length} von ${all.length}` : "alle erlaubt"}</small></legend>
+      <legend>{label} <small className="muted">{value ? tr(`${sel.length} von ${all.length}`, `${sel.length} of ${all.length}`) : tr("alle erlaubt", "all allowed")}</small></legend>
       <div className="wiz-chips">
         {all.map((n) => (
-          <button type="button" key={n} className={sel.includes(n) ? "on" : ""} aria-pressed={sel.includes(n)} onClick={() => toggle(n)}>{n}</button>
+          <button type="button" key={n} className={sel.includes(n) ? "on" : ""} aria-pressed={sel.includes(n)} onClick={() => toggle(n)}>{display(n)}</button>
         ))}
       </div>
-      {value && <button type="button" className="ghost wiz-reset" onClick={() => onChange(undefined)}>Alle erlauben</button>}
+      {value && <button type="button" className="ghost wiz-reset" onClick={() => onChange(undefined)}>{tr("Alle erlauben", "Allow all")}</button>}
     </fieldset>
   );
 }
@@ -78,12 +74,17 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmit, onClose, onFinish, initialStep = 0 }: Props & { initialStep?: number }) {
+  const STEPS = [tr("Basis", "Basics"), tr("Start", "Start"), tr("Charaktere", "Characters"), tr("Rast & Spiel", "Rest & play"), tr("Karten", "Maps"), tr("Übersicht", "Overview"), tr("Einladen", "Invite")] as const;
+
+  const ABILITY_LABELS: Record<AbilityMethod, string> = { standard: tr("Standardwerte", "Standard array"), pointbuy: tr("Punktekauf", "Point buy"), roll: tr("Würfeln (4W6)", "Roll (4d6)") };
+  const HP_LABELS: Record<HpMethod, string> = { average: tr("Durchschnitt", "Average"), roll: tr("Würfeln", "Roll"), max: tr("Maximum", "Maximum") };
+  const GOLD_LABELS = { fixed: tr("Fester Betrag", "Fixed amount"), class: tr("Nach Klasse & Hintergrund", "By class & background"), rolled: tr("Gewürfelt", "Rolled") } as const;
   const [step, setStep] = useState(Math.max(0, Math.min(5, initialStep)));
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [s, setS] = useState<CampaignSettings>(initial?.settings ?? DEFAULT_SETTINGS);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"save" | "invite">();
   const [createdId, setCreatedId] = useState<string>();
   const [link, setLink] = useState(inviteLink ?? "");
   const [imported, setImported] = useState<{ class: string[]; race: string[]; background: string[] }>({ class: [], race: [], background: [] });
@@ -117,40 +118,43 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
 
   const submit = async () => {
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       const id = await onSubmit(result);
       if (mode === "create" && id) {
         setCreatedId(id);
         const created = await readCampaign(id);
-        setLink(created?.invite?.token ? inviteUrl(created.invite.token) : `${location.origin}/campaigns/${id}`);
+        if (created?.invite?.token) setLink(inviteUrl(created.invite.token));
+        else setError("invite");
       }
       setStep(6);
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError("save");
     } finally {
       setBusy(false);
     }
   };
 
   const next = () => (step === lastFormStep ? submit() : setStep(step + 1));
+  const official = (entries: readonly { name: string }[]) => (name: string) =>
+    entries.some((entry) => entry.name === name) ? term(name, s.ruleset) : name;
   const classNames = [...R.classes.map((c) => c.name), ...imported.class.filter((n) => !R.classes.some((c) => c.name === n))];
   const speciesNames = [...R.species.map((c) => c.name), ...imported.race.filter((n) => !R.species.some((c) => c.name === n))];
   const bgNames = [...R.backgrounds.map((c) => c.name), ...imported.background.filter((n) => !R.backgrounds.some((c) => c.name === n))];
 
   return (
     <div className="wiz-backdrop">
-      <div className="wiz" role="dialog" aria-modal="true" aria-label={mode === "create" ? "Kampagne erstellen" : "Kampagnen-Einstellungen"}>
+      <div className="wiz" role="dialog" aria-modal="true" aria-label={mode === "create" ? tr("Kampagne erstellen", "Create campaign") : tr("Kampagnen-Einstellungen", "Campaign settings")}>
         <header className="wiz-head">
           <div>
-            <span className="camp-kicker">{mode === "create" ? "Neue Kampagne" : "Kampagnen-Einstellungen"}</span>
+            <span className="camp-kicker">{mode === "create" ? tr("Neue Kampagne", "New campaign") : tr("Kampagnen-Einstellungen", "Campaign settings")}</span>
             <h2>{STEPS[step]}</h2>
           </div>
-          <button className="ghost" onClick={onClose} aria-label="Schließen">✕</button>
+          <button className="ghost" onClick={onClose} aria-label={tr("Schließen", "Close")}>✕</button>
         </header>
-        <ol className="wiz-steps" aria-label="Schritte">
+        <ol className="wiz-steps" aria-label={tr("Schritte", "Steps")}>
           {STEPS.map((t, i) => (
-            <li key={t} className={i === step ? "on" : i < step ? "done" : ""}>
+            <li key={i} className={i === step ? "on" : i < step ? "done" : ""}>
               <button type="button" disabled={step === 6 || (i > step && !canNext) || i === 6}
                 onClick={() => setStep(i)} aria-current={i === step ? "step" : undefined}>
                 <span>{i + 1}</span><em>{t}</em>
@@ -162,18 +166,18 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
         <div className="wiz-body">
           {step === 0 && (
             <>
-              <label className="wiz-label">Name der Kampagne
-                <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Die verlorene Mine" />
+              <label className="wiz-label">{tr("Name der Kampagne", "Campaign name")}
+                <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("z. B. Die verlorene Mine", "e.g. The Lost Mine")} />
               </label>
-              <label className="wiz-label">Beschreibung
-                <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Worum geht es? (optional)" />
+              <label className="wiz-label">{tr("Beschreibung", "Description")}
+                <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={tr("Worum geht es? (optional)", "What is it about? (optional)")} />
               </label>
-              <Field label="Banner">
+              <Field label={tr("Banner", "Banner")}>
                 <div className="wiz-banners">
                   <button type="button" className={!s.banner ? "on" : ""} onClick={() => set({ banner: undefined })}>
-                    <Banner seed={name || "neu"}><b>Automatisch</b></Banner>
+                    <Banner seed={name || "neu"}><b>{tr("Automatisch", "Automatic")}</b></Banner>
                   </button>
-                  {BANNER_MOTIFS.flatMap((m, motif) => [0, 2, 4].map((offset) => {
+                  {bannerMotifs().flatMap((m, motif) => [0, 2, 4].map((offset) => {
                     const palette = (motif * 2 + offset) % BANNER_PALETTES.length;
                     const on = s.banner?.motif === motif && s.banner?.palette === palette;
                     return (
@@ -187,37 +191,37 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
             </>
           )}
 
-          {step === 0 && <label>Regelwerk<select disabled={mode !== "create"} value={normalizeRuleset(s.ruleset)} onChange={(e) => set({ ruleset: normalizeRuleset(e.target.value), allowedClasses: undefined, allowedSpecies: undefined })}>{RULESETS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select><small>Nach der Erstellung unveränderlich. Bestehende Kampagnen verwenden 2024.</small></label>}
+          {step === 0 && <label>{tr("Regelwerk", "Ruleset")}<select disabled={mode !== "create"} value={normalizeRuleset(s.ruleset)} onChange={(e) => set({ ruleset: normalizeRuleset(e.target.value), allowedClasses: undefined, allowedSpecies: undefined })}>{RULESETS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select><small>{tr("Nach der Erstellung unveränderlich. Bestehende Kampagnen verwenden 2024.", "You can’t change this after creation. Existing campaigns use the 2024 rules.")}</small></label>}
           {step === 1 && (
             <>
-              <Field label="Startlevel">
+              <Field label={tr("Startstufe", "Starting level")}>
                 <div className="camp-stepper">
-                  <button type="button" aria-label="Level senken" disabled={s.startLevel <= 1} onClick={() => set({ startLevel: s.startLevel - 1 })}>−</button>
+                  <button type="button" aria-label={tr("Stufe senken", "Lower level")} disabled={s.startLevel <= 1} onClick={() => set({ startLevel: s.startLevel - 1 })}>−</button>
                   <b>{s.startLevel}</b>
-                  <button type="button" aria-label="Level erhöhen" disabled={s.startLevel >= 20} onClick={() => set({ startLevel: clampLevel(s.startLevel + 1) })}>+</button>
+                  <button type="button" aria-label={tr("Stufe erhöhen", "Raise level")} disabled={s.startLevel >= 20} onClick={() => set({ startLevel: clampLevel(s.startLevel + 1) })}>+</button>
                 </div>
-                <small className="muted">Neue und beitretende Charaktere starten auf diesem Level.</small>
+                <small className="muted">{tr("Neue und beitretende Charaktere starten auf dieser Stufe.", "New characters and those joining the campaign start at this level.")}</small>
               </Field>
-              <Field label="Startgold">
+              <Field label={tr("Startgold", "Starting gold")}>
                 <Choice value={s.startGold.mode} options={["class", "fixed", "rolled"] as const} labels={GOLD_LABELS}
                   onChange={(mode) => set({ startGold: { ...s.startGold, mode } })} />
                 {s.startGold.mode === "fixed" && (
-                  <label className="wiz-label">Gold (gp)
+                  <label className="wiz-label">{tr("Gold (GM)", "Gold (gp)")}
                     <input type="number" min={0} inputMode="numeric" value={s.startGold.gp}
                       onChange={(e) => set({ startGold: { ...s.startGold, gp: Math.max(0, Math.floor(+e.target.value) || 0) } })} />
                   </label>
                 )}
               </Field>
-              <Field label="Startausrüstung">
+              <Field label={tr("Startausrüstung", "Starting equipment")}>
                 <Choice value={s.startEquipment} options={["packages", "gold"] as const}
-                  labels={{ packages: "SRD-Ausrüstungspakete", gold: "Nur Gold" }} onChange={(startEquipment) => set({ startEquipment })} />
+                  labels={{ packages: tr("SRD-Ausrüstungspakete", "SRD equipment packs"), gold: tr("Nur Gold", "Gold only") }} onChange={(startEquipment) => set({ startEquipment })} />
               </Field>
             </>
           )}
 
           {step === 2 && (
             <>
-              <Field label="Erlaubte Methoden für Attributswerte">
+              <Field label={tr("Erlaubte Methoden für Attributswerte", "Allowed ability score methods")}>
                 <div className="wiz-chips">
                   {(Object.keys(ABILITY_LABELS) as AbilityMethod[]).map((m) => {
                     const on = s.abilityMethods.includes(m);
@@ -231,32 +235,32 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                   })}
                 </div>
                 {s.abilityMethods.includes("roll") && (
-                  <p className="muted">Jeder Wurf zählt genau einmal – neu würfeln geht nicht. Nur du als DM kannst Würfe eines Spielers zurücksetzen.</p>
+                  <p className="muted">{tr("Jeder Wurf zählt genau einmal – neu würfeln geht nicht. Nur du als DM kannst Würfe eines Spielers zurücksetzen.", "Each roll counts once. No rerolls. Only you as DM can reset a player’s rolls.")}</p>
                 )}
               </Field>
-              <Toggle label="Freies Bearbeiten" hint="An: Spieler dürfen Klasse, Spezies, Attribute und Zauber ohne deine Freigabe ändern. Aus: solche Änderungen warten auf dich."
+              <Toggle label={tr("Freies Bearbeiten", "Unrestricted editing")} hint={tr("An: Spieler dürfen Klasse, Spezies, Attribute und Zauber ohne deine Freigabe ändern. Aus: solche Änderungen warten auf dich.", "On: players can change their class, species, abilities and spells without your approval. Off: you review those changes first.")}
                 checked={s.freeEdit ?? false} onChange={(freeEdit) => set({ freeEdit })} />
-              <Toggle label="Spieler nutzen die Gruppenkasse" hint="An: Spieler dürfen selbst Geld in die Gruppenkasse einzahlen und entnehmen. Aus: nur du."
+              <Toggle label={tr("Spieler nutzen die Gruppenkasse", "Players can use party funds")} hint={tr("An: Spieler dürfen selbst Geld in die Gruppenkasse einzahlen und entnehmen. Aus: nur du.", "On: players can deposit and withdraw money themselves. Off: only you can.")}
                 checked={s.playersUseFunds ?? false} onChange={(playersUseFunds) => set({ playersUseFunds })} />
-              <Toggle label="Spieler sehen die Würfe der anderen" hint="An: alle Spieler sehen das Würfelprotokoll der Gruppe. Aus: jeder sieht nur die eigenen Würfe. Verdeckte Würfe sieht immer nur du."
+              <Toggle label={tr("Spieler sehen die Würfe der anderen", "Players can see each other’s rolls")} hint={tr("An: Alle Spieler sehen das Würfelprotokoll der Gruppe. Aus: Jeder sieht nur die eigenen Würfe. Verdeckte Würfe siehst immer nur du.", "On: everyone sees the party roll log. Off: players see only their own rolls. Only you can see hidden rolls.")}
                 checked={s.playersSeeRolls ?? true} onChange={(playersSeeRolls) => set({ playersSeeRolls })} />
-              <Field label="Hit Points beim Levelaufstieg">
+              <Field label={tr("Trefferpunkte beim Stufenaufstieg", "Hit points on level up")}>
                 <Choice value={s.hpMethod} options={["average", "roll", "max"] as const} labels={HP_LABELS} onChange={(hpMethod) => set({ hpMethod })} />
               </Field>
-              <Toggle label="Homebrew & importierte Inhalte" hint="Zauber und Optionen aus eigenen Content-Paketen erlauben"
+              <Toggle label={tr("Eigene und importierte Inhalte", "Homebrew & imported content")} hint={tr("Zauber und Optionen aus eigenen Content-Paketen erlauben", "Allow spells and options from custom content packs")}
                 checked={s.allowHomebrew} onChange={(allowHomebrew) => set({ allowHomebrew })} />
-              <Toggle label="Multiclassing" checked={s.multiclass} onChange={(multiclass) => set({ multiclass })} />
-              <Toggle label="Feats" checked={s.feats} onChange={(feats) => set({ feats })} />
-              <Toggle label="Traglast (Encumbrance)" checked={s.encumbrance} onChange={(encumbrance) => set({ encumbrance })} />
-              <MultiChips label="Erlaubte Klassen" all={classNames} value={s.allowedClasses} onChange={(allowedClasses) => set({ allowedClasses })} />
-              <MultiChips label="Erlaubte Spezies" all={speciesNames} value={s.allowedSpecies} onChange={(allowedSpecies) => set({ allowedSpecies })} />
-              <MultiChips label="Erlaubte Hintergründe" all={bgNames} value={s.allowedBackgrounds} onChange={(allowedBackgrounds) => set({ allowedBackgrounds })} />
+              <Toggle label={tr("Klassenkombinationen", "Multiclassing")} checked={s.multiclass} onChange={(multiclass) => set({ multiclass })} />
+              <Toggle label={tr("Talente", "Feats")} checked={s.feats} onChange={(feats) => set({ feats })} />
+              <Toggle label={tr("Traglast", "Encumbrance")} checked={s.encumbrance} onChange={(encumbrance) => set({ encumbrance })} />
+              <MultiChips label={tr("Erlaubte Klassen", "Allowed classes")} all={classNames} display={official(R.classes)} value={s.allowedClasses} onChange={(allowedClasses) => set({ allowedClasses })} />
+              <MultiChips label={s.ruleset === "5e-2014" ? tr("Erlaubte Völker", "Allowed races") : tr("Erlaubte Spezies", "Allowed species")} all={speciesNames} display={official(R.species)} value={s.allowedSpecies} onChange={(allowedSpecies) => set({ allowedSpecies })} />
+              <MultiChips label={tr("Erlaubte Hintergründe", "Allowed backgrounds")} all={bgNames} display={official(R.backgrounds)} value={s.allowedBackgrounds} onChange={(allowedBackgrounds) => set({ allowedBackgrounds })} />
             </>
           )}
 
           {step === 3 && (
             <>
-              <Field label="Rastregeln">
+              <Field label={tr("Rastregeln", "Rest rules")}>
                 <div className="wiz-cards">
                   {(Object.keys(REST_VARIANTS) as RestVariant[]).map((v) => (
                     <button type="button" key={v} className={s.rest.variant === v ? "on" : ""}
@@ -266,71 +270,74 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
                   ))}
                 </div>
               </Field>
-              <Field label="Long Rest stellt wieder her">
-                <Choice value={s.rest.longRestHp} options={["all", "half"] as const} labels={{ all: "Alle HP", half: "Halbe HP" }}
+              <Field label={tr("Eine lange Rast stellt wieder her", "A long rest restores")}>
+                <Choice value={s.rest.longRestHp} options={["all", "half"] as const} labels={{ all: tr("Alle TP", "All HP"), half: tr("Halbe TP", "Half HP") }}
                   onChange={(longRestHp) => set({ rest: { ...s.rest, longRestHp } })} />
-                <Choice value={s.rest.longRestHitDice} options={["half", "all"] as const} labels={{ half: "Halbe Hit Dice", all: "Alle Hit Dice" }}
+                <Choice value={s.rest.longRestHitDice} options={["half", "all"] as const} labels={{ half: tr(`Halbe ${term("Hit Dice", s.ruleset)}`, "Half hit dice"), all: tr(`Alle ${term("Hit Dice", s.ruleset)}`, "All hit dice") }}
                   onChange={(longRestHitDice) => set({ rest: { ...s.rest, longRestHitDice } })} />
               </Field>
-              <Toggle label="Spieler dürfen selbst rasten" hint="Aus: nur der DM löst Rasten für die Gruppe aus"
+              <Toggle label={tr("Spieler dürfen selbst rasten", "Players can rest on their own")} hint={tr("Aus: nur der DM löst Rasten für die Gruppe aus", "Off: only the DM can start a rest for the party")}
                 checked={s.rest.playersMayRest} onChange={(playersMayRest) => set({ rest: { ...s.rest, playersMayRest } })} />
-              <Field label="Levelaufstieg">
-                <Choice value={s.progression} options={["milestone", "xp"] as const} labels={{ milestone: "Meilensteine", xp: "Erfahrungspunkte (XP)" }}
+              <Field label={tr("Stufenaufstieg", "Level advancement")}>
+                <Choice value={s.progression} options={["milestone", "xp"] as const} labels={{ milestone: tr("Meilensteine", "Milestones"), xp: tr("Erfahrungspunkte (EP)", "Experience points (XP)") }}
                   onChange={(progression) => set({ progression })} />
               </Field>
-              <Toggle label="Death Saves aus dem gemeinsamen Würfelprotokoll ausblenden"
-                hint="Das Ergebnis bleibt lokal. HP und Zähler sind auf dem Charakterbogen weiterhin sichtbar."
+              <Toggle label={tr("Todesrettungswürfe im gemeinsamen Würfelprotokoll ausblenden", "Hide death saves from the shared roll log")}
+                hint={tr("Das Ergebnis bleibt lokal. TP und Zähler sind auf dem Charakterbogen weiterhin sichtbar.", "Results stay on your device. HP and counters are still visible on the character sheet.")}
                 checked={s.deathSavesPrivate} onChange={(deathSavesPrivate) => set({ deathSavesPrivate })} />
             </>
           )}
 
           {step === 4 && (
             <>
-              <Field label="Weltkarte">
+              <Field label={tr("Weltkarte", "World map")}>
                 <Choice value={s.maps.generateWorld} options={["now", "later"] as const}
-                  labels={{ now: "Gleich nach dem Erstellen generieren", later: "Später" }}
+                  labels={{ now: tr("Gleich nach dem Erstellen generieren", "Generate when creating the campaign"), later: tr("Später", "Later") }}
                   onChange={(generateWorld) => set({ maps: { ...s.maps, generateWorld } })} />
               </Field>
-              <Toggle label="Neue Karten für Spieler sichtbar" hint="Aus: Spieler sehen eine Karte erst, wenn du sie freigibst – nicht einmal ihren Namen"
+              <Toggle label={tr("Neue Karten für Spieler sichtbar", "New maps visible to players")} hint={tr("Aus: Spieler sehen eine Karte erst, wenn du sie freigibst – nicht einmal ihren Namen", "Off: players can’t see a map or even its name until you share it")}
                 checked={s.maps.defaultVisible} onChange={(defaultVisible) => set({ maps: { ...s.maps, defaultVisible } })} />
             </>
           )}
 
           {step === 5 && (
             <div className="wiz-summary">
-              <Banner seed={name || "neu"} style={s.banner}><h3>{name || "Ohne Namen"}</h3><span>Level {s.startLevel}</span></Banner>
+              <Banner seed={name || "neu"} style={s.banner}><h3>{name || tr("Ohne Namen", "Untitled")}</h3><span>{tr("Stufe", "Level")} {s.startLevel}</span></Banner>
               {description && <p className="muted">{description}</p>}
               <dl>
-                <dt>Startgold</dt><dd>{GOLD_LABELS[s.startGold.mode]}{s.startGold.mode === "fixed" ? ` · ${s.startGold.gp} gp` : ""}</dd>
-                <dt>Ausrüstung</dt><dd>{s.startEquipment === "packages" ? "SRD-Pakete" : "Nur Gold"}</dd>
-                <dt>Attribute</dt><dd>{s.abilityMethods.map((m) => ABILITY_LABELS[m]).join(", ")}</dd>
-                <dt>Bearbeiten</dt><dd>{s.freeEdit ? "frei" : "mechanische Änderungen nur mit DM-Freigabe"}</dd>
-                <dt>HP pro Level</dt><dd>{HP_LABELS[s.hpMethod]}</dd>
-                <dt>Optionen</dt>
-                <dd>{[s.multiclass && "Multiclassing", s.feats && "Feats", s.encumbrance && "Traglast", s.allowHomebrew && "Homebrew"].filter(Boolean).join(", ") || "Nur Grundregeln"}</dd>
-                <dt>Klassen</dt><dd>{s.allowedClasses ? s.allowedClasses.join(", ") : "Alle"}</dd>
-                <dt>Spezies</dt><dd>{s.allowedSpecies ? s.allowedSpecies.join(", ") : "Alle"}</dd>
-                <dt>Hintergründe</dt><dd>{s.allowedBackgrounds ? s.allowedBackgrounds.join(", ") : "Alle"}</dd>
-                <dt>Rasten</dt><dd>{REST_VARIANTS[s.rest.variant].label} · {s.rest.playersMayRest ? "Spieler dürfen rasten" : "nur DM"}</dd>
-                <dt>Long Rest</dt><dd>{s.rest.longRestHp === "all" ? "alle HP" : "halbe HP"}, {s.rest.longRestHitDice === "all" ? "alle" : "halbe"} Hit Dice</dd>
-                <dt>Aufstieg</dt><dd>{s.progression === "xp" ? "XP" : "Meilensteine"}</dd>
-                <dt>Death Saves</dt><dd>{s.deathSavesPrivate ? "nicht protokolliert" : "im Würfelprotokoll"}</dd>
-                <dt>Karten</dt><dd>{s.maps.generateWorld === "now" ? "Weltkarte gleich erstellen" : "später"} · {s.maps.defaultVisible ? "sichtbar" : "versteckt"} für Spieler</dd>
+                <dt>{tr("Startgold", "Starting gold")}</dt><dd>{GOLD_LABELS[s.startGold.mode]}{s.startGold.mode === "fixed" ? tr(` · ${s.startGold.gp.toLocaleString(formatLocale())} GM`, ` · ${s.startGold.gp.toLocaleString(formatLocale())} gp`) : ""}</dd>
+                <dt>{tr("Ausrüstung", "Equipment")}</dt><dd>{s.startEquipment === "packages" ? tr("SRD-Pakete", "SRD packs") : tr("Nur Gold", "Gold only")}</dd>
+                <dt>{tr("Attribute", "Abilities")}</dt><dd>{s.abilityMethods.map((m) => ABILITY_LABELS[m]).join(", ")}</dd>
+                <dt>{tr("Bearbeiten", "Editing")}</dt><dd>{s.freeEdit ? tr("frei", "unrestricted") : tr("mechanische Änderungen nur mit DM-Freigabe", "rule changes require DM approval")}</dd>
+                <dt>{tr("TP pro Stufe", "HP per level")}</dt><dd>{HP_LABELS[s.hpMethod]}</dd>
+                <dt>{tr("Optionen", "Options")}</dt>
+                <dd>{[s.multiclass && tr("Klassenkombinationen", "Multiclassing"), s.feats && tr("Talente", "Feats"), s.encumbrance && tr("Traglast", "Encumbrance"), s.allowHomebrew && tr("Eigene Inhalte", "Homebrew")].filter(Boolean).join(", ") || tr("Nur Grundregeln", "Basic rules only")}</dd>
+                <dt>{tr("Klassen", "Classes")}</dt><dd>{s.allowedClasses ? s.allowedClasses.map(official(R.classes)).join(", ") : tr("Alle", "All")}</dd>
+                <dt>{s.ruleset === "5e-2014" ? tr("Völker", "Races") : tr("Spezies", "Species")}</dt><dd>{s.allowedSpecies ? s.allowedSpecies.map(official(R.species)).join(", ") : tr("Alle", "All")}</dd>
+                <dt>{tr("Hintergründe", "Backgrounds")}</dt><dd>{s.allowedBackgrounds ? s.allowedBackgrounds.map(official(R.backgrounds)).join(", ") : tr("Alle", "All")}</dd>
+                <dt>{tr("Rasten", "Rests")}</dt><dd>{REST_VARIANTS[s.rest.variant].label} · {s.rest.playersMayRest ? tr("Spieler dürfen rasten", "players can rest") : tr("nur DM", "DM only")}</dd>
+                <dt>{tr("Lange Rast", "Long rest")}</dt><dd>{s.rest.longRestHp === "all" ? tr("alle TP", "all HP") : tr("halbe TP", "half HP")}, {s.rest.longRestHitDice === "all" ? tr("alle", "all") : tr("halbe", "half")} {tr(term("Hit Dice", s.ruleset), "hit dice")}</dd>
+                <dt>{tr("Aufstieg", "Advancement")}</dt><dd>{s.progression === "xp" ? tr("EP", "XP") : tr("Meilensteine", "Milestones")}</dd>
+                <dt>{tr("Todesrettungswürfe", "Death saves")}</dt><dd>{s.deathSavesPrivate ? tr("nicht protokolliert", "not logged") : tr("im Würfelprotokoll", "in the roll log")}</dd>
+                <dt>{tr("Karten", "Maps")}</dt><dd>{s.maps.generateWorld === "now" ? tr("Weltkarte gleich erstellen", "create world map now") : tr("später", "later")} · {s.maps.defaultVisible ? tr("für Spieler sichtbar", "visible to players") : tr("für Spieler versteckt", "hidden from players")}</dd>
               </dl>
-              {error && <p className="error">{error}</p>}
+              {error === "save" && <p className="error" role="alert">{mode === "create"
+                ? tr("Erstellung konnte nicht bestätigt werden. Prüfe vor einem neuen Versuch, ob die Kampagne schon in deiner Liste steht.", "Could not confirm creation. Check your campaign list before trying again.")
+                : tr("Änderungen konnten nicht gespeichert werden. Prüfe deine Verbindung und versuche es erneut.", "Could not save changes. Check your connection and try again.")}</p>}
             </div>
           )}
 
           {step === 6 && (
             <div className="wiz-invite">
-              <p>{mode === "create" ? "Deine Kampagne ist bereit. Lade jetzt deine Gruppe ein:" : "Gespeichert. Einladungslink deiner Kampagne:"}</p>
-              {!link && <p className="muted">Der Einladungslink ist aus oder noch nicht aktiviert – schalte ihn in der Kampagne unter „Gruppe“ ein.</p>}
-              {link && <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Einladungslink" />}
-              {link && <p className="muted">Den Link kannst du jederzeit unter „Gruppe“ ausschalten, erneuern oder befristen.</p>}
+              <p>{error === "invite" ? tr("Deine Kampagne ist bereit.", "Your campaign is ready.") : mode === "create" ? tr("Deine Kampagne ist bereit. Lade jetzt deine Gruppe ein:", "Your campaign is ready. Invite your party:") : tr("Gespeichert. Einladungslink deiner Kampagne:", "Saved. Here’s your campaign invite link:")}</p>
+              {error === "invite" && <p className="error" role="alert">{tr("Einladungslink konnte nicht geladen werden. Öffne in der Kampagne den Reiter „Gruppe“, um den Link zu kopieren.", "Could not load the invite link. Open the Party tab in your campaign to copy it.")}</p>}
+              {!link && error !== "invite" && <p className="muted">{tr("Der Einladungslink ist aus oder noch nicht aktiviert – schalte ihn in der Kampagne unter „Gruppe“ ein.", "The invite link is off or not yet active. Turn it on in the Party tab.")}</p>}
+              {link && <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label={tr("Einladungslink", "Invite link")} />}
+              {link && <p className="muted">{tr("Den Link kannst du jederzeit unter „Gruppe“ ausschalten, erneuern oder befristen.", "You can disable, replace or set an expiry date for the link in the Party tab at any time.")}</p>}
               {link && <div className="row">
-                <button type="button" onClick={() => navigator.clipboard.writeText(link).catch(() => {})}>Link kopieren</button>
+                <button type="button" onClick={() => navigator.clipboard.writeText(link).catch(() => {})}>{tr("Link kopieren", "Copy link")}</button>
                 {typeof navigator.share === "function" && (
-                  <button type="button" onClick={() => navigator.share({ title: name, url: link }).catch(() => {})}>Teilen</button>
+                  <button type="button" onClick={() => navigator.share({ title: name, url: link }).catch(() => {})}>{tr("Teilen", "Share")}</button>
                 )}
               </div>}
             </div>
@@ -340,13 +347,13 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
         <footer className="wiz-foot">
           {step === 6 ? (
             <button className="primary wiz-next" onClick={() => onFinish?.(createdId, result)}>
-              {mode === "create" && s.maps.generateWorld === "now" ? "Weltkarte erstellen" : mode === "create" ? "Zur Kampagne" : "Fertig"}
+              {mode === "create" && s.maps.generateWorld === "now" ? tr("Weltkarte erstellen", "Create world map") : mode === "create" ? tr("Zur Kampagne", "Go to campaign") : tr("Fertig", "Done")}
             </button>
           ) : (
             <>
-              <button onClick={() => (step === 0 ? onClose() : setStep(step - 1))}>{step === 0 ? "Abbrechen" : "Zurück"}</button>
+              <button onClick={() => (step === 0 ? onClose() : setStep(step - 1))}>{step === 0 ? tr("Abbrechen", "Cancel") : tr("Zurück", "Back")}</button>
               <button className="primary wiz-next" disabled={!canNext || busy} onClick={next}>
-                {step === lastFormStep ? (busy ? "Speichere…" : mode === "create" ? "Erstellen" : "Speichern") : "Weiter"}
+                {step === lastFormStep ? (busy ? tr("Speichere…", "Saving…") : mode === "create" ? tr("Erstellen", "Create") : tr("Speichern", "Save")) : tr("Weiter", "Next")}
               </button>
             </>
           )}

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { checkAdvancement, checkFeatPolicy, hpScope, levelReleased, lockedHpValue, staleAdvancement, type HpLock } from "../src/lib/advancement.ts";
 import type { Character } from "../src/lib/types.ts";
 import type { RollRecord } from "../src/lib/rolls.ts";
@@ -90,10 +91,16 @@ test("active table owns advancement rolls, not a former campaign or original sol
     { kind: "solo", uid: "player", scope: "draft" });
 });
 
-test("disabling feats during a review blocks new choices, not previous feats or class training", () => {
+test("disabling feats during a review blocks new choices, not previous feats or class training", ctx => {
   const prior = { ...sheet, features: ["Alert (Feat)"] };
   const gained = { ...gain, features: [...prior.features, "Alert (Feat)"] };
-  assert.throws(() => checkFeatPolicy(prior, gained, false), /Feats/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.throws(() => checkFeatPolicy(prior, gained, false),
+      locale === "de" ? /Talente sind nicht mehr erlaubt/ : /Feats are no longer allowed/);
+  }
   checkFeatPolicy(prior, gained, true);
   checkFeatPolicy(prior, { ...gain, features: [...prior.features, "Defense (Fighting Style)"] }, false);
   checkFeatPolicy(prior, gain, false);

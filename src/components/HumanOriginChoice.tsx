@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { summaryText } from "../i18n/summaries";
 import { FEATS } from "../data/feats";
 import { SKILLS } from "../data/srd";
 import { backgroundTool, HUMAN_TOOLS, humanInitiateLists, humanOriginOptions, type OriginDraft } from "../rules/humanOrigin";
@@ -23,32 +26,32 @@ export function HumanOriginChoice({ value, onChange, background, features, skill
     onChange({ feat: "Skilled", skills: next.filter(s => Object.hasOwn(SKILLS, s)), tools: next.filter(t => HUMAN_TOOLS.includes(t)) });
   }
   return <fieldset className="mi-choice">
-    <legend>Versatile · Human</legend>
-    <p className="muted">Wähle zusätzlich zum Hintergrund ein Origin Feat.{optional && " Bei älteren Bögen kannst du die Wahl später nachholen."}</p>
-    <label>Origin Feat
-      <select aria-label="Versatile" value={value && options.includes(value.feat) ? value.feat : ""} onChange={e => choose(e.target.value)}>
-        <option value="">Bitte wählen</option>
-        {options.map(f => <option key={f}>{f}</option>)}
+    <legend>{term("Versatile")} · {term("Human")}</legend>
+    <p className="muted">{tr("Wähle zusätzlich zum Hintergrund ein Herkunftstalent.", "Choose an Origin Feat in addition to your background.")}{optional && tr(" Bei älteren Bögen kannst du die Wahl später nachholen.", " On older sheets, you can make this choice later.")}</p>
+    <label>{term("Origin Feat")}
+      <select aria-label={term("Versatile")} value={value && options.includes(value.feat) ? value.feat : ""} onChange={e => choose(e.target.value)}>
+        <option value="">{tr("Bitte wählen", "Please choose")}</option>
+        {options.map(f => <option key={f} value={f}>{term(f)}</option>)}
       </select>
     </label>
-    {value && <p>{FEATS.find(f => f.name === value.feat)?.summary}</p>}
-    {value?.feat === "Skilled" && [0, 1, 2].map(i => <label key={i}>Übung {i + 1}
-      <select aria-label={`Übung ${i + 1}`} disabled={i > selected.length} value={selected[i] ?? ""} onChange={e => change(i, e.target.value)}>
-        <option value="">Bitte wählen</option>
-        <optgroup label="Fertigkeiten">{Object.keys(SKILLS).filter(s => selected[i] === s || (!skills.includes(s) && !selected.includes(s))).map(s => <option key={s}>{s}</option>)}</optgroup>
-        <optgroup label="Werkzeuge">{HUMAN_TOOLS.filter(t => selected[i] === t || (!blocked.includes(t) && !selected.includes(t))).map(t => <option key={t}>{t}</option>)}</optgroup>
+    {value && <p>{summaryText(FEATS.find(f => f.name === value.feat)?.summary ?? "")}</p>}
+    {value?.feat === "Skilled" && [0, 1, 2].map(i => <label key={i}>{tr("Übung", "Proficiency")} {i + 1}
+      <select aria-label={`${tr("Übung", "Proficiency")} ${i + 1}`} disabled={i > selected.length} value={selected[i] ?? ""} onChange={e => change(i, e.target.value)}>
+        <option value="">{tr("Bitte wählen", "Please choose")}</option>
+        <optgroup label={tr("Fertigkeiten", "Skills")}>{Object.keys(SKILLS).filter(s => selected[i] === s || (!skills.includes(s) && !selected.includes(s))).map(s => <option key={s} value={s}>{term(s)}</option>)}</optgroup>
+        <optgroup label={tr("Werkzeuge", "Tools")}>{HUMAN_TOOLS.filter(t => selected[i] === t || (!blocked.includes(t) && !selected.includes(t))).map(t => <option key={t} value={t}>{term(t)}</option>)}</optgroup>
       </select>
     </label>)}
     {value?.feat === "Magic Initiate" && <>
-      <label>Zauberliste
-        <select aria-label="Zauberliste" value={value.list && lists.includes(value.list) ? value.list : ""} onChange={e => onChange({ feat: "Magic Initiate", list: lists.find(l => l === e.target.value), picks: {} })}>
-          <option value="">Bitte wählen</option>
-          {lists.map(l => <option key={l}>{l}</option>)}
+      <label>{tr("Zauberliste", "Spell list")}
+        <select aria-label={tr("Zauberliste", "Spell list")} value={value.list && lists.includes(value.list) ? value.list : ""} onChange={e => onChange({ feat: "Magic Initiate", list: lists.find(l => l === e.target.value), picks: {} })}>
+          <option value="">{tr("Bitte wählen", "Please choose")}</option>
+          {lists.map(l => <option key={l} value={l}>{term(l)}</option>)}
         </select>
       </label>
       {value.list && lists.includes(value.list) && <MagicInitiateChoice list={value.list} value={value.picks} onChange={picks => onChange({ ...value, picks })} />}
     </>}
-    {optional && value && <button type="button" onClick={() => onChange()}>Auswahl zurücksetzen</button>}
+    {optional && value && <button type="button" onClick={() => onChange()}>{tr("Auswahl zurücksetzen", "Reset selection")}</button>}
     {problem && <p className="bld-hint" aria-live="polite">{problem}</p>}
   </fieldset>;
 }

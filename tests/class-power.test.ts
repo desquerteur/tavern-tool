@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { pendingEditFields } from "../src/lib/pendingEdits";
 import type { Character, PendingEdit } from "../src/lib/types";
 import { rules2024 } from "../src/rules/2024";
@@ -39,12 +40,20 @@ test("only revised Cleric and Druid class levels 7+ grant these choices", () => 
   assert.deepEqual(withPower([divine], "Cleric", potent), ["Blessed Strikes: Potent Spellcasting"]);
 });
 
-test("the two powers improve at different class levels", () => {
-  for (const [cls, strike, level] of [["Cleric", "Divine Strike", 14], ["Druid", "Primal Strike", 15]] as const) {
-    assert.match(powerDescription(cls, level - 1, strike), /1d8/);
-    assert.match(powerDescription(cls, level, strike), /2d8/);
-    assert.match(powerDescription(cls, level - 1, potent), new RegExp(cls));
-    assert.notEqual(powerDescription(cls, level, potent), powerDescription(cls, level - 1, potent));
+test("the two powers improve at different class levels", ctx => {
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    for (const [cls, strike, level, german] of [
+      ["Cleric", "Divine Strike", 14, /Kleriker-Zaubertricks/],
+      ["Druid", "Primal Strike", 15, /Druiden-Zaubertricks/],
+    ] as const) {
+      assert.match(powerDescription(cls, level - 1, strike), locale === "de" ? /1W8/ : /1d8/);
+      assert.match(powerDescription(cls, level, strike), locale === "de" ? /2W8/ : /2d8/);
+      assert.match(powerDescription(cls, level - 1, potent), locale === "de" ? german : new RegExp(cls));
+      assert.notEqual(powerDescription(cls, level, potent), powerDescription(cls, level - 1, potent));
+    }
   }
 });
 
@@ -77,13 +86,19 @@ test("advancing one class cannot grant a choice on another track", () => {
   assert.throws(() => checkPowers(revised, both, multi(8, [primal], both.features), "Druid"));
 });
 
-test("DM approval checks even level-only proposals against the current saved choice", () => {
+test("DM approval checks even level-only proposals against the current saved choice", ctx => {
   function approve(sheet: Character, changes: Partial<Character>) {
     const pendingEdit: PendingEdit = { changes, at: 1, by: "player" };
     return pendingEditFields({ ...sheet, pendingEdit }, pendingEdit, "player", rules2024);
   }
-  assert.throws(() => approve(cleric(6), { level: 7 }), /Blessed Strikes/);
-  assert.deepEqual(approve(cleric(6), { level: 7, features: [divine] }), { level: 7, features: [divine] });
-  assert.throws(() => approve(cleric(7, [divine]), { features: withPower([], "Cleric", potent) }), /Blessed Strikes/);
-  assert.throws(() => approve(cleric(7), { features: [primal] }), /Blessed Strikes/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    const problem = locale === "de" ? /Gesegnete Schläge: Wähle genau eine/ : /Blessed Strikes: Choose exactly one/;
+    assert.throws(() => approve(cleric(6), { level: 7 }), problem);
+    assert.deepEqual(approve(cleric(6), { level: 7, features: [divine] }), { level: 7, features: [divine] });
+    assert.throws(() => approve(cleric(7, [divine]), { features: withPower([], "Cleric", potent) }), problem);
+    assert.throws(() => approve(cleric(7), { features: [primal] }), problem);
+  }
 });

@@ -1,5 +1,6 @@
 import "./ts-hooks.mjs";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import test from "node:test";
 
 const { addHunterChoices, hunterGroups, hunterOptionSummary, hunterPick, revisedHunter } = await import("../src/rules/rangerHunter.ts");
@@ -8,7 +9,7 @@ const { rules2014 } = await import("../src/rules/2014/index.ts");
 const legacy = { ruleset: "5e-2014", className: "Ranger", subclass: "Hunter", level: 15 } as const;
 const revised = { ...legacy, ruleset: "5e-2024" } as const;
 
-test("SRD 5.1 unlocks four permanent sets; SRD 5.2.1 unlocks only two revised sets", () => {
+test("SRD 5.1 unlocks four permanent sets; SRD 5.2.1 unlocks only two revised sets", ctx => {
   for (const [level, count] of [[2, 0], [3, 1], [6, 1], [7, 2], [10, 2], [11, 3], [14, 3], [15, 4], [20, 4]]) {
     assert.equal(hunterGroups({ ...legacy, level }).length, count);
     assert.equal(hunterGroups({ ...revised, level }).length, Math.min(2, count));
@@ -21,8 +22,14 @@ test("SRD 5.1 unlocks four permanent sets; SRD 5.2.1 unlocks only two revised se
   assert(!revisedHunter(legacy));
   assert(revisedHunter({ ...revised, ruleset: undefined }));
   assert.match(rules2014.featuresFor("Ranger", 15, "Hunter").find(f => f.name === "Multiattack")!.summary, /Whirlwind Attack/);
-  assert.match(hunterOptionSummary("Multiattack Defense", legacy.ruleset), /[+]4 AC/);
-  assert.match(hunterOptionSummary("Multiattack Defense", revised.ruleset), /Disadvantage/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.match(hunterOptionSummary("Multiattack Defense", legacy.ruleset), locale === "de" ? /[+]4 RK/ : /[+]4 AC/);
+    assert.match(hunterOptionSummary("Multiattack Defense", revised.ruleset),
+      locale === "de" ? /Nachteil auf weitere Angriffswürfe/ : /disadvantage on further attack rolls/);
+  }
 });
 
 test("Progression fills gaps only; downgrade/rebuild keeps dormant choices", () => {

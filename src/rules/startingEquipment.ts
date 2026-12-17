@@ -9,6 +9,9 @@
 //   (src/rules/2014/data.ts GOLD_2014).
 // Equipment packs stay one pack item (its catalog text lists the contents). Entries without a catalog
 // item stay free-text equipment lines (UNMAPPED below).
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { itemText } from "../i18n/reference";
 import { itemFromCatalog, type InventoryItem, type ItemCatalog, type SrdItem } from "./items";
 import type { Ruleset } from "./types";
 
@@ -264,10 +267,11 @@ export function equipDefaults(items: InventoryItem[]) {
   }
 }
 
-/** Short German/SRD label of a slot ("4 × Handaxe", "Simple Weapon nach Wahl"). */
-export function slotLabel(slot: Slot, catalog?: ItemCatalog): string {
-  if (slot.kind === "text") return slot.text;
-  if (slot.kind === "pick") return `${slot.label} nach Wahl`;
-  const name = slot.name ?? catalog?.items.find((i) => i.id === slot.srd)?.name ?? slot.srd;
+/** Short display label for a slot from an SRD package, not an inventory name. */
+export function slotLabel(slot: Slot, catalog?: ItemCatalog, edition: Ruleset = catalog?.edition ?? "5e-2024"): string {
+  if (slot.kind === "text") return term(slot.text, edition);
+  if (slot.kind === "pick") return term(slot.label, edition) + tr(" nach Wahl", " of your choice");
+  const entry = catalog?.items.find(i => i.id === slot.srd);
+  const name = slot.name ? term(slot.name, edition) : entry ? itemText(entry, edition).name : "…";
   return (slot.qty ?? 1) > 1 ? `${slot.qty} × ${name}` : name;
 }

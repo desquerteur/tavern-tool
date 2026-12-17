@@ -1,3 +1,6 @@
+import type { GeneratedLabel } from "../i18n/importText";
+export { entryText } from "../i18n/importText";
+import { tr } from "../i18n/locale";
 // User-imported content packs (5etools data format). Stored privately per user:
 // users/{uid}/content/{packId}            -> meta
 // users/{uid}/content/{packId}/items/{n}  -> chunk of entries (JSON string)
@@ -10,15 +13,15 @@ export const CONTENT_TYPES = ["spell", "monster", "class", "subclass", "race", "
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
 export const TYPE_LABELS: Record<ContentType, string> = {
-  spell: "Zauber",
-  monster: "Monster",
-  class: "Klassen",
-  subclass: "Unterklassen",
-  race: "Spezies",
-  background: "Hintergründe",
-  feat: "Talente",
-  item: "Gegenstände",
-  condition: "Bedingungen",
+  get spell() { return tr("Zauber", "Spells"); },
+  get monster() { return tr("Monster", "Monsters"); },
+  get class() { return tr("Klassen", "Classes"); },
+  get subclass() { return tr("Unterklassen", "Subclasses"); },
+  get race() { return tr("Spezies", "Species"); },
+  get background() { return tr("Hintergründe", "Backgrounds"); },
+  get feat() { return tr("Talente", "Feats"); },
+  get item() { return tr("Gegenstände", "Items"); },
+  get condition() { return tr("Bedingungen", "Conditions"); },
 };
 
 export interface ContentEntry {
@@ -30,6 +33,7 @@ export interface ContentEntry {
   cr?: string;
   info: Record<string, string>;
   entriesText: string;
+  generatedLabels?: GeneratedLabel[];
   spores?: SporesImport;
   /** Resolved from the private Firestore path on read, never trusted from imported JSON. */
   packId?: string;
@@ -232,26 +236,36 @@ function normalize(type: ContentType, raw: Raw, features: Raw[]): ContentEntry |
     add("Schaden", raw.dmg1);
   }
 
-  const parts = [
-    entriesToText(raw.entries),
-    entriesToText(raw.additionalEntries),
-    entriesToText(raw.entriesHigherLevel),
-    section("Spellcasting", raw.spellcasting),
-    section("Traits", raw.trait),
-    section("Actions", raw.action),
-    section("Bonus Actions", raw.bonus),
-    section("Reactions", raw.reaction),
-    section("Legendary Actions", raw.legendary),
-    ...features.map((f) => section(`Level ${f.level}: ${f.name}`, f.entries)),
-  ];
-  if (isObj(raw._copy)) parts.push(`(Basiert auf „${brief(raw._copy.name)}“ – diese Daten sind in der Datei nicht enthalten.)`);
-  entry.entriesText = parts.filter(Boolean).join("\n\n").slice(0, 60_000);
+  entry.entriesText = [raw.entries, raw.additionalEntries, raw.entriesHigherLevel]
+    .map(node => entriesToText(node)).filter(Boolean).join("\n\n").slice(0, 60_000);
+  const generated: GeneratedLabel[] = [];
+  function append(text: string, ...marks: GeneratedLabel[]) {
+    if (!text || entry.entriesText.length >= 60_000) return;
+    if (entry.entriesText) entry.entriesText += "\n\n";
+    const offset = entry.entriesText.length;
+    for (const [at, key] of marks) {
+      if (offset + at + key.length <= 60_000) generated.push([offset + at, key]);
+    }
+    entry.entriesText = (entry.entriesText + text).slice(0, 60_000);
+  }
+  for (const [label, node] of [
+    ["Spellcasting", raw.spellcasting], ["Traits", raw.trait], ["Actions", raw.action],
+    ["Bonus Actions", raw.bonus], ["Reactions", raw.reaction], ["Legendary Actions", raw.legendary],
+  ] as const) append(section(label, node), [2, label]);
+  for (const f of features) append(section(`Level ${f.level}: ${f.name}`, f.entries), [2, "Level"]);
+  if (isObj(raw._copy)) {
+    const prefix = "(Basiert auf „";
+    const suffix = "“ – diese Daten sind in der Datei nicht enthalten.)";
+    const copy = prefix + brief(raw._copy.name);
+    append(copy + suffix, [0, prefix], [copy.length, suffix]);
+  }
+  if (generated.length) entry.generatedLabels = generated;
   return entry;
 }
 
 /** Reads all supported top-level arrays of a 5etools / homebrew JSON. */
 export function parsePack(json: unknown): ContentEntry[] {
-  if (!isObj(json)) throw new Error("Die Datei enthält kein JSON-Objekt im 5etools-Format.");
+  if (!isObj(json)) throw new Error(tr("Die Datei enthält kein JSON-Objekt im 5etools-Format.", "This file does not contain a 5etools JSON object."));
   const list = (key: string): Raw[] => {
     const v = json[key];
     return Array.isArray(v) ? v.filter(isObj) : [];
@@ -286,7 +300,7 @@ export function parsePack(json: unknown): ContentEntry[] {
     }
   }
   if (!out.length) {
-    throw new Error(`Keine passenden Einträge gefunden. Erwartet werden Listen wie ${CONTENT_TYPES.join(", ")}.`);
+    throw new Error(tr(`Keine passenden Einträge gefunden. Erwartet werden Listen wie ${CONTENT_TYPES.join(", ")}.`, `No matching entries. Expected lists such as ${CONTENT_TYPES.join(", ")}.`));
   }
   return out;
 }

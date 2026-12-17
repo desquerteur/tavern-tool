@@ -1,0 +1,146 @@
+[
+  {
+    "edition": "5e-2014",
+    "key": "Minor Illusion",
+    "page": 135,
+    "issue": "German heading prints Bann, canonical school is Illusion."
+  },
+  {
+    "edition": "5e-2014",
+    "key": "Plant Growth",
+    "page": 171,
+    "issue": "German casting time: 1 Aktion oder 8 Stunden; canonical castingTime: Action."
+  },
+  {
+    "edition": "5e-2014",
+    "key": "Revivify",
+    "page": 208,
+    "issue": "German heading prints Nekromantie, canonical school is Conjuration."
+  },
+  {
+    "edition": "5e-2014",
+    "key": "Tiny Hut",
+    "page": 210,
+    "issue": "German heading prints level 2, canonical level is 3."
+  },
+  {
+    "edition": "5e-2014",
+    "key": "Mass Cure Wounds",
+    "page": 166,
+    "issue": "German heading prints Hervorrufung, canonical school is Conjuration."
+  },
+  {
+    "edition": "5e-2014",
+    "key": "Mass Heal",
+    "page": 166,
+    "issue": "German heading prints Hervorrufung, canonical school is Conjuration."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Light",
+    "page": 156,
+    "issue": "German heading reads Leicht, not Licht; the spell text describes Light."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Prayer of Healing",
+    "page": 144,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Clairvoyance",
+    "page": 151,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Hypnotic Pattern",
+    "page": 152,
+    "issue": "German components include V; canonical components are S, M."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Plant Growth",
+    "page": 164,
+    "issue": "German casting time: Aktion (Mehr Wachstum) oder 8 Stunden (Mehr Ertrag); canonical castingTime: 1hour."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Fabricate",
+    "page": 188,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Hallucinatory Terrain",
+    "page": 169,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Private Sanctum",
+    "page": 164,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Awaken",
+    "page": 138,
+    "issue": "German casting time: 8 Stunden; canonical castingTime: 1hour."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Hallow",
+    "page": 196,
+    "issue": "German casting time: 24 Stunden; canonical castingTime: 1hour."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Legend Lore",
+    "page": 168,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Scrying",
+    "page": 126,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Contingency",
+    "page": 163,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Heroes' Feast",
+    "page": 151,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Planar Ally",
+    "page": 188,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Mirage Arcane",
+    "page": 124,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Simulacrum",
+    "page": 174,
+    "issue": "German casting time: 12 Stunden; canonical castingTime: 1hour."
+  },
+  {
+    "edition": "5e-2024",
+    "key": "Control Weather",
+    "page": 197,
+    "issue": "German casting time: 10 Minuten; canonical castingTime: 1minute."
+  }
+]

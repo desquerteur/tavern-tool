@@ -1,4 +1,10 @@
+import { entryText } from "../i18n/importText";
 import { useConfirm } from "../components/useConfirm";
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { spellName, spellText } from "../i18n/reference";
+import { summaryText } from "../i18n/summaries";
+import { label, levelHistory, levelRow, rulePart, type HistoryPart } from "../i18n/history";
 import { SkilledChoice } from "../components/SkilledChoice";
 import { isSkill, lessonInput, skilledOptions, skilledTag, skilledTraining, validSkilled } from "../rules/skilled";
 import { WarriorStyle } from "../components/WarriorStyle";
@@ -34,7 +40,7 @@ import { HunterChoice } from "../components/HunterChoice";
 import { addHunterChoices, hunterGroups, hunterPick, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { landCantripChoices, landTerrains, type LandCantrip, type LandTerrain } from "../rules/druidLand";
-// "Stufenaufstieg" – guided level-up wizard opened from the sheet's Level Up button (and "Unterklasse wählen").
+// Guided level-up wizard opened from the sheet’s Level Up and Choose a Subclass buttons.
 // Shows only the steps that matter at the new level: Hit Points, subclass, Ability Score Improvement / feat,
 // new features with their choices, spells, invocations, summary. Everything is written in ONE update (firestore.rules
 // allows level-up keys only together with level + 1, or a first subclass on its own).
@@ -62,9 +68,6 @@ import "./Character.css";
 import "./LevelUp.css";
 
 type StepKey = "hp" | "subclass" | "asi" | "features" | "spells" | "invocations" | "summary";
-const STEP_LABELS: Record<StepKey, string> = {
-  hp: "Trefferpunkte", subclass: "Unterklasse", asi: "Attribute / Feat", features: "Merkmale", spells: "Zauber", invocations: "Invocations", summary: "Was ist neu",
-};
 const ABBR: Record<Ability, string> = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
 
 export interface LevelUpProps {
@@ -91,17 +94,17 @@ export default function LevelUp(p: LevelUpProps) {
   const { c, multiclassPolicy: policy } = p;
   const [target, setTarget] = useState<string>();
   const { rules, ready } = useRules(p.ruleset ?? c.ruleset);
-  if (!ready) return <div className="card">Regelwerk lädt…</div>;
+  if (!ready) return <div className="card">{tr("Regelwerk lädt…", "Loading rules…")}</div>;
   const chooser = (error?: string) => <ClassAdvanceChoice c={c} rules={rules} policy={policy}
     error={error} onSelect={setTarget} onClose={p.onClose} />;
   if (c.progression !== undefined && (!policy?.multiclass || p.mode !== "level")) {
-    return <ClassAdvanceChoice c={c} rules={rules} error="Diese Klassenverteilung kann hier nicht geändert werden."
+    return <ClassAdvanceChoice c={c} rules={rules} error={tr("Diese Klassenverteilung kann hier nicht geändert werden.", "This class breakdown cannot be changed here.")}
       onSelect={setTarget} onClose={p.onClose} />;
   }
   if (p.mode !== "level" || !policy?.multiclass) {
     // Don't silently advance the starter if a selected class loses campaign approval.
     if (target || (p.mode === "level" && policy?.allowedClasses?.length && !policy.allowedClasses.includes(c.className))) {
-      return chooser("Klassenwahl nicht mehr erlaubt. Bitte schließe den Aufstieg.");
+      return chooser(tr("Klassenwahl nicht mehr erlaubt. Bitte schließe den Aufstieg.", "This class is no longer allowed. Please close the level-up dialog."));
     }
     return <LevelWizard key={JSON.stringify([c.id, c.level, rules.id, c.className, p.mode])} {...p} />;
   }
@@ -121,6 +124,14 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const [preparedDraft, setPreparedDraft] = useState<string[]>();
   const { c, mode } = p;
   const { rules: R, ready } = useRules(p.ruleset ?? c.ruleset);
+  const stepLabels: Record<StepKey, string> = {
+    hp: tr("Trefferpunkte", "Hit Points"), subclass: tr("Unterklasse", "Subclass"),
+    asi: tr("Attribute / Talent", "Abilities / Feat"), features: tr("Merkmale", "Features"),
+    spells: tr("Zauber", "Spells"), invocations: tr("Anrufungen", "Invocations"),
+    summary: tr("Was ist neu?", "What’s new?"),
+  };
+  const display = (value: string) => term(value, R.id);
+  const spell = (value: string) => R.getSpell(value) ? spellName(value, R.id) : value;
   const cls = R.getClass(c.className);
   const hitDie = advance?.step.hitDie ?? hitDieOf(c.className);
   const next = mode === "level" ? c.level + 1 : c.level;
@@ -180,6 +191,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const subclass = selectedOption?.name;
   const subInfo = selectedOption ?? priorOption;
   const chosenSub = subclass ?? c.subclass;
+  const subclassLabel = subInfo?.srd ? display(subInfo.name) : chosenSub;
+  const featureName = (f: Feature) => f.subclass && !subInfo?.srd ? f.name : display(f.name);
+  const featureSummary = (f: Feature) => f.subclass && !subInfo?.srd ? f.summary : summaryText(f.summary, R.id);
   const gains = useMemo(() => subclassSpellBenefits(R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores), [R, c.className, next, chosenSub, terrain, bonus, subInfo?.spores]);
   const prior = subclassSpellBenefits(R, c.className, c.level, c.subclass, c.landTerrain, c.landBonusCantrip, priorOption?.spores);
   const terrains = landTerrains(R.id, c.className, next, chosenSub);
@@ -329,10 +343,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const pool = useMemo(() => {
     if (!isCaster) return [];
     const srd = (secrets?.pool ?? subclassSpellChoices(R, c.className, gains)).filter((s) => s.level <= maxSpell).map((s) => ({
-      name: s.name, level: s.level, meta: `${s.school} · ${s.castingTime}`, desc: s.description, conc: s.concentration, ritual: s.ritual, hb: false,
+      name: s.name, level: s.level, detail: s, conc: s.concentration, ritual: s.ritual, hb: false,
     }));
     const hb = p.homebrewSpells.filter((h) => h.level <= maxSpell && !gains.prepared.has(h.name) && !srd.some((s) => s.name === h.name))
-      .map((h) => ({ name: h.name, level: h.level, meta: "Homebrew", desc: "", conc: false, ritual: false, hb: true }));
+      .map((h) => ({ name: h.name, level: h.level, detail: undefined, conc: false, ritual: false, hb: true }));
     return [...srd, ...hb];
   }, [isCaster, c.className, maxSpell, p.homebrewSpells, R, gains, secrets]);
   const availableCantrips = pool.filter((s) => s.level === 0 && !known.has(s.name));
@@ -356,7 +370,11 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   // Spell Change belongs to each grant, not the class gaining the level.
   const grants = mode === "level" ? initiateSources({ ...root, laterInitiates: later }) : [];
   const initiatePatch: Pick<Partial<Character>, "magicInitiate" | "humanOriginFeat" | "laterInitiates"> = {};
-  const initiateChanges: string[] = [];
+  const spellPart = (name: string): HistoryPart => R.getSpell(name) ? { spell: name } : name;
+  const listParts = (values: readonly string[], format: (value: string) => HistoryPart | HistoryPart[] = rulePart, separator = ", ") =>
+    values.flatMap((value, i) => [...(i ? [separator] : []), format(value)].flat());
+  const poolSpell = (name: string) => pool.some(s => s.hb && s.name === name) ? name : spellPart(name);
+  const initiateChanges: HistoryPart[][] = [];
   for (const { source, picks, list } of grants) {
     const draft = initiateDrafts[source];
     if (!draft || sameInitiate(picks, draft)) continue;
@@ -364,12 +382,14 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     else if (source === "feat") initiatePatch.magicInitiate = draft;
     else later[list] = { ...later[list]!, picks: draft };
     const field = picks.cantrip1 !== draft.cantrip1 ? "cantrip1" : picks.cantrip2 !== draft.cantrip2 ? "cantrip2" : "spell";
-    initiateChanges.push(`${source === "human" ? "Versatile · " : ""}Magic Initiate (${list}): ${picks[field]} → ${draft[field]}`);
+    initiateChanges.push([...(source === "human" ? [rulePart("Versatile"), " · "] : []),
+      rulePart(MAGIC_INITIATE), " (", rulePart(list), "): ", spellPart(picks[field]), " → ", spellPart(draft[field])]);
   }
   function addInitiate({ list, picks }: InitiateDraft, lesson: boolean) {
     if (!list || !(lesson ? lessonLists : lists).includes(list) || !validInitiate(list, picks)) return false;
     later[list] = { className: c.className, level: lesson ? 0 : next, picks };
-    initiateChanges.push(`${lesson ? "Lessons" : "Feat"} · Magic Initiate (${list}, ${picks.ability.toUpperCase()}): ${picks.cantrip1}, ${picks.cantrip2}, ${picks.spell}`);
+    initiateChanges.push([lesson ? rulePart("Lessons of the First Ones") : label("feat"), " · ", rulePart(MAGIC_INITIATE),
+      " (", rulePart(list), ", ", rulePart(picks.ability.toUpperCase()), "): ", ...listParts([picks.cantrip1, picks.cantrip2, picks.spell], spellPart)]);
     return true;
   }
   const asiMagicDone = !takingMagic || addInitiate(asiMagic, false);
@@ -451,58 +471,76 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     ...(takingSkilled && skilledDone ? [skilledTag(next, skilledDraft)] : []),
   ].filter((f) => !features.includes(f) || f.endsWith(" (Feat)"));
 
-  const summaryParts = (): string[] => {
-    const out: string[] = [];
-    if (mode === "level") out.push(`Stufe ${root.level} → ${total}`);
-    if (advance?.mixed) out.push(`${c.className}: ${c.level || "Neu"} → ${next}`);
-    if (advance?.step.training?.proficiencies.length) out.push("Übung: " + advance.step.training.proficiencies.join(", "));
-    if (orderEdit && allowOrder) out.push(orderTitle(orderEdit) + ": " + orderEdit);
-    if (allowPower && powerEdit) out.push(powerTitle(c.className) + ": " + powerEdit);
-    if (entry.skill) out.push("Fertigkeit: " + entry.skill);
-    if (entry.instrument) out.push("Musikinstrument: " + entry.instrument);
-    if (prepareWizard) out.push("Vorbereitet: " + prepared.join(", "));
-    if (gain) out.push(`Max HP +${gain}${method === "roll" && rolled !== undefined ? ` (d${hitDie}: ${rolled}${p.lockHp ? ", gesperrt" : ""})` : method === "max" ? " (Maximum)" : mode === "level" ? " (Durchschnitt)" : ""}`);
+  // The preview and change log share one description. Only render it in the viewer's locale.
+  const summaryParts = (includeStats = true): HistoryPart[][] => {
+    const out: HistoryPart[][] = [];
+    const row = (title: HistoryPart | HistoryPart[], ...value: HistoryPart[]) =>
+      out.push([title].flat().concat(": ", value));
+    const styleLabel = rulePart("Fighting Style");
+    if (includeStats && mode === "level") out.push([label("level"), ` ${root.level} → ${total}`]);
+    if (advance?.mixed) row(rulePart(c.className), c.level ? String(c.level) : label("new"), ` → ${next}`);
+    if (advance?.step.training?.proficiencies.length) row(label("training"), ...listParts(advance.step.training.proficiencies));
+    if (orderEdit && allowOrder) row(rulePart(orderTitle(orderEdit) ?? ""), rulePart(orderEdit));
+    if (allowPower && powerEdit) row(rulePart(powerTitle(c.className) ?? ""), rulePart(powerEdit));
+    if (entry.skill) row(label("skill"), rulePart(entry.skill));
+    if (entry.instrument) row(label("instrument"), rulePart(entry.instrument));
+    if (prepareWizard) row(label("prepared"), ...listParts(prepared, poolSpell));
+    if (includeStats && gain) {
+      const source = method === "roll" && rolled !== undefined
+        ? [" (", label("die"), `${hitDie}: ${rolled}`, p.lockHp ? label("locked") : "", ")"]
+        : method === "max" ? [label("max")] : mode === "level" ? [label("average")] : [];
+      out.push([label("hp"), ` +${gain}`, ...source]);
+    }
     for (const group of hunterMissing) {
       const pick = hunterPick(group, hunterChoices);
-      if (pick) out.push(group.label + ": " + pick);
+      if (pick) row(rulePart(group.label), rulePart(pick));
     }
-    if (needsTerrain && terrain) out.push("Gelände: " + terrain);
-    if (needsBonus && bonus) out.push("Bonus-Cantrip: " + bonus);
-    if (subclass) out.push(`Unterklasse: ${subclass}`);
+    if (needsTerrain && terrain) row(label("terrain"), rulePart(terrain));
+    if (needsBonus && bonus) row(rulePart("Bonus Cantrip"), spellPart(bonus));
+    if (subclass) row(label("subclass"), subInfo?.srd ? rulePart(subInfo.name) : subclass);
     if (asiStep) {
-      const diffs = ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => `${ABBR[a]} +${newAbilities[a] - c.abilities[a]}`);
-      out.push(asi.kind === "feat" ? `Feat: ${asi.feat}${diffs.length ? ` (${diffs.join(", ")})` : ""}` : `Attribute: ${diffs.join(", ")}`);
+      const diffs = ABILITIES.filter(a => newAbilities[a] !== c.abilities[a])
+        .flatMap((a, i) => [i ? ", " : "", rulePart(ABBR[a]), ` +${newAbilities[a] - c.abilities[a]}`]);
+      if (asi.kind === "feat") row(label("feat"), pickedFeat ? rulePart(pickedFeat.name) : asi.feat ?? "", ...(diffs.length ? [" (", ...diffs, ")"] : []));
+      else row(label("abilities"), ...diffs);
     }
     if (fighter?.changed && fighter.first && fighter.first !== fighter.previous.first)
-      out.push("Fighting Style: " + (fighter.previous.first ? fighter.previous.first + " → " : "") + fighter.first);
-    if (fighter?.changed && fighter.champion && !fighter.previous.champion) out.push("Champion: " + fighter.champion);
-    if (takingSkilled) out.push("Neue Übungen: " + skilledDraft.join(", "));
-    if (warrior?.changed) out.push("Fighting Style: " + warrior.summary);
-    if (style) out.push(`Fighting Style: ${style}`);
-    if (masteryAdded.length) out.push(`Weapon Mastery: ${masteryAdded.map((m) => masteryWeapon(m)?.name ?? m).join(", ")}`);
-    if (expertisePicks.length) out.push(`Expertise: ${expertisePicks.join(", ")}`);
-    const changes = (label: string, before: string[], after: string[]) => {
+      row(styleLabel, ...(fighter.previous.first ? [rulePart(fighter.previous.first), " → "] : []), rulePart(fighter.first));
+    if (fighter?.changed && fighter.champion && !fighter.previous.champion) row(rulePart("Champion"), rulePart(fighter.champion));
+    if (takingSkilled) row(label("trainingAdded"), ...listParts(skilledDraft));
+    if (warrior?.changed && warrior.style) {
+      const removed = warrior.saved.filter(name => !warrior.picks.includes(name));
+      const added = warrior.picks.filter(name => !warrior.saved.includes(name));
+      const name = rulePart(warrior.style);
+      if (removed.length === 1 && added.length === 1) row(styleLabel, name, ": ", spellPart(removed[0]), " → ", spellPart(added[0]));
+      else row(styleLabel, name, ...warrior.picks.flatMap(p => [" · ", spellPart(p)]));
+    }
+    if (style) row(styleLabel, rulePart(style));
+    if (masteryAdded.length) row(rulePart("Weapon Mastery"), ...listParts(masteryAdded.map(m => masteryWeapon(m)?.name ?? m)));
+    if (expertisePicks.length) row(rulePart("Expertise"), ...listParts(expertisePicks));
+    const changes = (title: HistoryPart | HistoryPart[], before: string[], after: string[], format: (value: string) => HistoryPart | HistoryPart[] = rulePart) => {
       const removed = before.filter(name => !after.includes(name));
       const added = after.filter(name => !before.includes(name));
-      if (removed.length) out.push(label + " entfernt: " + removed.join(", "));
-      if (added.length) out.push(label + ": " + added.join(", "));
+      if (removed.length) row([label("removed"), " · ", title].flat(), ...listParts(removed, format));
+      if (added.length) row(title, ...listParts(added, format));
     };
-    if (hasMeta) changes("Metamagic", previousMeta, metamagic);
+    if (hasMeta) changes(rulePart("Metamagic"), previousMeta, metamagic);
     if (invocationStep) {
-      if (invocations.boon !== previousInvocations.boon) out.push("Pact Boon: " + invocations.boon);
-      if (hasArcanum) changes("Mystic Arcanum", oldArcanum, arcana);
-      changes("Invocations", previousInvocations.picks, invocations.picks);
-      changes("Lessons · Skilled", previousInvocations.training ?? [], invocations.training ?? []);
-      changes("Tome-Cantrips", previousInvocations.cantrips, invocations.cantrips);
-      changes("Tome-Rituale", previousInvocations.rituals, invocations.rituals);
+      if (invocations.boon !== previousInvocations.boon) row(rulePart("Pact Boon"), rulePart(invocations.boon ?? "–"));
+      if (hasArcanum) changes(rulePart("Mystic Arcanum"), oldArcanum, arcana, spellPart);
+      changes(label("invocations"), previousInvocations.picks, invocations.picks,
+        pick => listParts(pick.split(": "), part => R.getSpell(part) ? spellPart(part) : rulePart(part), ": "));
+      changes([rulePart("Lessons of the First Ones"), " · ", rulePart("Skilled")], previousInvocations.training ?? [], invocations.training ?? []);
+      changes(label("tome"), previousInvocations.cantrips, invocations.cantrips, spellPart);
+      changes(label("rituals"), previousInvocations.rituals, invocations.rituals, spellPart);
     }
-    if (addedPrepared.length) out.push(`${subInfo?.spores ? "Sporen-Zauber ohne Auswahlkosten" : "Immer vorbereitet"}: ${addedPrepared.join(", ")}`);
+    if (addedPrepared.length) row(label(subInfo?.spores ? "spores" : "always"), ...listParts(addedPrepared, spellPart));
     out.push(...initiateChanges);
-    if (loreChanged) out.push(`${loreFeature(R)}: ${lorePicks.join(", ")}`);
-    if (newSavant.length) out.push("Evocation Savant · im Spellbook: " + newSavant.join(", "));
-    if (newSpells.length) out.push(`Neue Zauber: ${newSpells.join(", ")}`);
-    if (swappedCantrip) out.push("Cantrip getauscht: " + swappedCantrip.out + " → " + swappedCantrip.in);
-    if (swapped) out.push(`Zauber getauscht: ${swapped.out} → ${swapped.in}`);
+    if (loreChanged) row(rulePart(loreFeature(R)), ...listParts(lorePicks, spellPart));
+    if (newSavant.length) row([rulePart("Evocation Savant"), " · ", label("book")], ...listParts(newSavant, spellPart));
+    if (newSpells.length) row(label("spells"), ...listParts(newSpells, poolSpell));
+    if (swappedCantrip) row(label("cantripSwap"), poolSpell(swappedCantrip.out), " → ", poolSpell(swappedCantrip.in));
+    if (swapped) row(label("spellSwap"), poolSpell(swapped.out), " → ", poolSpell(swapped.in));
     return out;
   };
 
@@ -543,10 +581,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     if (mode === "level" && c.pendingLevelUp) patch.pendingLevelUp = false;
     try {
       const result = advance ? advance.finish(patch, entry) : patch;
-      await p.onCommit(result, (mode === "level" ? `Stufenaufstieg auf ${total}: ` : "Unterklasse gewählt: ") + summaryParts().join("; "), rolled, advance?.current.className);
+      await p.onCommit(result, levelHistory(mode === "level" ? total : null, summaryParts()), rolled, advance?.current.className);
       p.onClose();
     } catch (e) {
-      setError((e as Error).message || "Speichern fehlgeschlagen.");
+      setError((e as Error).message || tr("Speichern fehlgeschlagen.", "Could not save."));
     } finally {
       setBusy(false);
     }
@@ -554,7 +592,10 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
 
   const touched = !!warrior?.changed || !!fighter?.changed || !!orderEdit || !!powerEdit || !!arcanumEdit || !!metaEdit || !!invocationEdit || !!cantripOut || !!swapOut || initiateChanges.length > 0 || !!entry.skill || !!entry.instrument || !!preparedDraft || !!hunterDraft || Object.keys(savantDraft).length > 0 || loreDraft !== undefined || terrain !== c.landTerrain || bonus !== c.landBonusCantrip || rolled !== undefined || !!subclass || !!asi.a || !!asi.feat || !!style || newSpells.length > 0 || expertisePicks.length > 0 || masteryAdded.length > 0;
   const close = async () => {
-    if (touched && !await ask("Auswahl verwerfen", `Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der HP-Wurf bleibt gesperrt" : ""}.`, true)) return;
+    if (touched && !await ask(tr("Auswahl verwerfen", "Discard choices"), tr(
+      `Stufenaufstieg abbrechen? Es wird nichts gespeichert${p.lockHp && rolled !== undefined ? " – der TP-Wurf bleibt gesperrt" : ""}.`,
+      `Cancel level up? Nothing will be saved${p.lockHp && rolled !== undefined ? " – the HP roll will stay locked" : ""}.`,
+    ), true)) return;
     p.onClose();
   };
 
@@ -563,7 +604,7 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
     setRolling(true);
     try {
       const value = await p.rollHp(total, advance?.current.className);
-      if (!Number.isInteger(value) || value < 1 || value > hitDie) throw new Error("HP-Wurf passt nicht zur gewählten Klasse.");
+      if (!Number.isInteger(value) || value < 1 || value > hitDie) throw new Error(tr("TP-Wurf passt nicht zur gewählten Klasse.", "The HP roll does not match the selected class."));
       setRolled(value);
     } catch (e) { setError((e as Error).message); } finally { setRolling(false); }
   };
@@ -575,17 +616,18 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const color = meta.color;
   const conMod = mod(newAbilities.con);
 
-  if (!ready) return <div className="card">Regelwerk lädt…</div>;
+  if (!ready) return <div className="card">{tr("Regelwerk lädt…", "Loading rules…")}</div>;
 
   // ---- render steps ----
   const renderHp = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>Trefferpunkte</h2>
+        <h2>{tr("Trefferpunkte", "Hit Points")}</h2>
         <p className="muted">
-          {method === "roll" ? `Würfle einmal d${hitDie}.${p.lockHp ? " Das Ergebnis wird gesperrt und gilt." : ""}`
-            : method === "max" ? `Diese Kampagne nutzt den Maximalwert (${hitDie}).`
-            : `Durchschnittswert: ${hitDie / 2 + 1} (d${hitDie}).`} Dazu kommt dein CON-Modifikator ({fmtMod(conMod)}), mindestens 1.
+          {method === "roll" ? tr(`Würfle einmal W${hitDie}.${p.lockHp ? " Das Ergebnis wird gesperrt und gilt." : ""}`, `Roll a d${hitDie} once.${p.lockHp ? " The result is locked and final." : ""}`)
+            : method === "max" ? tr(`Diese Kampagne nutzt den Maximalwert (${hitDie}).`, `This campaign uses the maximum (${hitDie}).`)
+            : tr(`Durchschnittswert: ${hitDie / 2 + 1} (W${hitDie}).`, `Average: ${hitDie / 2 + 1} (d${hitDie}).`)}{" "}
+          {tr(`Dazu kommt dein KON-Modifikator (${fmtMod(conMod)}), mindestens 1 TP insgesamt.`, `Add your CON modifier (${fmtMod(conMod)}) for a minimum total of 1 HP.`)}
         </p>
       </div>
       {method === "roll" && (
@@ -594,14 +636,14 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             <span className={`bld-die${rolled === undefined ? " empty" : ""}`}>{rolled ?? "?"}</span>
           </div>
           {rolled === undefined
-            ? <button className="primary" disabled={rolling} onClick={rollNow}>{rolling ? "Würfelt…" : `d${hitDie} würfeln (einmalig)`}</button>
-            : <span className="muted">{p.lockHp ? "🔒 Gesperrt – ein neuer Wurf ist nicht möglich." : "Gewürfelt"}</span>}
+            ? <button className="primary" disabled={rolling} onClick={rollNow}>{rolling ? tr("Würfelt…", "Rolling…") : tr(`W${hitDie} würfeln (einmalig)`, `Roll d${hitDie} (once)`)}</button>
+            : <span className="muted">{p.lockHp ? tr("🔒 Gesperrt – ein neuer Wurf ist nicht möglich.", "🔒 Locked – you cannot roll again.") : tr("Gewürfelt", "Rolled")}</span>}
         </div>
       )}
       <div className="lu-big">
-        <span>Max HP</span>
+        <span>{tr("Max. TP", "Max HP")}</span>
         <strong>{c.maxHp} → {method === "roll" && rolled === undefined ? "?" : newMaxHp}</strong>
-        {(method !== "roll" || rolled !== undefined) && <small>+{gain} ({dieValue} {fmtMod(conMod)}{c.species === "Dwarf" ? " +1 Dwarf" : ""}{gain - Math.max(1, dieValue + conMod) - (c.species === "Dwarf" ? 1 : 0) ? " + weitere Boni" : ""})</small>}
+        {(method !== "roll" || rolled !== undefined) && <small>+{gain} ({dieValue} {fmtMod(conMod)}{c.species === "Dwarf" ? tr(" +1 Zwerg", " +1 Dwarf") : ""}{gain - Math.max(1, dieValue + conMod) - (c.species === "Dwarf" ? 1 : 0) ? tr(" + weitere Boni", " + other bonuses") : ""})</small>}
       </div>
     </div>
   );
@@ -609,33 +651,34 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const renderSubclass = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>Unterklasse wählen</h2>
+        <h2>{tr("Unterklasse wählen", "Choose a subclass")}</h2>
         <p className="muted">
-          Ab Stufe {subLevel} spezialisiert sich dein {c.className}. Die freien SRD-Regeln enthalten eine Unterklasse pro Klasse
-          {advance?.mixed ? "." : p.allowImported ? "; importierte Unterklassen aus deinen Inhaltspaketen stehen ebenfalls zur Wahl." : "; weitere kommen über den privaten Import (wenn die Kampagne importierte Inhalte erlaubt)."}
+          {tr(`Spezialisierung für die Klasse ${display(c.className)} ab Stufe ${subLevel}. Die freien SRD-Regeln enthalten eine Unterklasse pro Klasse`, `Your ${display(c.className)} specializes at level ${subLevel}. The free SRD rules include one subclass per class`)}
+          {advance?.mixed ? "." : p.allowImported ? tr("; importierte Unterklassen aus deinen Inhaltspaketen stehen ebenfalls zur Wahl.", "; imported subclasses from your content packs are also available.") : tr("; weitere kommen über den privaten Import (wenn die Kampagne importierte Inhalte erlaubt).", "; add more through private imports if your campaign allows imported content.")}
         </p>
       </div>
       <div className="bld-grid">
         {subOptions.map((o) => {
           const sel = subclassId === o.id;
+          const label = o.srd ? display(o.name) : o.name;
           const open = openSub === o.id || sel;
           return (
             <div key={o.id} className={`bld-choice${sel ? " selected" : ""}`} style={{ ["--cls" as string]: color }}>
               <button className="bld-choice-head" onClick={() => setOpenSub(open && !sel ? undefined : o.id)} aria-expanded={open}>
                 <span className="bld-icon" aria-hidden>{meta.icon}</span>
-                <span className="bld-choice-title"><strong>{o.name}</strong><small>{o.label ?? (o.srd ? R.srd : `Import · ${o.source}`)}</small></span>
+                <span className="bld-choice-title"><strong>{label}</strong><small>{o.spores ? tr("TCE · privater Import", "TCE · private import") : o.label ?? (o.srd ? R.srd : tr(`Import · ${o.source}`, `Imported · ${o.source}`))}</small></span>
                 {sel ? <span className="bld-check" aria-hidden>✓</span> : <span className="bld-caret" aria-hidden>{open ? "▴" : "▾"}</span>}
               </button>
               {open && (
                 <div className="bld-choice-details">
-                  {o.spores && <p className="muted">Legacy-Quelle: <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast).</p>}
+                  {o.spores && <p className="muted">{tr("Ältere Quelle:", "Legacy source:")} <a href={SPORES_BOOK_URL} target="_blank" rel="noreferrer">{SPORES_BOOK}</a> (Wizards of the Coast).</p>}
                   <ul className="lu-feats">
                     {o.features.map((f) => (
-                      <li key={`${f.level}-${f.name}`}><span className="lu-lvl">{f.level}</span><span><strong>{f.name}</strong>{f.summary && !o.spores && <small>{f.summary}</small>}</span></li>
+                      <li key={`${f.level}-${f.name}`}><span className="lu-lvl">{f.level}</span><span><strong>{o.srd ? display(f.name) : f.name}</strong>{f.summary && !o.spores && <small>{o.srd ? summaryText(f.summary, R.id) : f.summary}</small>}</span></li>
                     ))}
-                    {!o.features.length && <li className="muted">Keine Merkmale im Import gefunden.</li>}
+                    {!o.features.length && <li className="muted">{tr("Keine Merkmale im Import gefunden.", "No features found in the import.")}</li>}
                   </ul>
-                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setInvocationEdit(undefined); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}>{o.name} wählen</button>}
+                  {!sel && <button className="primary bld-choose" onClick={() => { setSubclassId(o.id); setInvocationEdit(undefined); setSavantDraft({}); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}>{tr(`${label} wählen`, `Choose ${label}`)}</button>}
                 </div>
               )}
             </div>
@@ -655,9 +698,9 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         return (
           <button key={a} className={`lu-ab${on ? " on" : ""}`} disabled={full || other}
             onClick={() => setAsi({ ...asi, [slot]: on ? undefined : a })}>
-            <span className="bld-ab-code">{ABBR[a]}</span>
+            <span className="bld-ab-code">{display(ABBR[a])}</span>
             <strong>{c.abilities[a]}{on ? ` → ${c.abilities[a] + inc}` : ""}</strong>
-            <small>{full ? "max. 20" : ABILITY_NAMES[a]}</small>
+            <small>{full ? tr("max. 20", "max 20") : display(ABILITY_NAMES[a])}</small>
           </button>
         );
       })}
@@ -667,54 +710,54 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const renderAsi = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>{total >= 19 && hasEpicBoons(p.ruleset) ? "Epic Boon oder Attribute" : "Attributswerterhöhung oder Feat"}</h2>
-        <p className="muted">Erhöhe ein Attribut um 2 oder zwei Attribute um je 1 (höchstens 20){p.featsAllowed ? " – oder wähle stattdessen ein Feat." : "."}</p>
+        <h2>{total >= 19 && hasEpicBoons(p.ruleset) ? tr("Epische Gabe oder Attribute", "Epic Boon or ability scores") : tr("Attributswerterhöhung oder Talent", "Ability Score Improvement or feat")}</h2>
+        <p className="muted">{tr("Erhöhe ein Attribut um 2 oder zwei Attribute um je 1 (höchstens 20)", "Increase one ability score by 2 or two scores by 1 each (maximum 20)")}{p.featsAllowed ? tr(" – oder wähle stattdessen ein Talent.", " – or choose a feat instead.") : "."}</p>
       </div>
       {p.featsAllowed && (
         <div className="bld-methods lu-two">
-          <button className={asi.kind === "asi" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "asi" })}>Attribute</button>
-          <button className={asi.kind === "feat" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "feat" })}>Feat</button>
+          <button className={asi.kind === "asi" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "asi" })}>{tr("Attribute", "Ability scores")}</button>
+          <button className={asi.kind === "feat" ? "active" : ""} onClick={() => setAsi({ ...asi, kind: "feat" })}>{tr("Talent", "Feat")}</button>
         </div>
       )}
       {!p.featsAllowed && asi.kind === "feat" ? (
         <div className="stack">
-          <p role="alert">Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.</p>
-          <button onClick={() => setAsi({ kind: "asi", split: "2" })}>Attribute wählen</button>
+          <p role="alert">{tr("Talente sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.", "Feats are no longer allowed. Please choose an ability score improvement.")}</p>
+          <button onClick={() => setAsi({ kind: "asi", split: "2" })}>{tr("Attribute wählen", "Choose ability scores")}</button>
         </div>
       ) : asi.kind === "asi" ? (
         <>
           <div className="bld-methods lu-two">
-            <button className={asi.split === "2" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "2" })}>+2 auf eins</button>
+            <button className={asi.split === "2" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "2" })}>{tr("+2 auf eins", "+2 to one")}</button>
             <button className={asi.split === "11" ? "active" : ""} onClick={() => setAsi({ kind: "asi", split: "11" })}>+1 / +1</button>
           </div>
-          <div className="bld-label">{asi.split === "2" ? "Attribut +2" : "Erstes Attribut +1"}</div>
+          <div className="bld-label">{asi.split === "2" ? tr("Attribut +2", "Ability +2") : tr("Erstes Attribut +1", "First ability +1")}</div>
           {abilityPick("a")}
-          {asi.split === "11" && <><div className="bld-label">Zweites Attribut +1</div>{abilityPick("b")}</>}
+          {asi.split === "11" && <><div className="bld-label">{tr("Zweites Attribut +1", "Second ability +1")}</div>{abilityPick("b")}</>}
         </>
       ) : (
         <div className="stack">
           <div className="lu-list">
             {featOptions.map((f) => (
               <button key={f.name} className={`lu-row${asi.feat === f.name ? " on" : ""}`} onClick={() => setAsi({ ...asi, feat: f.name, featAbility: undefined })}>
-                <span className="lu-row-main"><strong>{f.name}</strong><small>{CATEGORY_LABELS[f.category]}{f.asi ? " · +1 Attribut" : ""}</small><span>{f.summary}</span></span>
+                <span className="lu-row-main"><strong>{display(f.name)}</strong><small>{display(CATEGORY_LABELS[f.category])}{f.asi ? tr(" · +1 Attribut", " · +1 ability") : ""}</small><span>{summaryText(f.summary, R.id)}</span></span>
                 <span className="bld-spell-box" aria-hidden>✓</span>
               </button>
             ))}
             {importedFeats.map((f) => (
               <button key={`imp-${f.name}`} className={`lu-row${asi.feat === f.name ? " on" : ""}`} onClick={() => setAsi({ ...asi, feat: f.name, featAbility: undefined })}>
-                <span className="lu-row-main"><strong>{f.name}</strong><small>Import · {f.source}</small><span>{f.entriesText.slice(0, 140)}{f.entriesText.length > 140 ? "…" : ""}</span></span>
+                <span className="lu-row-main"><strong>{f.name}</strong><small>{tr("Import", "Imported")} · {f.source}</small><span>{entryText(f).slice(0, 140)}{entryText(f).length > 140 ? "…" : ""}</span></span>
                 <span className="bld-spell-box" aria-hidden>✓</span>
               </button>
             ))}
           </div>
           {pickedFeat?.asi && (
             <>
-              <div className="bld-label">{pickedFeat.name}: Attribut +1 (max. {pickedFeat.asi.max})</div>
+              <div className="bld-label">{display(pickedFeat.name)}: {tr(`Attribut +1 (max. ${pickedFeat.asi.max})`, `Ability +1 (max ${pickedFeat.asi.max})`)}</div>
               <div className="lu-ab-grid">
                 {pickedFeat.asi.abilities.map((a) => (
                   <button key={a} className={`lu-ab${asi.featAbility === a ? " on" : ""}`} disabled={c.abilities[a] >= pickedFeat.asi!.max}
                     onClick={() => setAsi({ ...asi, featAbility: a })}>
-                    <span className="bld-ab-code">{ABBR[a]}</span><strong>{c.abilities[a]}{asi.featAbility === a ? ` → ${c.abilities[a] + 1}` : ""}</strong><small>{ABILITY_NAMES[a]}</small>
+                    <span className="bld-ab-code">{display(ABBR[a])}</span><strong>{c.abilities[a]}{asi.featAbility === a ? ` → ${c.abilities[a] + 1}` : ""}</strong><small>{display(ABILITY_NAMES[a])}</small>
                   </button>
                 ))}
               </div>
@@ -730,17 +773,17 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const renderFeatures = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>{mode === "level" ? `Neu auf Stufe ${next}` : `Merkmale: ${chosenSub ?? "Unterklasse"}`}</h2>
-        <p className="muted">{newClassFeatures.length ? "Diese Merkmale kommen dazu." : "Auf dieser Stufe kommen keine neuen Klassenmerkmale dazu."}</p>
+        <h2>{mode === "level" ? tr(`Neu auf Stufe ${next}`, `New at level ${next}`) : `${tr("Merkmale", "Features")}: ${subclassLabel ?? stepLabels.subclass}`}</h2>
+        <p className="muted">{newClassFeatures.length ? tr("Diese Merkmale kommen dazu.", "You gain the following features.") : tr("Auf dieser Stufe kommen keine neuen Klassenmerkmale dazu.", "You gain no new class features at this level.")}</p>
       </div>
       {advance?.mixed && newClassFeatures.some(f => f.name === "Extra Attack") &&
-        <p className="bld-hint">Extra Attack aus mehreren Klassen gewährt keine zusätzlichen Angriffe.</p>}
+        <p className="bld-hint">{tr("Das Merkmal „Zusätzlicher Angriff“ aus mehreren Klassen gewährt keine weiteren Angriffe.", "Gaining Extra Attack from multiple classes does not grant further attacks.")}</p>}
       {newClassFeatures.length > 0 && (
         <ul className="lu-feats card">
           {newClassFeatures.map((f) => (
             <li key={`${f.level}-${f.name}`}>
               <span className="lu-lvl">{f.level}</span>
-              <span><strong>{f.name}</strong>{f.subclass && <em className="bld-tag">Unterklasse</em>}{f.summary && <small>{f.summary}</small>}</span>
+              <span><strong>{featureName(f)}</strong>{f.subclass && <em className="bld-tag">{tr("Unterklasse", "Subclass")}</em>}{f.summary && <small>{featureSummary(f)}</small>}</span>
             </li>
           ))}
         </ul>
@@ -749,11 +792,11 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       {warrior && (!warrior.previous.style || warrior.active) && <WarriorStyle model={warrior} onChange={setWarriorDraft} />}
       {styleFeature && styleOptions.length > 0 && (
         <div className="bld-options">
-          <h3>Fighting Style <span className="bld-count">{style ? 1 : 0}/1</span></h3>
+          <h3>{display("Fighting Style")} <span className="bld-count">{style ? 1 : 0}/1</span></h3>
           <div className="lu-list">
             {styleOptions.map((s) => (
               <button key={s.name} className={`lu-row${style === s.name ? " on" : ""}`} onClick={() => setStyle(s.name)}>
-                <span className="lu-row-main"><strong>{s.name}</strong><span>{s.summary}</span></span>
+                <span className="lu-row-main"><strong>{display(s.name)}</strong><span>{summaryText(s.summary, R.id)}</span></span>
                 <span className="bld-spell-box" aria-hidden>✓</span>
               </button>
             ))}
@@ -762,23 +805,26 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       )}
       {expertiseNeed > 0 && (
         <div className="bld-options">
-          <h3>Expertise <span className="bld-count">{expertisePicks.length}/{Math.min(expertiseNeed, expertiseOptions.length)}</span></h3>
-          <p className="bld-hint">Doppelter Proficiency Bonus für {expertiseNeed === 1 ? "einen Skill" : `${expertiseNeed} Skills`}, in denen du geübt bist.</p>
+          <h3>{display("Expertise")} <span className="bld-count">{expertisePicks.length}/{Math.min(expertiseNeed, expertiseOptions.length)}</span></h3>
+          <p className="bld-hint">{tr(
+            `Verdopple deinen Übungsbonus für ${expertiseNeed === 1 ? "eine Fertigkeit, in der" : `${expertiseNeed} Fertigkeiten, in denen`} du geübt bist.`,
+            `Double your Proficiency Bonus for ${expertiseNeed === 1 ? "one skill" : `${expertiseNeed} skills`} you are proficient in.`,
+          )}</p>
           <div className="bld-chips">
             {expertiseOptions.map((s) => (
               <button key={s} className={`bld-chip${expertisePicks.includes(s) ? " on" : ""}`} onClick={() => toggle(expertisePicks, setExpertisePicks, s, expertiseNeed)}>
-                {s} <small className="muted">({ABBR[SKILLS[s]]})</small>
+                {display(s)} <small className="muted">({display(ABBR[SKILLS[s]])})</small>
               </button>
             ))}
-            {!expertiseOptions.length && <span className="muted">Keine passenden Skills – trage Expertise später auf dem Bogen ein.</span>}
+            {!expertiseOptions.length && <span className="muted">{tr("Keine passenden Fertigkeiten – trage Expertise später auf dem Bogen ein.", "No eligible skills – add Expertise on your sheet later.")}</span>}
           </div>
         </div>
       )}
       {hasMeta && <MetamagicChoice edition={R.id} level={next} value={metamagic}
         previous={previousMeta} onChange={setMetaEdit} />}
       {masteryNeed > 0 && otherMasteries.length > 0 && <p className="bld-hint">
-        Bereits gemeistert: {otherMasteries.map(id => masteryWeapon(id)?.name ?? id).join(", ")}.
-        {repeatedMastery && <strong role="alert"> Wähle stattdessen eine neue Waffenart.</strong>}
+        {tr("Bereits gemeistert:", "Already mastered:")} {otherMasteries.map(id => display(masteryWeapon(id)?.name ?? id)).join(", ")}.
+        {repeatedMastery && <strong role="alert">{tr(" Wähle stattdessen eine neue Waffenart.", " Choose a new weapon type instead.")}</strong>}
       </p>}
       {masteryNeed > 0 && (
         <WeaponMasteryChoice className={c.className} count={masteryNext} value={masteryPicks} fixed={masteryNow}
@@ -790,119 +836,123 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   const shown = pool
     .filter((s) => s.name !== swapIn && s.name !== cantripIn && (!known.has(s.name) || newSpells.includes(s.name)))
     .filter((s) => (lvlFilter === "all" ? true : s.level === lvlFilter))
-    .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()));
+    .filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase())
+      || (!s.hb && spellName(s.name, R.id).toLowerCase().includes(search.toLowerCase())));
   const renderSpells = () => (
     <div className="stack">
       <div className="bld-intro">
-        <h2>Zauber</h2>
+        <h2>{tr("Zauber", "Spells")}</h2>
         <p className="muted">
-          {prepareWizard ? `Wähle ${leveledNeed} Zauber für dein Spellbook und bereite daraus deine Zauber vor.`
-            : secrets ? "Wähle die neuen Zauber für diese Bardenstufe."
-            : isWizard ? "Trage zwei neue Zauber in dein Spellbook ein. Vorbereiten kannst du sie danach auf dem Bogen." : "Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste."}
-          {" "}Höchster Zaubergrad: {maxSpell}.
+          {prepareWizard ? tr(`Wähle ${leveledNeed} Zauber für dein Zauberbuch und bereite daraus deine Zauber vor.`, `Choose ${leveledNeed} spells for your spellbook, then prepare spells from it.`)
+            : secrets ? tr("Wähle die neuen Zauber für diese Bardenstufe.", "Choose new spells for this bard level.")
+            : isWizard ? tr("Trage zwei neue Zauber in dein Zauberbuch ein. Vorbereiten kannst du sie danach auf dem Bogen.", "Add two spells to your spellbook. You can prepare them on your sheet later.") : tr("Wähle die neuen Zauber für diese Stufe aus deiner Klassenliste.", "Choose new spells for this level from your class list.")}
+          {" "}{tr("Höchster Zaubergrad:", "Highest spell level:")} {maxSpell}.
         </p>
-        {addedPrepared.length > 0 && <p className="muted">{subInfo?.spores ? "Sporen-Zauber (zählen nicht zum Limit)" : "Immer vorbereitet (zählt nicht zum Limit)"}: {addedPrepared.join(", ")}.</p>}
+        {addedPrepared.length > 0 && <p className="muted">{subInfo?.spores ? tr("Sporen-Zauber (zählen nicht zum Limit)", "Spore spells (do not count toward the limit)") : tr("Immer vorbereitet (zählt nicht zum Limit)", "Always prepared (do not count toward the limit)")}: {addedPrepared.map(spell).join(", ")}.</p>}
       </div>
       {secrets && <p className="muted" data-testid="bard-secrets">
-        <strong>Magical Secrets:</strong> {secrets.hint}
-        {grant > 0 && <> Noch frei für andere Listen{R.id === "5e-2014" ? " oder zusätzliche Cantrips" : ""}: {Math.min(grant - usedSecrets, Math.max(0, leveledTarget - addedKnown))}.</>}
+        <strong>{display("Magical Secrets")}:</strong> {secrets.hint}
+        {grant > 0 && <> {tr("Noch frei für andere Listen", "Remaining picks from other lists")}{R.id === "5e-2014" ? tr(" oder zusätzliche Zaubertricks", " or extra cantrips") : ""}: {Math.min(grant - usedSecrets, Math.max(0, leveledTarget - addedKnown))}.</>}
         {finalSecrets?.problem && <span role="alert"> {finalSecrets.problem}</span>}
       </p>}
       <div className="bld-spell-tabs">
-        <div className={`bld-spell-tab${addedCantrips >= cantripTarget ? " full" : ""}`}><span>Neue Cantrips</span><strong>{addedCantrips}/{cantripTarget}</strong></div>
-        <div className={`bld-spell-tab${addedKnown >= leveledTarget ? " full" : ""}`}><span>{isWizard ? "Spellbook" : "Neue Zauber"}</span><strong>{addedKnown}/{leveledTarget}</strong></div>
+        <div className={`bld-spell-tab${addedCantrips >= cantripTarget ? " full" : ""}`}><span>{tr("Neue Zaubertricks", "New cantrips")}</span><strong>{addedCantrips}/{cantripTarget}</strong></div>
+        <div className={`bld-spell-tab${addedKnown >= leveledTarget ? " full" : ""}`}><span>{isWizard ? tr("Zauberbuch", "Spellbook") : tr("Neue Zauber", "New spells")}</span><strong>{addedKnown}/{leveledTarget}</strong></div>
       </div>
       {prepareWizard && <div className="bld-options">
-        <h3>Vorbereiten <span className="bld-count">{prepared.length}/{preparationLimit}</span></h3>
+        <h3>{tr("Vorbereiten ", "Prepare ")}<span className="bld-count">{prepared.length}/{preparationLimit}</span></h3>
         <div className="bld-chips">
           {book.map(name => <button key={name} className={`bld-chip${prepared.includes(name) ? " on" : ""}`}
             aria-pressed={prepared.includes(name)} disabled={!prepared.includes(name) && prepared.length >= preparationLimit}
-            onClick={() => toggle(prepared, setPreparedDraft, name, preparationLimit)}>{name}</button>)}
-          {!book.length && <span className="muted">Wähle zuerst Zauber ab Grad 1.</span>}
+            onClick={() => toggle(prepared, setPreparedDraft, name, preparationLimit)}>{spell(name)}</button>)}
+          {!book.length && <span className="muted">{tr("Wähle zuerst Zauber ab Grad 1.", "Choose spells of level 1 or higher first.")}</span>}
         </div>
       </div>}
       {canSwap && (
         <div className="card lu-swap">
-          <div className="bld-label">Optional: einen Zauber tauschen</div>
-          <select value={swapOut ?? ""} onChange={(e) => { setSwapOut(e.target.value || undefined); setSwapIn(undefined); }} aria-label="Zauber ersetzen">
-            <option value="">– kein Tausch –</option>
-            {spells.filter((s) => levelOf(s) > 0).map((s) => <option key={s} value={s}>{s}</option>)}
+          <div className="bld-label">{tr("Optional: einen Zauber tauschen", "Optional: swap a spell")}</div>
+          <select value={swapOut ?? ""} onChange={(e) => { setSwapOut(e.target.value || undefined); setSwapIn(undefined); }} aria-label={tr("Zauber ersetzen", "Replace spell")}>
+            <option value="">{tr("– kein Tausch –", "– no swap –")}</option>
+            {spells.filter((s) => levelOf(s) > 0).map((s) => <option key={s} value={s}>{spell(s)}</option>)}
           </select>
           {swapOut && (
-            <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label="Neuer Zauber">
-              <option value="">Neuen Zauber wählen…</option>
-              {availableLeveled.filter((s) => !newSpells.includes(s.name) && (!secrets || R.id !== "5e-2014" || !secrets.nonBard(s.name))).map((s) => <option key={s.name} value={s.name}>{s.name} (Grad {s.level})</option>)}
+            <select value={swapIn ?? ""} onChange={(e) => setSwapIn(e.target.value || undefined)} aria-label={tr("Neuer Zauber", "New spell")}>
+              <option value="">{tr("Neuen Zauber wählen…", "Choose a new spell…")}</option>
+              {availableLeveled.filter((s) => !newSpells.includes(s.name) && (!secrets || R.id !== "5e-2014" || !secrets.nonBard(s.name))).map((s) => <option key={s.name} value={s.name}>{s.hb ? s.name : spell(s.name)} ({tr("Grad", "Level")} {s.level})</option>)}
             </select>
           )}
         </div>
       )}
       {canSwapCantrip && (
         <div className="card stack">
-          <div className="bld-label">Optional: einen Cantrip tauschen ({c.className})</div>
-          <select value={cantripOut ?? ""} onChange={e => { setCantripOut(e.target.value || undefined); setCantripIn(undefined); }} aria-label="Cantrip ersetzen">
-            <option value="">– kein Tausch –</option>
-            {spells.filter(n => levelOf(n) === 0).map(n => <option key={n}>{n}</option>)}
+          <div className="bld-label">{tr("Optional: einen Zaubertrick tauschen", "Optional: swap a cantrip")} ({display(c.className)})</div>
+          <select value={cantripOut ?? ""} onChange={e => { setCantripOut(e.target.value || undefined); setCantripIn(undefined); }} aria-label={tr("Zaubertrick ersetzen", "Replace cantrip")}>
+            <option value="">{tr("– kein Tausch –", "– no swap –")}</option>
+            {spells.filter(n => levelOf(n) === 0).map(n => <option key={n} value={n}>{spell(n)}</option>)}
           </select>
           {cantripOut && (
-            <select value={cantripIn ?? ""} onChange={e => setCantripIn(e.target.value || undefined)} aria-label="Neuer Cantrip">
-              <option value="">Neuen Cantrip wählen…</option>
+            <select value={cantripIn ?? ""} onChange={e => setCantripIn(e.target.value || undefined)} aria-label={tr("Neuer Zaubertrick", "New cantrip")}>
+              <option value="">{tr("Neuen Zaubertrick wählen…", "Choose a new cantrip…")}</option>
               {replacements
-                .map(s => <option key={s.name}>{s.name}</option>)}
+                .map(s => <option key={s.name} value={s.name}>{spell(s.name)}</option>)}
             </select>
           )}
         </div>
       )}
       <div className="bld-filters">
-        <input type="search" placeholder="Zauber suchen…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Zauber suchen" />
+        <input type="search" placeholder={tr("Zauber suchen…", "Search spells…")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={tr("Zauber suchen", "Search spells")} />
       </div>
       <div className="bld-level-chips">
         {(["all", ...Array.from({ length: maxSpell + 1 }, (_, i) => i)] as (number | "all")[]).map((l) => (
-          <button key={String(l)} className={`bld-chip${lvlFilter === l ? " on" : ""}`} onClick={() => setLvlFilter(l)}>{l === "all" ? "Alle" : l === 0 ? "Cantrips" : `Grad ${l}`}</button>
+          <button key={String(l)} className={`bld-chip${lvlFilter === l ? " on" : ""}`} onClick={() => setLvlFilter(l)}>{l === "all" ? tr("Alle", "All") : l === 0 ? tr("Zaubertricks", "Cantrips") : tr(`Grad ${l}`, `Level ${l}`)}</button>
         ))}
       </div>
       <div className="bld-spells">
         {shown.map((s) => {
           const on = newSpells.includes(s.name);
+          const detail = s.detail && spellText(s.detail, R.id);
           const needsSecret = !!secrets && (secrets.nonBard(s.name) || (s.level === 0 && addedCantrips >= cantripTarget));
           const full = finalSecrets ? !finalSecrets.allows(s.name, s.level) || (needsSecret && usedSecrets >= grant)
             : s.level === 0 ? addedCantrips >= cantripTarget : addedKnown >= leveledTarget;
           return (
             <div key={s.name} className={`bld-spell${on ? " on" : ""}`}>
               <button className="bld-spell-main" disabled={!on && full} onClick={() => setNewSpells(on ? newSpells.filter((x) => x !== s.name) : [...newSpells, s.name])}>
-                <span className="bld-spell-lvl">{s.level === 0 ? "C" : s.level}<small>{s.level === 0 ? "Cantrip" : "Grad"}</small></span>
+                <span className="bld-spell-lvl">{s.level === 0 ? tr("Z", "C") : s.level}<small>{s.level === 0 ? display("Cantrip") : tr("Grad", "Level")}</small></span>
                 <span className="bld-spell-text">
-                  <strong>{s.name}</strong>
-                  <span className="bld-spell-meta">{s.meta}</span>
-                  {s.desc && <span className="bld-spell-desc">{s.desc.slice(0, 110)}{s.desc.length > 110 ? "…" : ""}</span>}
-                  <span className="bld-spell-tags">{s.conc && <em className="bld-tag">Konzentration</em>}{s.ritual && <em className="bld-tag">Ritual</em>}{s.hb && <em className="bld-tag">HB</em>}</span>
+                  <strong>{detail?.name ?? s.name}</strong>
+                  <span className="bld-spell-meta">{detail ? `${detail.school} · ${detail.castingTime}` : tr("Eigenkreation", "Homebrew")}</span>
+                  {detail?.description && <span className="bld-spell-desc">{detail.description.slice(0, 110)}{detail.description.length > 110 ? "…" : ""}</span>}
+                  <span className="bld-spell-tags">{s.conc && <em className="bld-tag">{tr("Konzentration", "Concentration")}</em>}{s.ritual && <em className="bld-tag">{tr("Ritual", "Ritual")}</em>}{s.hb && <em className="bld-tag">{tr("Eigenkreation", "HB")}</em>}</span>
                 </span>
                 <span className="bld-spell-box" aria-hidden>✓</span>
               </button>
             </div>
           );
         })}
-        {!shown.length && <p className="muted">Keine Zauber gefunden.</p>}
+        {!shown.length && <p className="muted">{tr("Keine Zauber gefunden.", "No spells found.")}</p>}
       </div>
     </div>
   );
 
-  const slotText = (rows: ReturnType<typeof R.spellSlots>) => rows.map((r) => (r.key === "pact" ? `${r.total}× Grad ${r.spellLevel} (Pact)` : `${r.total}×${r.spellLevel}`)).join(" · ") || "–";
+  const slotText = (rows: ReturnType<typeof R.spellSlots>) => rows.map((r) => (r.key === "pact" ? tr(`${r.total}× Grad ${r.spellLevel} (Pakt)`, `${r.total}× level ${r.spellLevel} (Pact)`) : `${r.total}×${r.spellLevel}`)).join(" · ") || "–";
   const renderSummary = () => (
     <div className="stack">
-      <div className="bld-intro"><h2>Was ist neu</h2><p className="muted">Prüfe alles und bestätige mit „Aufsteigen“. Erst dann wird gespeichert.</p></div>
+      <div className="bld-intro"><h2>{tr("Was ist neu?", "What’s new?")}</h2><p className="muted">{mode === "level"
+        ? tr("Prüfe alles und bestätige mit „Aufsteigen“. Erst dann wird gespeichert.", "Review your choices and select “Level up” to save them.")
+        : tr("Prüfe alles und bestätige mit „Übernehmen“. Erst dann wird gespeichert.", "Review your choices and select “Apply” to save them.")}</p></div>
       <div className="lu-diff card">
-        {mode === "level" && <div><span>{advance?.mixed ? "Gesamtstufe" : "Stufe"}</span><strong>{root.level} → {total}</strong></div>}
-        <div><span>Max HP</span><strong>{c.maxHp} → {newMaxHp}</strong></div>
-        {mode === "level" && profBonus(total) !== profBonus(root.level) && <div><span>Proficiency</span><strong>+{profBonus(root.level)} → +{profBonus(total)}</strong></div>}
-        {newAc !== c.ac && <div><span>Armor Class</span><strong>{c.ac} → {newAc}</strong></div>}
-        {isCaster && slotText(slotsNow) !== slotText(combinedSlots) && <div><span>Spell Slots</span><strong>{slotText(combinedSlots)}</strong></div>}
+        {mode === "level" && <div><span>{advance?.mixed ? tr("Gesamtstufe", "Total level") : tr("Stufe", "Level")}</span><strong>{root.level} → {total}</strong></div>}
+        <div><span>{tr("Max. TP", "Max HP")}</span><strong>{c.maxHp} → {newMaxHp}</strong></div>
+        {mode === "level" && profBonus(total) !== profBonus(root.level) && <div><span>{tr("Übungsbonus", "Proficiency Bonus")}</span><strong>+{profBonus(root.level)} → +{profBonus(total)}</strong></div>}
+        {newAc !== c.ac && <div><span>{tr("Rüstungsklasse", "Armor Class")}</span><strong>{c.ac} → {newAc}</strong></div>}
+        {isCaster && slotText(slotsNow) !== slotText(combinedSlots) && <div><span>{tr("Zauberplätze", "Spell Slots")}</span><strong>{slotText(combinedSlots)}</strong></div>}
         {ABILITIES.filter((a) => newAbilities[a] !== c.abilities[a]).map((a) => (
-          <div key={a}><span>{ABILITY_NAMES[a]}</span><strong>{c.abilities[a]} → {newAbilities[a]}</strong></div>
+          <div key={a}><span>{display(ABILITY_NAMES[a])}</span><strong>{c.abilities[a]} → {newAbilities[a]}</strong></div>
         ))}
       </div>
       <ul className="lu-summary">
-        {summaryParts().filter((s) => !s.startsWith("Stufe ") && !s.startsWith("Max HP")).map((s) => <li key={s}>{s}</li>)}
-        {newClassFeatures.map((f) => <li key={`f-${f.level}-${f.name}`}>Neues Merkmal: {f.name}</li>)}
+        {summaryParts(false).map((row, i) => <li key={i}>{levelRow(row, R.id)}</li>)}
+        {newClassFeatures.map((f) => <li key={`f-${f.level}-${f.name}`}>{tr("Neues Merkmal:", "New feature:")} {featureName(f)}</li>)}
       </ul>
     </div>
   );
@@ -913,21 +963,21 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
   return (
     <>
     <div className="lu-backdrop" onClick={close} aria-hidden />
-    <div className="lu-overlay" role="dialog" aria-modal="true" aria-label="Stufenaufstieg" style={{ ["--cls" as string]: color }}>
+    <div className="lu-overlay" role="dialog" aria-modal="true" aria-label={tr("Stufenaufstieg", "Level up")} style={{ ["--cls" as string]: color }}>
       <header className="lu-head">
         <span className="lu-portrait" aria-hidden>{meta.icon}</span>
         <div className="lu-title">
-          <small>{advance?.mixed ? `Gesamtstufe ${root.level} → ${total}` : mode === "level" ? "Stufenaufstieg" : "Unterklasse wählen"}</small>
+          <small>{advance?.mixed ? `${tr("Gesamtstufe", "Total level")} ${root.level} → ${total}` : mode === "level" ? tr("Stufenaufstieg", "Level up") : tr("Unterklasse wählen", "Choose a subclass")}</small>
           <strong>{c.name}</strong>
-          <span>{c.className}{chosenSub ? ` · ${chosenSub}` : ""} · {advance?.step.entry ? "Neu · Stufe 1" : `Stufe ${c.level}${mode === "level" ? ` → ${next}` : ""}`}</span>
+          <span>{display(c.className)}{subclassLabel ? ` · ${subclassLabel}` : ""} · {advance?.step.entry ? tr("Neu · Stufe 1", "New · Level 1") : `${tr("Stufe", "Level")} ${c.level}${mode === "level" ? ` → ${next}` : ""}`}</span>
         </div>
-        <button className="ghost lu-close" onClick={close} aria-label="Schließen">✕</button>
+        <button className="ghost lu-close" onClick={close} aria-label={tr("Schließen", "Close")}>✕</button>
       </header>
-      <nav className="bld-steps lu-steps" aria-label="Schritte">
+      <nav className="bld-steps lu-steps" aria-label={tr("Schritte", "Steps")}>
         {steps.map((s, i) => (
           <button key={s} className={`bld-step${s === step ? " current" : i < stepIdx || (stepDone(s) && i < firstOpen) ? " done" : ""}`}
             disabled={firstOpen !== -1 && i > firstOpen} onClick={() => setStepIdx(i)}>
-            <span className="bld-step-num">{i < stepIdx && stepDone(s) ? "✓" : i + 1}</span>{STEP_LABELS[s]}
+            <span className="bld-step-num">{i < stepIdx && stepDone(s) ? "✓" : i + 1}</span>{stepLabels[s]}
           </button>
         ))}
       </nav>
@@ -935,8 +985,8 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
         {error && <p className="sh-error" role="alert">{error}</p>}
         {step !== "asi" && asiStep && asi.kind === "feat" && !p.featsAllowed && (
           <div className="card stack">
-            <p role="alert">Feats sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.</p>
-            <button onClick={() => { setAsi({ kind: "asi", split: "2" }); setStepIdx(steps.indexOf("asi")); }}>Attribute wählen</button>
+            <p role="alert">{tr("Talente sind nicht mehr erlaubt. Bitte wähle eine Attributserhöhung.", "Feats are no longer allowed. Please choose an ability score improvement.")}</p>
+            <button onClick={() => { setAsi({ kind: "asi", split: "2" }); setStepIdx(steps.indexOf("asi")); }}>{tr("Attribute wählen", "Choose ability scores")}</button>
           </div>
         )}
         {step === "hp" && renderHp()}
@@ -948,12 +998,12 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             setEntry(value);
           }} />}
           <HunterChoice groups={hunterMissing} value={hunterChoices} edition={R.id} onChange={setHunterDraft} />
-          {deferredTerrain && <p className="muted">Wähle den fehlenden Landtyp bei der nächsten langen Rast.</p>}
+          {deferredTerrain && <p className="muted">{tr("Wähle den fehlenden Landtyp bei der nächsten langen Rast.", "Choose the missing terrain type on your next Long Rest.")}</p>}
           {needsTerrain && <TerrainChoice options={terrains} value={terrain} onChange={(v) => { setTerrain(v); setNewSpells([]); setSwapOut(undefined); setSwapIn(undefined); setCantripOut(undefined); setCantripIn(undefined); }}
             edition={R.id} level={next} />}
           {needsBonus && <LandCantripChoice options={bonusChoices} value={bonus} onChange={(v) => { setBonus(v); setNewSpells([]); }} />}
           {allowOrder && <>
-            {c.level > 0 && <p className="muted">Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.</p>}
+            {c.level > 0 && <p className="muted">{tr("Auf diesem älteren Bogen fehlt die Rolle. Du kannst sie jetzt ergänzen oder die Wahl überspringen.", "This older sheet is missing a role. You can choose one now or skip it.")}</p>}
             <ClassOrder id={R.id} className={c.className} value={orderEdit} onChange={choice => {
               setOrderEdit(choice);
               setNewSpells(list => list.filter(n => levelOf(n) !== 0));
@@ -961,12 +1011,15 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
             {c.level > 0 && orderEdit && <button onClick={() => {
               setOrderEdit(undefined);
               setNewSpells(list => list.filter(n => levelOf(n) !== 0));
-            }}>Später wählen</button>}
+            }}>{tr("Später wählen", "Choose later")}</button>}
           </>}
           {allowPower && <>
-            {deferPower && <p className="muted">Auf diesem älteren Bogen fehlt die Wahl für {powerTitle(c.className)}. Du kannst sie jetzt ergänzen oder überspringen.</p>}
+            {deferPower && <p className="muted">{tr(
+              `Auf diesem älteren Bogen fehlt die Wahl für „${display(powerTitle(c.className) ?? "")}“. Du kannst sie jetzt ergänzen oder überspringen.`,
+              `This older sheet is missing a choice for ${display(powerTitle(c.className) ?? "")}. You can make it now or skip it.`,
+            )}</p>}
             <ClassPower id={R.id} className={c.className} level={next} value={powerEdit} onChange={setPowerEdit} />
-            {deferPower && powerEdit && <button onClick={() => setPowerEdit(undefined)}>Später wählen</button>}
+            {deferPower && powerEdit && <button onClick={() => setPowerEdit(undefined)}>{tr("Später wählen", "Choose later")}</button>}
           </>}
           {renderFeatures()}
         </>}
@@ -990,13 +1043,13 @@ function LevelWizard(p: LevelUpProps & { advance?: ClassAdvance; onReselect?: ()
       <div className="lu-bar">
         {stepIdx === 0 && p.onReselect && (!p.lockHp || rolled === undefined)
           ? <button disabled={rolling} onClick={async () => {
-              if (!touched || await ask("Klasse wechseln", "Klasse wechseln und bisherige Auswahl verwerfen?", true)) p.onReselect?.();
-            }}>Klassenwahl</button>
-          : <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? "Abbrechen" : "Zurück"}</button>}
+              if (!touched || await ask(tr("Klasse wechseln", "Change class"), tr("Klasse wechseln und bisherige Auswahl verwerfen?", "Change class and discard your current selections?"), true)) p.onReselect?.();
+            }}>{tr("Klassenwahl", "Class selection")}</button>
+          : <button onClick={() => (stepIdx === 0 ? close() : setStepIdx(stepIdx - 1))}>{stepIdx === 0 ? tr("Abbrechen", "Cancel") : tr("Zurück", "Back")}</button>}
         <span className="bld-bar-pos">{stepIdx + 1}/{steps.length}</span>
         {isLast
-          ? <button className="primary" disabled={busy || firstOpen !== -1} onClick={commit}>{busy ? "Speichert…" : mode === "level" ? "Aufsteigen" : "Übernehmen"}</button>
-          : <button className="primary" disabled={!canNext} onClick={() => setStepIdx(stepIdx + 1)}>Weiter</button>}
+          ? <button className="primary" disabled={busy || firstOpen !== -1} onClick={commit}>{busy ? tr("Speichert…", "Saving…") : mode === "level" ? tr("Aufsteigen", "Level up") : tr("Übernehmen", "Apply")}</button>
+          : <button className="primary" disabled={!canNext} onClick={() => setStepIdx(stepIdx + 1)}>{tr("Weiter", "Next")}</button>}
       </div>
     </div>
     </>

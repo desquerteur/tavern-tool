@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { profBonus } from "../data/srd";
 import type { RollMode } from "../lib/dice";
 import { mod } from "../lib/types";
@@ -53,14 +54,14 @@ export function constitutionSave(
   situational = { bonus: 0, advantage: false, disadvantage: false }, featureAdvantage = false,
 ) {
   if (!Number.isInteger(situational.bonus) || Math.abs(situational.bonus) > 99) {
-    throw new Error("Der situative Bonus muss eine ganze Zahl von −99 bis +99 sein.");
+    throw new Error(tr("Der situative Bonus muss eine ganze Zahl von −99 bis +99 sein.", "The situational bonus must be an integer from −99 to +99."));
   }
   const exhaustion = R.exhaustionD20("save", c.exhaustion ?? 0);
   const items = c.items ?? [];
   const { con } = effectiveAbilities(R.id, c.abilities, items).abilities;
   const proficiency = c.savingThrows?.includes("con") ? profBonus(c.level) : 0;
   const bonus = mod(con) + proficiency + sum(rollBonuses(R.id, items).save("con")) + exhaustion.bonus + situational.bonus;
-  if (!Number.isSafeInteger(bonus)) throw new Error("Ungültiger Bonus für den CON-Rettungswurf.");
+  if (!Number.isSafeInteger(bonus)) throw new Error(tr("Ungültiger Bonus für den Konstitutionsrettungswurf.", "Invalid Constitution saving throw bonus."));
   const mode = d20Mode(featureAdvantage || situational.advantage, exhaustion.disadvantage || situational.disadvantage);
   return { bonus, mode };
 }

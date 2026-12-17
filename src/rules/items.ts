@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { martialOrder } from "./classOrder";
 // Structured inventory: SRD items (presets from the edition's catalog) and custom items, their
 // equip/attunement state and the effects they have on the sheet while equipped.
@@ -12,8 +13,8 @@ import type { Ruleset, RulesEngine } from "./types";
 
 export type ItemCategory = "weapon" | "armor" | "gear" | "tool" | "magic";
 export const ITEM_CATEGORIES: { id: ItemCategory; label: string }[] = [
-  { id: "weapon", label: "Waffen" }, { id: "armor", label: "Rüstungen & Schilde" }, { id: "gear", label: "Ausrüstung" },
-  { id: "tool", label: "Werkzeuge" }, { id: "magic", label: "Magische Gegenstände" },
+  { id: "weapon", get label() { return tr("Waffen", "Weapons"); } }, { id: "armor", get label() { return tr("Rüstungen & Schilde", "Armor & shields"); } }, { id: "gear", get label() { return tr("Ausrüstung", "Adventuring gear"); } },
+  { id: "tool", get label() { return tr("Werkzeuge", "Tools"); } }, { id: "magic", get label() { return tr("Magische Gegenstände", "Magic items"); } },
 ];
 
 export interface ItemWeapon {
@@ -84,10 +85,10 @@ export type ItemEffect =
   | { kind: "critDamage"; dice: string; type: string };
 
 export const EFFECT_KINDS: { id: ItemEffect["kind"]; label: string }[] = [
-  { id: "ability", label: "Attributswert" }, { id: "ac", label: "Armor Class" }, { id: "save", label: "Saving Throws" },
-  { id: "check", label: "Attributswürfe" }, { id: "attack", label: "Angriffsbonus (Waffe)" },
-  { id: "damage", label: "Schadensbonus (Waffe)" }, { id: "extraDamage", label: "Zusatzschaden (Waffe)" },
-  { id: "critDamage", label: "Kritischer Zusatzschaden (Waffe)" },
+  { id: "ability", get label() { return tr("Attributswert", "Ability score"); } }, { id: "ac", get label() { return tr("Rüstungsklasse", "Armor Class"); } }, { id: "save", get label() { return tr("Rettungswürfe", "Saving throws"); } },
+  { id: "check", get label() { return tr("Attributswürfe", "Ability checks"); } }, { id: "attack", get label() { return tr("Angriffsbonus (Waffe)", "Attack bonus (weapon)"); } },
+  { id: "damage", get label() { return tr("Schadensbonus (Waffe)", "Damage bonus (weapon)"); } }, { id: "extraDamage", get label() { return tr("Zusatzschaden (Waffe)", "Extra damage (weapon)"); } },
+  { id: "critDamage", get label() { return tr("Kritischer Zusatzschaden (Waffe)", "Extra critical damage (weapon)"); } },
 ];
 
 /** An item in a character's inventory (character doc field `items`). */

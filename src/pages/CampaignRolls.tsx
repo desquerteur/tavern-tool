@@ -1,3 +1,6 @@
+import { getRuleset } from "../rules";
+import { formatLocale, tr } from "../i18n/locale";
+import { rollLabelText, rollModeText } from "../lib/rollText";
 import { useEffect, useMemo, useState } from "react";
 import { Timestamp } from "firebase/firestore";
 import { settingsOf, setPlayersSeeRolls, type CampaignDoc } from "../lib/campaigns";
@@ -23,24 +26,26 @@ export const DEMO_ROLLS: RollLogEntry[] = [
 ];
 
 const fmt = (t: Timestamp | null) => {
-  if (!t) return "gerade eben";
+  if (!t) return tr("gerade eben", "just now");
   const d = t.toDate();
   const today = new Date().toDateString() === d.toDateString();
-  return d.toLocaleString("de-AT", today ? { timeStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
+  return d.toLocaleString(formatLocale(), today ? { timeStyle: "short" } : { dateStyle: "short", timeStyle: "short" });
 };
 
 export default function CampaignRolls({ campaign, uid, demo }: { campaign: CampaignDoc; uid: string; demo?: boolean }) {
   const isDm = campaign.ownerId === uid;
-  const seeOthers = settingsOf(campaign).playersSeeRolls !== false;
+  const settings = settingsOf(campaign);
+  const edition = getRuleset(settings);
+  const seeOthers = settings.playersSeeRolls !== false;
   const [list, setList] = useState<RollLogEntry[]>(demo ? DEMO_ROLLS : []);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"index" | "load" | "save" | null>(null);
   const [player, setPlayer] = useState("");
   const [kind, setKind] = useState<"" | RollKind>("");
 
   useEffect(() => {
     if (demo) return;
-    setError("");
-    return watchRollLog(campaign.id, uid, isDm, seeOthers, setList, (e) => setError(e.message));
+    setError(null);
+    return watchRollLog(campaign.id, uid, isDm, seeOthers, setList, (e) => setError(e.message.includes("index") ? "index" : "load"));
   }, [demo, campaign.id, uid, isDm, seeOthers]);
 
   // Retention: the DM's client trims the log (30 days / 500 entries) once per visit.
@@ -57,33 +62,36 @@ export default function CampaignRolls({ campaign, uid, demo }: { campaign: Campa
   return (
     <section className="camp-section rolls">
       <div className="rolls-head">
-        <h2>Würfe</h2>
+        <h2>{tr("Würfe", "Rolls")}</h2>
         <p className="muted">
-          {isDm ? "Jeder Wurf der Spieler landet hier automatisch – vom Bogen, aus der Würfelschale und aus der Charaktererstellung."
-            : seeOthers ? "Alle Würfe der Gruppe. Verdeckte Würfe der Spielleitung sind nicht sichtbar." : "Deine eigenen Würfe. Die Spielleitung sieht alle Würfe."}
+          {isDm ? tr("Jeder Wurf der Spieler landet hier automatisch – vom Bogen, aus der Würfelschale und aus der Charaktererstellung.", "All player rolls appear here automatically, from character sheets, the dice tray and character creation.")
+            : seeOthers ? tr("Alle Würfe der Gruppe. Verdeckte Würfe der Spielleitung sind nicht sichtbar.", "All party rolls except the DM’s hidden rolls.") : tr("Deine eigenen Würfe. Die Spielleitung sieht alle Würfe.", "Your own rolls. The DM can see all rolls.")}
         </p>
         {isDm && (
           <label className="rolls-toggle">
             <input type="checkbox" checked={seeOthers} disabled={demo}
-              onChange={(e) => setPlayersSeeRolls(campaign.id, e.target.checked).catch((err: Error) => setError(err.message))} />
-            Spieler sehen die Würfe der anderen
+              onChange={(e) => setPlayersSeeRolls(campaign.id, e.target.checked).catch(() => setError("save"))} />
+            {tr("Spieler sehen die Würfe der anderen", "Players can see each other’s rolls")}
           </label>
         )}
       </div>
 
       <div className="rolls-filter">
-        <select value={player} onChange={(e) => setPlayer(e.target.value)} aria-label="Spieler filtern">
-          <option value="">Alle Spieler</option>
+        <select value={player} onChange={(e) => setPlayer(e.target.value)} aria-label={tr("Spieler filtern", "Filter by player")}>
+          <option value="">{tr("Alle Spieler", "All players")}</option>
           {players.map(([u, n]) => <option key={u} value={u}>{n}</option>)}
         </select>
-        <select value={kind} onChange={(e) => setKind(e.target.value as RollKind | "")} aria-label="Wurfart filtern">
-          <option value="">Alle Wurfarten</option>
+        <select value={kind} onChange={(e) => setKind(e.target.value as RollKind | "")} aria-label={tr("Wurfart filtern", "Filter by roll type")}>
+          <option value="">{tr("Alle Wurfarten", "All roll types")}</option>
           {kinds.map((k) => <option key={k} value={k}>{KIND_LABELS[k] ?? k}</option>)}
         </select>
       </div>
 
-      {error && <p className="error">{error.includes("index") ? "Das Würfelprotokoll wird gerade eingerichtet – bitte in ein paar Minuten neu laden." : error}</p>}
-      {!shown.length && !error && <p className="muted rolls-empty">Noch keine Würfe.</p>}
+      {error && <p className="error">{error === "index"
+        ? tr("Das Würfelprotokoll wird gerade eingerichtet – bitte in ein paar Minuten neu laden.", "The roll log is being set up. Reload in a few minutes.")
+        : error === "save" ? tr("Die Sichtbarkeit konnte nicht gespeichert werden.", "Could not save roll visibility.")
+          : tr("Das Würfelprotokoll konnte nicht geladen werden.", "Could not load the roll log.")}</p>}
+      {!shown.length && !error && <p className="muted rolls-empty">{tr("Noch keine Würfe.", "No rolls yet.")}</p>}
 
       <ol className="rolls-list">
         {shown.map((e) => (
@@ -94,12 +102,12 @@ export default function CampaignRolls({ campaign, uid, demo }: { campaign: Campa
                 {e.characterName && <span className="muted"> · {campaign.memberNames?.[e.uid] ?? e.playerName}</span>}
               </div>
               <div className="roll-what">
-                {e.label}
-                {e.mode !== "normal" && <span className={"roll-tag " + e.mode}>{e.mode === "adv" ? "ADV" : "DIS"}</span>}
-                {e.locked && <span className="roll-tag locked" title="Einmaliger, gesperrter Wurf">🔒 gesperrt</span>}
-                {e.hidden && <span className="roll-tag hidden">🙈 verdeckt</span>}
-                {e.nat20 && <span className="roll-tag crit">Natural 20</span>}
-                {e.nat1 && <span className="roll-tag fumble">Natural 1</span>}
+                {rollLabelText(e.label, edition, e.kind)}
+                {e.mode !== "normal" && <span className={"roll-tag " + e.mode} title={rollModeText(e.mode)}>{rollModeText(e.mode, true)}</span>}
+                {e.locked && <span className="roll-tag locked" title={tr("Einmaliger, gesperrter Wurf", "One-time, locked roll")}>{tr("🔒 gesperrt", "🔒 locked")}</span>}
+                {e.hidden && <span className="roll-tag hidden">{tr("🙈 verdeckt", "🙈 hidden")}</span>}
+                {e.nat20 && <span className="roll-tag crit">{tr("Natürliche 20", "Natural 20")}</span>}
+                {e.nat1 && <span className="roll-tag fumble">{tr("Natürliche 1", "Natural 1")}</span>}
               </div>
               <div className="roll-dice">
                 <span className="muted">{e.expression}:</span>{" "}
@@ -111,13 +119,13 @@ export default function CampaignRolls({ campaign, uid, demo }: { campaign: Campa
               </div>
             </div>
             <div className="roll-side">
-              <b className="roll-total">{e.total}</b>
+              <b className="roll-total">{e.total.toLocaleString(formatLocale())}</b>
               <small className="muted">{fmt(e.createdAt)}</small>
             </div>
           </li>
         ))}
       </ol>
-      <p className="muted rolls-note">Würfe werden im Browser berechnet und gespeichert (keine Server-Prüfung). Das Protokoll behält die letzten 500 Würfe bzw. 30 Tage.</p>
+      <p className="muted rolls-note">{tr("Würfe werden im Browser berechnet und gespeichert (keine Server-Prüfung). Das Protokoll behält die letzten 500 Würfe bzw. 30 Tage.", "Rolls are calculated and saved in the browser without server verification. The log keeps the last 500 rolls for up to 30 days.")}</p>
     </section>
   );
 }

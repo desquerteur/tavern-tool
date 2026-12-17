@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { RollResult } from "../lib/dice";
 import { mod } from "../lib/types";
 import type { SheetCharacter } from "../pages/sheetData";
@@ -47,12 +48,12 @@ function deathSaveContext(c: SurvivalSheet, R: RulesEngine) {
   const saves = c.deathSaves === undefined ? { success: 0, fail: 0 } : c.deathSaves;
   const ongoing = (n: number) => Number.isInteger(n) && n >= 0 && n < 3;
   if (c.currentHp !== 0 || !viable(c.maxHp, c.exhaustion) || !saves || !ongoing(saves.success) || !ongoing(saves.fail)) {
-    throw new Error("Kein Todesrettungswurf möglich.");
+    throw new Error(tr("Kein Todesrettungswurf möglich.", "You cannot make a death saving throw right now."));
   }
   const defy = championSurvival(c, R).defy;
   const effect = R.exhaustionD20("deathsave", c.exhaustion ?? 0);
   const bonus = effect.bonus + sum(rollBonuses(R.id, c.items ?? []).save());
-  if (!Number.isSafeInteger(bonus)) throw new Error("Ungültiger Bonus für den Todesrettungswurf.");
+  if (!Number.isSafeInteger(bonus)) throw new Error(tr("Ungültiger Bonus für den Todesrettungswurf.", "Invalid death saving throw bonus."));
   return { ...saves, defy, bonus, mode: d20Mode(defy, effect.disadvantage) };
 }
 
@@ -67,7 +68,7 @@ type DeathSavePatch = { currentHp?: number; deathSaves: { success: number; fail:
 export function deathSavePatch(c: SurvivalSheet, R: RulesEngine, roll: RollResult): DeathSavePatch {
   const { success, fail, defy, mode, bonus } = deathSaveContext(c, R);
   const dice = roll?.rolls;
-  const invalid = () => new Error("Ungültiger Todesrettungswurf.");
+  const invalid = () => new Error(tr("Ungültiger Todesrettungswurf.", "Invalid death saving throw."));
   if (!Array.isArray(dice) || roll.mode !== mode || roll.modifier !== bonus || dice.length !== (mode === "normal" ? 1 : 2)
     || dice.some(d => !d || d.sides !== 20 || typeof d.kept !== "boolean" || !Number.isInteger(d.value) || d.value < 1 || d.value > 20)) {
     throw invalid();

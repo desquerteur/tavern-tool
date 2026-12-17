@@ -1,3 +1,6 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
+import { spellName, spellText } from "../i18n/reference";
 import { useId } from "react";
 import { arcanumProblem, arcanumRows } from "../rules/mysticArcanum";
 import type { RulesEngine } from "../rules/types";
@@ -19,35 +22,36 @@ export function MysticArcanum({ rules, level, value, previous = [], fixed = fals
   const problem = arcanumProblem(rules, level, value, previous, fixed);
   return (
     <section className="card bld-options" data-testid="mystic-arcanum" aria-labelledby={id}>
-      <h3 id={id}>Mystic Arcanum <span className="bld-count">{selected.length}/{rows.length}</span></h3>
-      <p className="bld-hint">Jeden gewählten Zauber kannst du einmal pro langer Rast ohne Zauberplatz wirken.
-        {" "}Er zählt nicht zu deinen Zaubern aus Pact Magic.</p>
+      <h3 id={id}>{term("Mystic Arcanum", rules.id)} <span className="bld-count">{selected.length}/{rows.length}</span></h3>
+      <p className="bld-hint">{tr("Jeden gewählten Zauber kannst du einmal pro langer Rast ohne Zauberplatz wirken. Er zählt nicht zu deinen Zaubern aus Paktmagie.",
+        "You can cast each chosen spell once per Long Rest without a spell slot. It doesn’t count against your Pact Magic spell limit.")}</p>
       {rows.some(row => row.original) && <p className="bld-hint">{locked
-        ? "Deine bisherigen Zauber bleiben fest."
-        : "Bei diesem Warlock-Aufstieg kannst du einen bisherigen Zauber durch einen anderen desselben Grades ersetzen."}</p>}
+        ? tr("Deine bisherigen Zauber bleiben fest.", "Your previous spells are fixed.")
+        : tr("Beim Stufenaufstieg als Hexenmeister kannst du einen bisherigen Zauber durch einen anderen desselben Grades ersetzen.", "When you gain this Warlock level, you can replace one previous spell with another of the same level.")}</p>}
       {rows.map(row => {
         const { grade, options, original } = row;
         const field = id + "-" + grade;
-        const spell = options.find(s => s.name === row.selected);
+        const selectedSpell = options.find(s => s.name === row.selected);
+        const spell = selectedSpell && spellText(selectedSpell, rules.id);
         const update = (name: string) => onChange(rows.flatMap(r => (r === row ? name : r.selected) ?? []));
         return <div key={grade} className="land-choice">
-          <label htmlFor={field}><strong>Mystic Arcanum · Grad {grade}</strong></label>
+          <label htmlFor={field}><strong>{term("Mystic Arcanum", rules.id)} · {term(`Level ${grade}`)}</strong></label>
           <select id={field} data-testid={"arcanum-" + grade} value={row.selected ?? ""}
             disabled={!!original && (locked || (!!changed && changed !== row))}
             onChange={e => update(e.target.value)}>
-            <option value="" disabled>Zauber wählen</option>
-            {options.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
+            <option value="" disabled>{tr("Zauber wählen", "Choose a spell")}</option>
+            {options.map(s => <option key={s.name} value={s.name}>{spellName(s.name, rules.id)}</option>)}
           </select>
           {spell && <small className="muted">{spell.school} · {spell.castingTime} · {spell.range} · {spell.duration}</small>}
           {original && original !== row.selected && <button type="button" onClick={() => update(original)}>
-            {original} wiederherstellen
+            {tr(`${spellName(original, rules.id)} wiederherstellen`, `Restore ${original}`)}
           </button>}
         </div>;
       })}
       {selected.length !== value.length && <button type="button" onClick={() => onChange(selected)}>
-        Ungültige oder doppelte Einträge entfernen
+        {tr("Ungültige oder doppelte Einträge entfernen", "Remove invalid or duplicate entries")}
       </button>}
-      <small role="status">{problem ?? "Auswahl vollständig."}</small>
+      <small role="status">{problem ?? tr("Auswahl vollständig.", "Selection complete.")}</small>
     </section>
   );
 }

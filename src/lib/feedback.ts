@@ -1,4 +1,5 @@
-import { decision, tr, type Outcome } from "./itemRequest";
+import { tr } from "../i18n/locale";
+import { decision, type Outcome } from "./itemRequest";
 import type { Ruleset } from "../rules/types";
 // In-app feedback (bug reports, feature requests) on the Spark plan: feedback/{id} holds the report,
 // an optional screenshot is a WebP (~1280 px wide) split into Bytes chunks < 900 KB in
@@ -18,9 +19,17 @@ export const isFeedbackAdmin = (uid?: string | null) => !!uid && FEEDBACK_ADMINS
 
 export type FeedbackType = "bug" | "feature" | "other" | "item";
 export type FeedbackStatus = "neu" | "in_arbeit" | "erledigt" | "abgelehnt";
-export const TYPE_LABELS: Record<FeedbackType, string> = { bug: "Bug", feature: "Feature", other: "Sonstiges", get item() { return tr("Gegenstandsanfrage", "Item request"); } };
+export const TYPE_LABELS: Record<FeedbackType, string> = {
+  get item() { return tr("Gegenstandsanfrage", "Item request"); },
+  get bug() { return tr("Bug", "Bug"); },
+  get feature() { return tr("Feature", "Feature"); },
+  get other() { return tr("Sonstiges", "Other"); },
+};
 export const STATUS_LABELS: Record<FeedbackStatus, string> = {
-  neu: "Neu", in_arbeit: "In Arbeit", erledigt: "Erledigt", abgelehnt: "Abgelehnt",
+  get neu() { return tr("Neu", "New"); },
+  get in_arbeit() { return tr("In Arbeit", "In progress"); },
+  get erledigt() { return tr("Erledigt", "Done"); },
+  get abgelehnt() { return tr("Abgelehnt", "Declined"); },
 };
 
 export interface FeedbackContext {
@@ -127,7 +136,7 @@ export async function encodeShot(canvas: HTMLCanvasElement): Promise<Uint8Array>
     if (blob && blob.size <= MAX_SHOT_BYTES) return new Uint8Array(await blob.arrayBuffer());
     width = Math.round(width * 0.8);
   }
-  throw new Error("Der Screenshot ist zu groß.");
+  throw new Error(tr("Der Screenshot ist zu groß.", "The screenshot is too large."));
 }
 
 /* ---------- writes ---------- */

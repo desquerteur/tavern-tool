@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
+import tempfile
 import unicodedata
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -16,6 +18,7 @@ import pymupdf
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "src/data/officialSrd"
 SOURCES = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))
+GERMAN = json.loads((DATA / "de/sources.json").read_text(encoding="utf-8"))
 API = "https://api.open5e.com/v2"
 STATS = ("STR", "DEX", "CON", "INT", "WIS", "CHA")
 CR = r"(?:1/8|1/4|1/2|[0-9]+)(?![/0-9])"
@@ -286,7 +289,7 @@ def verify_publisher_index():
     latest = re.search(r"<title>SRD v(\d+(?:\.\d+)+) - System Reference Document", index)
     if not latest or latest[1] != SOURCES["5e-2024"]["version"]:
         raise ValueError("Current Wizards SRD version could not be verified or changed; review needed")
-    if any(src["pdf"] not in index for src in SOURCES.values()):
+    if any(src["pdf"] not in index for src in [*SOURCES.values(), *GERMAN.values()]):
         raise ValueError("A reviewed PDF is no longer listed on the official SRD index")
 
 
@@ -333,6 +336,24 @@ def index_pages(data, source):
         return dict(version=source["version"], sha256=source["pdfSha256"], chapters=chapters, pages=pages)
 
 
+def check_german():
+    """Never regenerate a German mapping against a silently changed edition."""
+    with tempfile.TemporaryDirectory(prefix="tavern-de-") as directory:
+        cache = Path(directory)
+        for edition, source in GERMAN.items():
+            if source["version"] != SOURCES[edition]["version"]:
+                raise ValueError(f"{edition}: review the corresponding German edition")
+            pdf = fetch(source["pdf"], 20_000_000)
+            if digest(pdf) != source["pdfSha256"]:
+                raise ValueError(f"{edition}: German PDF changed; review attribution and mappings")
+            target = cache / source["version"] / Path(source["pdf"]).name
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes(pdf)
+        for kind in ("pages", "monsters", "spells", "items"):
+            script = ROOT / "scripts" / f"extract-de-{kind}.py"
+            subprocess.run([sys.executable, "-X", "utf8", str(script), "--cache", str(cache)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_mutually_exclusive_group()
@@ -341,6 +362,7 @@ def main():
                          help="Write tracked snapshots only if they match a previously reviewed audit.json digest")
     args = parser.parse_args()
     verify_publisher_index()
+    check_german()
     outputs = {}
     audit = {}
     chapters = {}
@@ -377,6 +399,11 @@ def main():
         if changed:
             print("Review required: snapshot drift in " + ", ".join(changed), file=sys.stderr)
             return 1
+    if not args.output:
+        # Keep the source-backed English display corrections synchronized, without
+        # ever mutating the committed overlay during a comparison-only run.
+        command = ["node", "--import", "./tests/ts-hooks.mjs", "tests/english-spell-copy.test.ts"]
+        subprocess.run(command + (["--write"] if args.apply_reviewed else []), cwd=ROOT, check=True)
     return 0
 
 

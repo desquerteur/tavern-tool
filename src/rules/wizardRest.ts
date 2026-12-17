@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { Character } from "../lib/types";
 import { initiateOptions } from "./magicInitiate";
 import { classLevels } from "./multiclass";
@@ -22,9 +23,9 @@ export function wizardRestPatch(current: Character, expected: Character, from: s
     || current.campaignId !== expected.campaignId || current.ruleset !== expected.ruleset
     || before.level !== now.level || before.spells.length !== now.spells.length
     || before.spells.some((name, i) => now.spells[i] !== name)) {
-    throw new Error("Wizard-Zauber oder Charakter geändert. Bitte öffne die Rast erneut.");
+    throw new Error(tr("Magierzauber oder Charakter geändert. Bitte öffne die Rast erneut.", "The Wizard spells or character changed. Reopen the rest dialog."));
   }
-  if (!now.known.includes(from) || !now.available.includes(to)) throw new Error("Ungültiger Wizard-Cantrip.");
+  if (!now.known.includes(from) || !now.available.includes(to)) throw new Error(tr("Ungültiger Magierzaubertrick.", "Invalid Wizard cantrip."));
   const spells = now.spells.map(name => name === from ? to : name);
   if (current.className === "Wizard") return { spells };
   const progression = current.progression!;

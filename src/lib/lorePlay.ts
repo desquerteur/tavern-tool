@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { hasLoreSpells, LORE_LEVEL, loreSpellOptions, validDiscoveryReplacement, validLoreSpells } from "../rules/bardLore";
 import type { RulesEngine } from "../rules/types";
 import type { Character } from "./types";
@@ -11,6 +12,6 @@ export function checkLoreEdit(current: Character, patch: Partial<Character>, rul
     || !validLoreSpells(picks, loreSpellOptions(rules, current.loreSpells ? next : LORE_LEVEL, patch.spells ?? current.spells))
     || (current.loreSpells && (rules.id !== "5e-2024" || next !== current.level + 1
       || !validDiscoveryReplacement(current.loreSpells, picks)))) {
-    throw new Error("Diese Lore-Zauberauswahl ist nicht gültig.");
+    throw new Error(tr("Diese Zauberauswahl für die Schule des Wissens ist ungültig.", "Invalid College of Lore spell selection."));
   }
 }

@@ -1,6 +1,8 @@
 // Full-screen dice overlay. Listens to every roll on the roll bus (src/lib/rollEvents.ts) and shows
 // it: 3D dice that land on the already computed values (lazy-loaded dice-box-threejs), or a short 2D
 // animation (setting "Kurz", reduced motion, no WebGL), then the result big. Display only.
+import { formatLocale, tr } from "../i18n/locale";
+import { rollLabelText, rollModeText } from "../lib/rollText";
 import { useEffect, useRef, useState } from "react";
 import { onRoll, rollShown, rollStarted, type RollEvent } from "../lib/rollEvents";
 import type { DieRoll } from "../lib/dice";
@@ -105,11 +107,11 @@ export default function Dice3DOverlay() {
       {phase === "rolling" && !mode3d && r && <Dice2D dice={r.rolls.slice(0, MAX_3D)} />}
       {phase === "result" && r && ev && (
         <div className={"d3-result" + (r.nat20 ? " nat20" : r.nat1 ? " nat1" : "") + (r.criticalHit ? " critical" : "")} role="status" aria-live="assertive">
-          {ev.label && <div className="d3-label">{ev.characterName ? `${ev.characterName} · ` : ""}{ev.label}</div>}
-          <div className="d3-total">{r.total}</div>
-          {r.criticalHit && <div className="d3-crit">Kritischer Treffer!</div>}
-          {r.nat20 && <div className="d3-crit">Natural 20!</div>}
-          {!r.nat20 && r.nat1 && <div className="d3-crit">Natural 1!</div>}
+          {ev.label && <div className="d3-label">{ev.characterName ? `${ev.characterName} · ` : ""}{rollLabelText(ev.label, ev.edition, ev.kind)}</div>}
+          <div className="d3-total">{r.total.toLocaleString(formatLocale())}</div>
+          {r.criticalHit && <div className="d3-crit">{tr("Kritischer Treffer!", "Critical hit!")}</div>}
+          {r.nat20 && <div className="d3-crit">{tr("Natürliche 20!", "Natural 20!")}</div>}
+          {!r.nat20 && r.nat1 && <div className="d3-crit">{tr("Natürliche 1!", "Natural 1!")}</div>}
           <div className="d3-chips">
             {r.rolls.slice(0, 40).map((d, i) => (
               <span key={i} className={"d3-chip" + (d.kept ? "" : " dropped")} title={`d${d.sides}`}>
@@ -120,13 +122,13 @@ export default function Dice3DOverlay() {
             {r.modifier !== 0 && <span className="d3-mod">{signed(r.modifier)}</span>}
           </div>
           <div className="d3-meta">
-            {r.mode !== "normal" && <span className="d3-badge">{r.mode === "adv" ? "Vorteil" : "Nachteil"}</span>}
-            {ev.locked && <span className="d3-badge">🔒 gespeichert</span>}
-            {ev.hidden && <span className="d3-badge">verdeckt</span>}
+            {r.mode !== "normal" && <span className="d3-badge">{rollModeText(r.mode)}</span>}
+            {ev.locked && <span className="d3-badge">{tr("🔒 gespeichert", "🔒 saved")}</span>}
+            {ev.hidden && <span className="d3-badge">{tr("verdeckt", "hidden")}</span>}
             <span className="d3-expr">{r.expression}</span>
           </div>
           <div className="d3-foot"><DiceAnimSetting compact /></div>
-          <div className="d3-hint">Tippen zum Schließen</div>
+          <div className="d3-hint">{tr("Tippen zum Schließen", "Tap to close")}</div>
         </div>
       )}
     </div>

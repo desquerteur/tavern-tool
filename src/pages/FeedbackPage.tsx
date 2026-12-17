@@ -1,5 +1,6 @@
-import { outcomes, tr, resultLabel } from "../lib/itemRequest";
-// /feedback: the admin inbox (all reports, filters, status) or "Mein Feedback" for everyone else.
+import { outcomes, resultLabel } from "../lib/itemRequest";
+// /feedback: the admin inbox (all reports, filters, status) or tr("Mein Feedback", "My feedback") for everyone else.
+import { formatLocale, tr } from "../i18n/locale";
 import { useEffect, useMemo, useState } from "react";
 import { NavLink, useSearchParams } from "react-router-dom";
 import { useUser } from "../lib/useUser";
@@ -16,14 +17,14 @@ const statusLabel = (f: Feedback) => f.type === "item" && f.outcome
 
 const when = (f: Feedback) => {
   const ms = f.createdAt?.toMillis?.();
-  return ms ? new Date(ms).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "gerade eben";
+  return ms ? new Date(ms).toLocaleString(formatLocale(), { dateStyle: "short", timeStyle: "short" }) : tr("gerade eben", "just now");
 };
 
 export default function FeedbackPage() {
   const user = useUser();
   const [params, setParams] = useSearchParams();
   const [list, setList] = useState<Feedback[] | null>(null);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(false);
   const [type, setType] = useState<"" | FeedbackType>("");
   const [status, setStatus] = useState<"" | FeedbackStatus>("");
   const admin = isFeedbackAdmin(user?.uid);
@@ -33,7 +34,8 @@ export default function FeedbackPage() {
   useEffect(() => {
     if (!user) return;
     setList(null);
-    return watchFeedback(user.uid, admin && !mine, setList, (e) => setErr(e.message));
+    setErr(false);
+    return watchFeedback(user.uid, admin && !mine, setList, () => setErr(true));
   }, [user, admin, mine]);
 
   const shown = useMemo(() => (list ?? [])
@@ -41,13 +43,13 @@ export default function FeedbackPage() {
     .filter((f) => !type || f.type === type)
     .filter((f) => !status || f.status === status), [list, type, status, mine, user]);
 
-  if (user === undefined) return <div className="page"><p>Lädt…</p></div>;
+  if (user === undefined) return <div className="page"><p>{tr("Lädt…", "Loading…")}</p></div>;
   if (!user) {
     return (
       <div className="page">
-        <h1>Feedback</h1>
-        <p>Melde dich an, um deine Meldungen zu sehen.</p>
-        <NavLink className="btn primary" to="/login?next=/feedback">Anmelden</NavLink>
+        <h1>{tr("Feedback", "Feedback")}</h1>
+        <p>{tr("Melde dich an, um deine Meldungen zu sehen.", "Sign in to see your reports.")}</p>
+        <NavLink className="btn primary" to="/login?next=/feedback">{tr("Anmelden", "Sign in")}</NavLink>
       </div>
     );
   }
@@ -57,12 +59,12 @@ export default function FeedbackPage() {
   return (
     <div className="page">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0 }}>{mine ? "Mein Feedback" : "Feedback-Eingang"}</h1>
+        <h1 style={{ margin: 0 }}>{mine ? tr("Mein Feedback", "My feedback") : tr("Feedback-Eingang", "Feedback inbox")}</h1>
         <div className="row" style={{ gap: 8 }}>
           {admin && (
-            <button onClick={() => setParams(mine ? {} : { mine: "1" })}>{mine ? "Alle Meldungen" : "Nur meine"}</button>
+            <button onClick={() => setParams(mine ? {} : { mine: "1" })}>{mine ? tr("Alle Meldungen", "All reports") : tr("Nur meine", "Mine only")}</button>
           )}
-          <button className="primary" onClick={openFeedback}>Neues Feedback</button>
+          <button className="primary" onClick={openFeedback}>{tr("Neues Feedback", "New feedback")}</button>
         </div>
       </div>
 
@@ -71,18 +73,18 @@ export default function FeedbackPage() {
       ) : (
         <>
           <div className="fbp-filters">
-            <select value={type} onChange={(e) => setType(e.target.value as "" | FeedbackType)} aria-label="Art">
-              <option value="">Alle Arten</option>
+            <select value={type} onChange={(e) => setType(e.target.value as "" | FeedbackType)} aria-label={tr("Art", "Type")}>
+              <option value="">{tr("Alle Arten", "All types")}</option>
               {(Object.keys(TYPE_LABELS) as FeedbackType[]).map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
             </select>
-            <select value={status} onChange={(e) => setStatus(e.target.value as "" | FeedbackStatus)} aria-label="Status">
-              <option value="">Alle Status</option>
+            <select value={status} onChange={(e) => setStatus(e.target.value as "" | FeedbackStatus)} aria-label={tr("Status", "Status")}>
+              <option value="">{tr("Alle Status", "All statuses")}</option>
               {(Object.keys(STATUS_LABELS) as FeedbackStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
             </select>
           </div>
-          {err && <p className="fb-err">{err}</p>}
-          {list === null ? <p>Lädt…</p> : shown.length === 0 ? (
-            <p className="muted">{mine ? "Du hast noch kein Feedback geschickt." : "Keine Meldungen für diesen Filter."}</p>
+          {err && <p className="fb-err">{tr("Feedback konnte nicht geladen werden.", "Could not load feedback.")}</p>}
+          {err ? null : list === null ? <p>{tr("Lädt…", "Loading…")}</p> : shown.length === 0 ? (
+            <p className="muted">{mine ? tr("Du hast noch kein Feedback geschickt.", "You have not sent any feedback yet.") : tr("Keine Meldungen für diesen Filter.", "No reports match this filter.")}</p>
           ) : (
             <div className="fbp-list">
               {shown.map((f) => (
@@ -92,9 +94,9 @@ export default function FeedbackPage() {
                     <span className={`fbp-badge st-${f.status}`}>{statusLabel(f)}</span>
                     <span>{when(f)}</span>
                     {!mine && <span>· {f.name}</span>}
-                    {f.shotChunks > 0 && <span aria-label="mit Screenshot">· 🖼</span>}
+                    {f.shotChunks > 0 && <span aria-label={tr("mit Screenshot", "with screenshot")}>· 🖼</span>}
                   </div>
-                  <p className="fbp-title">{f.title || f.text.split("\n")[0].slice(0, 80) || "(ohne Titel)"}</p>
+                  <p className="fbp-title">{f.title || f.text.split("\n")[0].slice(0, 80) || tr("(ohne Titel)", "(untitled)")}</p>
                   {f.title && <p className="fbp-text">{f.text}</p>}
                 </button>
               ))}
@@ -122,7 +124,7 @@ function Detail({ f, admin, onBack }: { f: Feedback; admin: boolean; onBack: () 
   const c = f.context ?? ({} as Feedback["context"]);
   return (
     <div className="fbp-detail">
-      <button className="ghost" style={{ alignSelf: "flex-start" }} onClick={onBack}>‹ Zurück</button>
+      <button className="ghost" style={{ alignSelf: "flex-start" }} onClick={onBack}>{tr("‹ Zurück", "‹ Back")}</button>
       <div className="fbp-top">
         <span className={`fbp-badge ${f.type}`}>{TYPE_LABELS[f.type] ?? f.type}</span>
         <span className={`fbp-badge st-${f.status}`}>{statusLabel(f)}</span>
@@ -156,24 +158,24 @@ function Detail({ f, admin, onBack }: { f: Feedback; admin: boolean; onBack: () 
       )}
       {f.shotChunks > 0 && (
         <div className="fbp-shot">
-          {shot ? <img src={shot} alt="Screenshot" onClick={() => setZoom(true)} /> : <p className="muted">Screenshot lädt…</p>}
+          {shot ? <img src={shot} alt={tr("Screenshot", "Screenshot")} onClick={() => setZoom(true)} /> : <p className="muted">{tr("Screenshot lädt…", "Loading screenshot…")}</p>}
         </div>
       )}
       {f.type !== "item" && <dl className="fbp-ctx">
-        <dt>Seite</dt><dd>{c.path}</dd>
-        <dt>Version</dt><dd>{c.version}</dd>
-        <dt>Browser</dt><dd>{c.userAgent}</dd>
-        <dt>Fenster</dt><dd>{c.viewport} · Bildschirm {c.screen}</dd>
-        {c.campaignId && <><dt>Kampagne</dt><dd><NavLink to={`/campaigns/${c.campaignId}`}>{c.campaignId}</NavLink></dd></>}
-        {c.characterId && <><dt>Charakter</dt><dd>{c.characterName ?? c.characterId}</dd></>}
+        <dt>{tr("Seite", "Page")}</dt><dd>{c.path}</dd>
+        <dt>{tr("Version", "Version")}</dt><dd>{c.version}</dd>
+        <dt>{tr("Browser", "Browser")}</dt><dd>{c.userAgent}</dd>
+        <dt>{tr("Fenster", "Window")}</dt><dd>{c.viewport} · {tr("Bildschirm", "Screen")} {c.screen}</dd>
+        {c.campaignId && <><dt>{tr("Kampagne", "Campaign")}</dt><dd><NavLink to={`/campaigns/${c.campaignId}`}>{c.campaignId}</NavLink></dd></>}
+        {c.characterId && <><dt>{tr("Charakter", "Character")}</dt><dd>{c.characterName ?? c.characterId}</dd></>}
       </dl>}
       {c.errors && c.errors.length > 0 && (
         <>
-          <strong>Letzte Fehlermeldungen</strong>
+          <strong>{tr("Letzte Fehlermeldungen", "Recent errors")}</strong>
           <div className="fbp-errors">{c.errors.join("\n")}</div>
         </>
       )}
-      {zoom && shot && <div className="fbp-zoom" onClick={() => setZoom(false)}><img src={shot} alt="Screenshot groß" /></div>}
+      {zoom && shot && <div className="fbp-zoom" onClick={() => setZoom(false)}><img src={shot} alt={tr("Screenshot groß", "Enlarged screenshot")} /></div>}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // Run: node --import ./tests/ts-hooks.mjs --test tests/weapon-mastery.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import {
@@ -13,6 +14,18 @@ import { pendingEditFields } from "../src/lib/pendingEdits.ts";
 import type { Character } from "../src/lib/types.ts";
 
 const CAT = JSON.parse(readFileSync(new URL("../src/data/items/srd-5e-2024.json", import.meta.url), "utf8")) as ItemCatalog;
+
+test("mastery rules and hints follow language switches without translating the weapon mapping", ctx => {
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  const cleave = MASTERY_TEXT.Cleave;
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.match(cleave.srd, locale === "de" ? /1,5 Metern/ : /within 5 feet/);
+    assert.match(cleave.hint, locale === "de" ? /einmal pro Zug/ : /once per turn/);
+    assert.equal(masteryOptions("Fighter").find(w => w.id === "greataxe")?.mastery, "Cleave");
+  }
+});
 
 test("counts per class table (SRD 5.2.1) and none in SRD 5.1", () => {
   const at = (cls: string) => Array.from({ length: 20 }, (_, i) => masteryCount("5e-2024", cls, i + 1));

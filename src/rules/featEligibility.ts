@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // SRD 5.2.1 pp. 86–88; SRD 5.1 pp. 24, 31, 36. Feature eligibility is
 // character-wide, while each class unlocks features on its own level table.
 import { FEATS, STYLE_ALTERNATIVES, type Feat } from "../data/feats";
@@ -51,6 +53,6 @@ export function canRecall(rules: RulesEngine, sheet: Character, grade: number) {
 }
 
 export function recallCost(grade: number, face: number) {
-  if (!Number.isInteger(face) || face < 1 || face > 4) throw new Error("Ungültiges d4-Ergebnis.");
+  if (!Number.isInteger(face) || face < 1 || face > 4) throw new Error(tr("Ungültiges W4-Ergebnis.", "Invalid d4 result."));
   return grade === face ? 0 : 1;
 }

@@ -1,5 +1,8 @@
 /** Single-class resource counters adapted from the CC-BY-4.0 SRDs 5.1 and 5.2.1.
  * Existing labels double as keys; new keys omit typographic apostrophes; keep them stable across releases. */
+import { tr } from "../i18n/locale";
+import { spellName } from "../i18n/reference";
+import { term } from "../i18n/terms";
 import { mod, type Character } from "../lib/types";
 import { profBonus } from "../data/srd";
 import { getRuleset } from "./index";
@@ -46,88 +49,97 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
   const add = (name: string, max: number, reset: Reset, note: string) => {
     if (max > 0) out.push({ key: name.replaceAll("’", ""), name, max, reset, note });
   };
+  const freeCast = (spell: string) => spellName(spell, "5e-2024") + tr(" ohne Zauberplatz", " without a spell slot");
   const by = (...levels: number[]) => levels.filter(from => L >= from).length;
   switch (c.className) {
     case "Barbarian":
-      if (!old || L < 20) add("Rage", by(1, 1, 3, 6, 12, 17), old ? "long" : 1, "Bonus Action");
-      if (!old && L >= 15) add("Persistent Rage", 1, "long", "Bei Initiative alle Rage-Nutzungen zurück");
+      if (!old || L < 20) add("Rage", by(1, 1, 3, 6, 12, 17), old ? "long" : 1, tr("Bonusaktion", "Bonus action"));
+      if (!old && L >= 15) add("Persistent Rage", 1, "long", tr("Beim Initiativewurf alle Anwendungen von Kampfrausch zurückerhalten", "Regain all uses of Rage when you roll initiative"));
       break;
     case "Bard":
-      add("Bardic Inspiration", Math.max(1, cha), L >= 5 ? "short" : "long", `Bonus Action, d${6 + 2 * by(5, 10, 15)}`);
+      add("Bardic Inspiration", Math.max(1, cha), L >= 5 ? "short" : "long", tr("Bonusaktion, W", "Bonus action, d") + (6 + 2 * by(5, 10, 15)));
       break;
     case "Cleric":
-      add("Channel Divinity", old ? by(2, 6, 18) : by(2, 2, 6, 18), old ? "short" : 1, "Göttliche Kraft");
+      add("Channel Divinity", old ? by(2, 6, 18) : by(2, 2, 6, 18), old ? "short" : 1, tr("Göttliche Kraft", "Divine power"));
       break;
     case "Druid":
-      if (!old || L < 20) add("Wild Shape", old ? by(2, 2) : by(2, 2, 6, 17), old ? "short" : 1, old ? "Aktion" : "Bonus Action");
+      if (!old || L < 20) add("Wild Shape", old ? by(2, 2) : by(2, 2, 6, 17), old ? "short" : 1, old ? tr("Aktion", "Action") : tr("Bonusaktion", "Bonus action"));
       break;
     case "Fighter":
-      add("Second Wind", old ? 1 : by(1, 1, 4, 10), old ? "short" : 1, "Bonus Action, 1d10 + Level HP");
-      add("Action Surge", by(2, 17), "short", "Zusätzliche Aktion im eigenen Zug · einmal pro Zug" + (old ? "" : " · keine Magic-Aktion"));
-      add("Indomitable", by(9, 13, 17), "long", "Misslungenen Rettungswurf wiederholen" + (old ? "" : " · +" + L));
+      add("Second Wind", old ? 1 : by(1, 1, 4, 10), old ? "short" : 1, tr("Bonusaktion, 1W10 + Kämpferstufe TP", "Bonus action, 1d10 + Fighter level HP"));
+      add("Action Surge", by(2, 17), "short", tr(
+        "Zusätzliche Aktion im eigenen Zug · einmal pro Zug", "Extra action on your turn · once per turn")
+        + (old ? "" : tr(" · keine Magie-Aktion", " · no Magic action")));
+      add("Indomitable", by(9, 13, 17), "long", tr("Misslungenen Rettungswurf wiederholen", "Reroll a failed saving throw") + (old ? "" : " · +" + L));
       break;
     case "Monk":
       if (L >= 2) {
-        if (old) add("Ki Points", L, "short", "Mindestens 30 Minuten meditieren");
+        if (old) add("Ki Points", L, "short", tr("Mindestens 30 Minuten meditieren", "Meditate for at least 30 minutes"));
         else {
-          add("Focus Points", L, "short", "Flurry of Blows, Patient Defense, Step of the Wind");
-          add("Uncanny Metabolism", 1, "long", "Bei Initiative Focus Points und HP zurück");
+          add("Focus Points", L, "short", ["Flurry of Blows", "Patient Defense", "Step of the Wind"].map(name => term(name)).join(", "));
+          add("Uncanny Metabolism", 1, "long", tr("Beim Initiativewurf Fokuspunkte und TP zurückerhalten", "Regain Focus Points and HP when you roll initiative"));
         }
       }
       if (L >= 6 && c.subclass === (old ? "Way of the Open Hand" : "Warrior of the Open Hand")) {
-        add("Wholeness of Body", old ? 1 : wis, "long", old ? "Aktion · Selbstheilung" : "Bonusaktion · Selbstheilung");
+        add("Wholeness of Body", old ? 1 : wis, "long", old ? tr("Aktion · Selbstheilung", "Action · Heal yourself") : tr("Bonusaktion · Selbstheilung", "Bonus action · Heal yourself"));
       }
       break;
     case "Paladin":
-      add("Lay on Hands", L * 5, "long", "Heilvorrat in HP");
+      add("Lay on Hands", L * 5, "long", tr("Heilvorrat in TP", "Healing pool in HP"));
       if (old) {
-        add("Divine Sense", 1 + cha, "long", "Aktion");
-        if (L >= 14) add("Cleansing Touch", Math.max(1, cha), "long", "Zauber beenden");
+        add("Divine Sense", 1 + cha, "long", tr("Aktion", "Action"));
+        if (L >= 14) add("Cleansing Touch", Math.max(1, cha), "long", tr("Zauber beenden", "End a spell"));
       } else {
-        if (L >= 2) add("Paladin’s Smite", 1, "long", "Divine Smite ohne Slot");
-        if (L >= 5) add("Faithful Steed", 1, "long", "Find Steed ohne Slot");
+        if (L >= 2) add("Paladin’s Smite", 1, "long", freeCast("Divine Smite"));
+        if (L >= 5) add("Faithful Steed", 1, "long", freeCast("Find Steed"));
       }
-      add("Channel Divinity", old ? by(3) : by(3, 3, 11), old ? "short" : 1, "Göttliche Kraft");
+      add("Channel Divinity", old ? by(3) : by(3, 3, 11), old ? "short" : 1, tr("Göttliche Kraft", "Divine power"));
       break;
     case "Ranger":
       if (!old) {
-        add("Favored Enemy", by(1, 1, 5, 9, 13, 17), "long", "Hunter’s Mark ohne Slot");
-        if (L >= 10) add("Tireless", wis, "long", "Temporäre HP");
-        if (L >= 14) add("Nature’s Veil", wis, "long", "Unsichtbar als Bonus Action");
+        add("Favored Enemy", by(1, 1, 5, 9, 13, 17), "long", freeCast("Hunter's Mark"));
+        if (L >= 10) add("Tireless", wis, "long", tr("Temporäre TP", "Temporary HP"));
+        if (L >= 14) add("Nature’s Veil", wis, "long", tr("Als Bonusaktion unsichtbar werden", "Turn invisible as a bonus action"));
       }
       break;
     case "Rogue":
-      if (L >= 20) add("Stroke of Luck", 1, "short", "Fehlschlag abwenden");
+      if (L >= 20) add("Stroke of Luck", 1, "short", tr("Fehlschlag abwenden", "Prevent failure"));
       break;
     case "Sorcerer":
-      if (!old) add("Innate Sorcery", 2, "long", "Bonus Action, 1 Minute");
-      if (L >= 2) add(pointKey, L, old && L >= 20 ? 4 : "long", "Metamagic, Slots erschaffen");
-      if (!old && L >= 5) add(SORCEROUS_RESTORATION, 1, "long", `Bei einer kurzen Rast bis zu ${Math.floor(L / 2)} Sorcery Points zurückerhalten`);
+      if (!old) add("Innate Sorcery", 2, "long", tr("Bonusaktion, 1 Minute", "Bonus action, 1 minute"));
+      if (L >= 2) add(pointKey, L, old && L >= 20 ? 4 : "long", tr("Metamagie, Zauberplätze erschaffen", "Metamagic, create spell slots"));
+      if (!old && L >= 5) add(SORCEROUS_RESTORATION, 1, "long", tr(
+        `Bei einer kurzen Rast bis zu ${Math.floor(L / 2)} Zaubereipunkte zurückerhalten`,
+        `Regain up to ${Math.floor(L / 2)} Sorcery Points on a short rest`));
       break;
     case "Warlock":
-      if (old && L >= 20) add("Eldritch Master", 1, "long", "Pact Slots zurück");
-      if (!old && L >= 2) add("Magical Cunning", 1, "long", L >= 20 ? "Alle Pact Slots zurück" : "Halbe Pact Slots zurück (aufrunden)");
-      if (!old && L >= 9) add("Contact Patron", 1, "long", "Contact Other Plane ohne Slot");
-      for (let grade = 6; grade <= 9 && L >= grade * 2 - 1; grade++) add(`Mystic Arcanum ${grade}`, 1, "long", `Grad ${grade} ohne Slot`);
+      if (old && L >= 20) add("Eldritch Master", 1, "long", tr("Paktmagie-Zauberplätze zurückerhalten", "Regain Pact Magic slots"));
+      if (!old && L >= 2) add("Magical Cunning", 1, "long", L >= 20
+        ? tr("Alle Paktmagie-Zauberplätze zurückerhalten", "Regain all Pact Magic slots")
+        : tr("Hälfte der Paktmagie-Zauberplätze zurückerhalten (aufrunden)", "Regain half your Pact Magic slots (round up)"));
+      if (!old && L >= 9) add("Contact Patron", 1, "long", freeCast("Contact Other Plane"));
+      for (let grade = 6; grade <= 9 && L >= grade * 2 - 1; grade++) {
+        add(`Mystic Arcanum ${grade}`, 1, "long", tr(`Grad ${grade} ohne Zauberplatz`, `Level ${grade} without a spell slot`));
+      }
       break;
     case "Wizard":
-      add(ARCANE_RECOVERY, 1, old ? "day" : "long", "Verbrauchte Spell Slots bei einer kurzen Rast auswählen");
+      add(ARCANE_RECOVERY, 1, old ? "day" : "long", tr("Verbrauchte Zauberplätze bei einer kurzen Rast auswählen", "Choose expended spell slots during a short rest"));
       break;
   }
-  if (c.species === "Dragonborn") add("Breath Weapon", old ? 1 : pb, old ? "short" : "long", old ? "Aktion" : "Ersetzt einen Angriff");
-  if (old && c.species === "Half-Orc") add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0");
+  if (c.species === "Dragonborn") add("Breath Weapon", old ? 1 : pb, old ? "short" : "long", old ? tr("Aktion", "Action") : tr("Ersetzt einen Angriff", "Replaces one attack"));
+  if (old && c.species === "Half-Orc") add("Relentless Endurance", 1, "long", tr("Auf 1 TP statt 0", "Drop to 1 HP instead of 0"));
   if (!old && c.species === "Orc") {
-    add("Adrenaline Rush", pb, "short", "Dash als Bonus Action");
-    add("Relentless Endurance", 1, "long", "Auf 1 HP statt 0");
+    add("Adrenaline Rush", pb, "short", tr("Spurt als Bonusaktion", "Dash as a bonus action"));
+    add("Relentless Endurance", 1, "long", tr("Auf 1 TP statt 0", "Drop to 1 HP instead of 0"));
   }
-  if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", "Kraft deines Riesenerbes");
-  if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", "Bonusaktion · bis zu 10 Minuten");
+  if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", tr("Kraft deiner riesischen Abstammung", "Power of your giant ancestry"));
+  if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));
   return out;
 }
 
-export const resetLabel = (reset: Reset) => reset === "day" ? "1× täglich (manuell)"
-  : reset === "long" ? "Lange Rast" : reset === "short" ? "Kurze oder lange Rast"
-  : `Kurze Rast: +${reset}, lange Rast: alle`;
+export const resetLabel = (reset: Reset) => reset === "day" ? tr("1× täglich (manuell)", "Once daily (manual)")
+  : reset === "long" ? tr("Lange Rast", "Long rest") : reset === "short" ? tr("Kurze oder lange Rast", "Short or long rest")
+  : tr(`Kurze Rast: +${reset}, lange Rast: alle`, `Short rest: +${reset}, long rest: all`);
 
 export function spentCount(use: LimitedUse, used?: number) {
   return Number.isInteger(used) ? Math.min(use.max, Math.max(0, used!)) : 0;

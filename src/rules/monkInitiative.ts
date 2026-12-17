@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { SurvivalSheet } from "./championSurvival";
 import { getRuleset } from "./index";
 import { projectClass } from "./multiclass";
@@ -42,5 +43,8 @@ export function monkInitiative(c: SurvivalSheet) {
 }
 
 export function monkGain(points: number, old: boolean) {
-  return "+" + points + (old ? " Ki Point" : " Focus Point") + (points === 1 ? "" : "s");
+  return "+" + points + tr(
+    (old ? " Ki-Punkt" : " Fokuspunkt") + (points === 1 ? "" : "e"),
+    (old ? " Ki Point" : " Focus Point") + (points === 1 ? "" : "s"),
+  );
 }

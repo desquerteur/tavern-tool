@@ -9,6 +9,7 @@
 // ("accountDeleting()"), the user may delete their own solo rolls, character history, feedback reports and
 // screenshot chunks, maps they added to a campaign, and – once they are no longer a member – their own
 // campaign rolls and roll-log entries. A DM may delete a campaign's locked rolls while campaign.deleting is set.
+import { tr } from "../i18n/locale.ts";
 import {
   arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, query, runTransaction,
   serverTimestamp, setDoc, updateDoc, where, writeBatch,
@@ -66,11 +67,11 @@ export async function summarizeAccount(db: Firestore, uid: string): Promise<Acco
     const others = (c.members ?? []).filter((m) => m !== c.ownerId);
     return {
       id: d.id, name: String(c.name ?? d.id), players: others.length,
-      heirs: others.filter((m) => m !== uid).map((m) => ({ uid: m, name: c.memberNames?.[m] ?? "Unbekannt" })),
+      heirs: others.filter((m) => m !== uid).map((m) => ({ uid: m, name: c.memberNames?.[m] ?? tr("Unbekannt", "Unknown") })),
     };
   };
   return {
-    characters: chars.docs.map((d) => ({ id: d.id, name: String(d.data().name ?? "Unbenannt") })),
+    characters: chars.docs.map((d) => ({ id: d.id, name: String(d.data().name ?? tr("Unbenannt", "Unnamed")) })),
     dmCampaigns: camps.docs.filter((d) => d.data().ownerId === uid).map(toSummary),
     playerCampaigns: camps.docs.filter((d) => d.data().ownerId !== uid).map(toSummary),
     feedback: fb?.size ?? 0,
@@ -94,17 +95,17 @@ export async function deleteCampaignTree(db: Firestore, cid: string, uid: string
   const snap = await getDoc(campRef);
   if (!snap.exists()) return;
   const camp = snap.data() as { name?: string; ownerId: string; deleting?: boolean; invite?: { token?: string } };
-  if (camp.ownerId !== uid) throw new Error("Nur die Spielleitung kann diese Kampagne löschen.");
-  const label = `Kampagne „${camp.name ?? cid}“`;
+  if (camp.ownerId !== uid) throw new Error(tr("Nur die Spielleitung kann diese Kampagne löschen.", "Only the DM can delete this campaign."));
+  const label = tr(`Kampagne „${camp.name ?? cid}“`, `Campaign “${camp.name ?? cid}”`);
   // The marker lets the DM delete the players' locked rolls (firestore.rules campaigns/{cid}/rolls).
   if (!camp.deleting) await updateDoc(campRef, { deleting: true });
 
   if (opts.scrubDm) {
-    say(`${label}: deine Einträge in den Charakterbögen der Gruppe`);
+    say(`${label}: ${tr("deine Einträge in den Charakterbögen der Gruppe", "your entries on party members’ character sheets")}`);
     await scrubDmTraces(db, cid, uid);
   }
 
-  say(`${label}: Karten`);
+  say(`${label}: ${tr("Karten", "maps")}`);
   const maps = await treeRefs(db, `campaigns/${cid}/maps`, ["chunks"]);
   await deleteRefs(db, maps.children);
   await deleteRefs(db, maps.parents);
@@ -112,7 +113,7 @@ export async function deleteCampaignTree(db: Firestore, cid: string, uid: string
     say(`${label}: ${SUB_LABELS[sub]}`);
     await deleteRefs(db, await listRefs(db, `campaigns/${cid}/${sub}`));
   }
-  say(`${label}: Inventar und gemeinsamer Stand`);
+  say(`${label}: ${tr("Inventar und gemeinsamer Stand", "inventory and shared state")}`);
   await deleteRefs(db, await listRefs(db, `campaigns/${cid}/state`));
   if (camp.invite?.token) await deleteDoc(doc(db, "invites", camp.invite.token)).catch(() => {});
   await deleteDoc(campRef);
@@ -145,8 +146,9 @@ export async function handOverCampaign(db: Firestore, cid: string, uid: string, 
   if (!snap.exists()) return;
   const camp = snap.data() as CampaignLike & { name?: string; memberNames?: Record<string, string> };
   if (camp.ownerId !== uid) return; // already handed over (resumed run)
-  if (newOwner === uid || !camp.members.includes(newOwner)) throw new Error("Die neue Spielleitung ist kein Mitglied der Kampagne.");
-  onProgress(`Kampagne „${camp.name ?? cid}“ an ${camp.memberNames?.[newOwner] ?? "ein Mitglied"} übergeben`);
+  if (newOwner === uid || !camp.members.includes(newOwner)) throw new Error(tr("Die neue Spielleitung ist kein Mitglied der Kampagne.", "The new DM is not a member of this campaign."));
+  const heir = camp.memberNames?.[newOwner] ?? tr("ein Mitglied", "a member");
+  onProgress(tr(`Kampagne „${camp.name ?? cid}“ an ${heir} übergeben`, `Transfer campaign “${camp.name ?? cid}” to ${heir}`));
   await scrubDmTraces(db, cid, uid);
   for (const sub of ["maps", "presets"]) {
     const own = await getDocs(query(collection(db, "campaigns", cid, sub), where("createdBy", "==", uid)));
@@ -166,7 +168,11 @@ export async function handOverCampaign(db: Firestore, cid: string, uid: string, 
 }
 
 const SUB_LABELS: Record<string, string> = {
-  rolls: "gesperrte Würfe", rollLog: "Würfelprotokoll", requests: "Beitrittsanfragen", dm: "DM-Notizen und versteckter Geldbeutel", presets: "Vorlagen",
+  get rolls() { return tr("gesperrte Würfe", "locked rolls"); },
+  get rollLog() { return tr("Würfelprotokoll", "roll log"); },
+  get requests() { return tr("Beitrittsanfragen", "join requests"); },
+  get dm() { return tr("DM-Notizen und versteckter Geldbeutel", "DM notes and hidden purse"); },
+  get presets() { return tr("Vorlagen", "presets"); },
 };
 
 const stripAuthor = (e: CoinLogLike, byName: string) => {
@@ -289,7 +295,7 @@ export async function deleteAccountData(db: Firestore, uid: string, onProgress: 
   const previous = ((await getDoc(profileRef)).data()?.deletingCampaigns ?? []) as string[];
   const allIds = [...new Set([...previous, ...camps.docs.map((d) => d.id)])];
 
-  onProgress("Löschung vorbereiten");
+  onProgress(tr("Löschung vorbereiten", "Preparing to delete your account"));
   // Marker first: it unlocks the narrow delete rules and remembers the campaigns for a resumed run.
   await setDoc(profileRef, {
     deletingAt: serverTimestamp(), ...(allIds.length ? { deletingCampaigns: arrayUnion(...allIds) } : {}),
@@ -308,13 +314,14 @@ export async function deleteAccountData(db: Firestore, uid: string, onProgress: 
   }
   for (const c of camps.docs) {
     if (c.data().ownerId === uid && !handedOver.has(c.id)) continue;
-    onProgress(`Kampagne „${String(c.data().name ?? c.id)}“ verlassen`);
+    const name = String(c.data().name ?? c.id);
+    onProgress(tr(`Kampagne „${name}“ verlassen`, `Leave campaign “${name}”`));
     await leaveAsPlayer(db, c.id, uid);
   }
-  onProgress("Deine Würfe in Kampagnen");
+  onProgress(tr("Deine Würfe in Kampagnen", "Your campaign rolls"));
   for (const cid of allIds) await deleteCampaignTraces(db, cid, uid);
 
-  onProgress("Feedback-Meldungen und Screenshots");
+  onProgress(tr("Feedback-Meldungen und Screenshots", "Feedback reports and screenshots"));
   const shots = await getDocs(query(collectionGroup(db, "shot"), where("uid", "==", uid)));
   await deleteRefs(db, shots.docs.map((d) => d.ref));
   const reports = await getDocs(query(collection(db, "feedback"), where("uid", "==", uid)));
@@ -326,14 +333,18 @@ export async function deleteAccountData(db: Firestore, uid: string, onProgress: 
     await deleteRefs(db, t.children);
     await deleteRefs(db, t.parents);
   }
-  onProgress("Profil");
+  onProgress(tr("Profil", "Profile"));
   await deleteRefs(db, (await listRefs(db, `users/${uid}/profile`)).filter((r) => r.id !== "main"));
   await deleteDoc(profileRef);
 }
 
 const USER_LABELS: Record<string, string> = {
-  characters: "Charaktere, Porträts und Änderungsverläufe", rolls: "Würfe ohne Kampagne", content: "Inhaltspakete",
-  maps: "Karten", presets: "Kartenvorlagen", avatar: "Profilbild",
+  get characters() { return tr("Charaktere, Porträts und Änderungsverläufe", "Characters, portraits and change history"); },
+  get rolls() { return tr("Würfe ohne Kampagne", "Rolls outside campaigns"); },
+  get content() { return tr("Inhaltspakete", "Content packs"); },
+  get maps() { return tr("Karten", "Maps"); },
+  get presets() { return tr("Kartenvorlagen", "Map presets"); },
+  get avatar() { return tr("Profilbild", "Profile picture"); },
 };
 
 /** Browser storage that belongs to the signed-in person (device settings such as the dice animation stay). */

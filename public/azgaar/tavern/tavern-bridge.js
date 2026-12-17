@@ -17,6 +17,8 @@
   try { if (window.parent !== window && window.parent.location.origin === location.origin) host = window.parent; } catch { /* cross-origin parent */ }
   if (!host) return;
 
+  // The host and generator share a locale at startup. Never reload an unsaved map.
+  const tr = (de, en) => host.document.documentElement.lang === "de" ? de : en;
   const root = document.documentElement;
   root.classList.add("tt-embedded");
   const $ = (id) => document.getElementById(id);
@@ -90,7 +92,7 @@
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "✕";
-    close.setAttribute("aria-label", "Schließen");
+    close.setAttribute("aria-label", tr("Schließen", "Close"));
     close.addEventListener("click", () => hidePane());
     head.append(title, close);
     options.prepend(head);
@@ -132,7 +134,7 @@
       if (m !== mode) {
         mode = m;
         // Heightmap editing has no dialog of its own: its tools live in the menu's Tools tab.
-        if (mode === "heightmap") showPane("tools", "Höhenkarte bearbeiten");
+        if (mode === "heightmap") showPane("tools", tr("Höhenkarte bearbeiten", "Edit heightmap"));
         else if (pane === "tools") hidePane();
         emit("mode", { mode });
       }

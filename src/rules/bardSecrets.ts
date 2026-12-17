@@ -1,5 +1,6 @@
 // Magical Secrets, SRD 5.1 and SRD 5.2.1 (CC BY 4.0).
 // Only ordinary Bard spells go here. College of Lore grants use their own allowance.
+import { tr } from "../i18n/locale";
 import type { Abilities, Character } from "../lib/types";
 import type { RulesEngine } from "./types";
 import { projectClass } from "./multiclass";
@@ -44,9 +45,9 @@ export function bardSecrets(rules: RulesEngine, cls: string, level: number, abil
   const fits = (grades: number[], excess: number) => grades.length + excess <= ceilings.length
     && [...grades].sort((a, b) => b - a).every((g, i) => g <= ceilings[i]);
   const problem = new Set(spells).size !== spells.length || spells.some(n => rules.getSpell(n) && !legal.has(n))
-    ? "Prüfe Zauberliste, Zaubergrade und doppelte Einträge."
-    : !fits(foreign, extra) ? "Zu viele Magical Secrets für die verfügbaren Bardenstufen."
-    : cantrips > maxCantrips || known > maxKnown ? "Zu viele Bardenzauber ausgewählt." : undefined;
+    ? tr("Prüfe Zauberliste, Zaubergrade und doppelte Einträge.", "Check the spell list, spell levels, and duplicate entries.")
+    : !fits(foreign, extra) ? tr("Zu viele magische Geheimnisse für die verfügbaren Bardenstufen.", "Too many Magical Secrets for your Bard level.")
+    : cantrips > maxCantrips || known > maxKnown ? tr("Zu viele Bardenzauber ausgewählt.", "Too many Bard spells selected.") : undefined;
   const allows = (name: string, grade: number) => {
     if (problem || spells.includes(name) || grade > maximum || (rules.getSpell(name) && !legal.has(name))) return false;
     if (nonBard(name)) return known < maxKnown && fits([...foreign, grade], extra);
@@ -54,8 +55,10 @@ export function bardSecrets(rules: RulesEngine, cls: string, level: number, abil
     return known < maxKnown;
   };
   const hint = old
-    ? "Auf Bardenstufe 10, 14 und 18 je zwei Zauber beliebiger Klassen. Zusätzliche Cantrips zählen als bekannte Zauber."
-    : "Ab Bardenstufe 10 auch Cleric, Druid und Wizard bei neuen vorbereiteten Zaubern und beim Tausch. Cantrips nur von der Bardenliste.";
+    ? tr("Auf Bardenstufe 10, 14 und 18 je zwei Zauber beliebiger Klassen. Zusätzliche Zaubertricks zählen als bekannte Zauber.",
+      "At Bard levels 10, 14, and 18, choose two spells from any classes. Extra cantrips count as known spells.")
+    : tr("Ab Bardenstufe 10 kannst du beim Vorbereiten neuer Zauber und beim Tauschen auch die Listen von Klerikern, Druiden und Magiern nutzen. Zaubertricks nur von der Bardenliste.",
+      "From Bard level 10, you can also use the Cleric, Druid, and Wizard lists when preparing new spells or swapping spells. Cantrips must come from the Bard list.");
   return { pool, cantrips, known, hint, problem, allows, nonBard, used: foreign.length + extra };
 }
 
@@ -97,6 +100,6 @@ export function checkBardAdvance(rules: RulesEngine, current: Character, patch: 
     || lostLeveled > 1 || lostCantrips > Number(!old)
     || added.filter(picks.nonBard).length + Math.max(0, cantrips - ordinary - lostCantrips)
       > allowance + (old ? 0 : lostLeveled)) {
-    throw new Error(picks.problem ?? "Ungültige Magical Secrets oder Zauberwechsel.");
+    throw new Error(picks.problem ?? tr("Ungültige magische Geheimnisse oder Zauberwechsel.", "Invalid Magical Secrets or spell exchange."));
   }
 }

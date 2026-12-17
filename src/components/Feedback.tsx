@@ -1,5 +1,6 @@
 // Feedback dialog: bug / feature / other, dictation (Web Speech API), optional redacted screenshot.
 // Opened from the desktop top bar (next to the avatar) and from the phone menu via openFeedback().
+import { formatLocale, tr } from "../i18n/locale";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useUser } from "../lib/useUser";
@@ -30,10 +31,19 @@ const speechCtor = (): SpeechCtor | undefined =>
   ?? (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
 
 const TYPES: { id: FeedbackType; label: string; icon: string }[] = [
-  { id: "bug", label: "Bug melden", icon: "🐞" },
-  { id: "feature", label: "Feature anfragen", icon: "💡" },
-  { id: "other", label: "Sonstiges", icon: "💬" },
+  { id: "bug", get label() { return tr("Bug melden", "Report a bug"); }, icon: "🐞" },
+  { id: "feature", get label() { return tr("Feature anfragen", "Request a feature"); }, icon: "💡" },
+  { id: "other", get label() { return tr("Sonstiges", "Other"); }, icon: "💬" },
 ];
+
+const feedbackErrors = {
+  microphone: () => tr("Mikrofon ist blockiert – erlaube es in den Browser-Einstellungen.", "Microphone access is blocked. Allow it in your browser settings."),
+  dictation: () => tr("Diktieren ist gerade nicht möglich.", "Dictation is unavailable right now."),
+  capture: () => tr("Screenshot ging nicht – du kannst stattdessen ein Bild hochladen.", "Could not take a screenshot. You can upload an image instead."),
+  image: () => tr("Bild konnte nicht gelesen werden.", "Could not read the image."),
+  empty: () => tr("Beschreib kurz, worum es geht.", "Briefly describe your feedback."),
+  send: () => tr("Senden ging nicht. Versuch es gleich noch einmal.", "Could not send feedback. Please try again."),
+};
 
 async function captureViewport(): Promise<HTMLCanvasElement> {
   const { domToCanvas } = await import("modern-screenshot");
@@ -53,7 +63,7 @@ function fileToImage(f: File): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => { URL.revokeObjectURL(img.src); res(img); };
-    img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error("Bild konnte nicht gelesen werden.")); };
+    img.onerror = () => { URL.revokeObjectURL(img.src); rej(new Error(feedbackErrors.image())); };
     img.src = URL.createObjectURL(f);
   });
 }
@@ -78,7 +88,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const [shot, setShot] = useState<HTMLCanvasElement | null>(null);
   const [shotUrl, setShotUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState<keyof typeof feedbackErrors | null>(null);
   const [sent, setSent] = useState(false);
   const rec = useRef<SpeechRec | null>(null);
   const Speech = speechCtor();
@@ -95,7 +105,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
     if (!Speech) return;
     if (listening) { rec.current?.stop(); return; }
     const r = new Speech();
-    r.lang = "de-AT";
+    r.lang = formatLocale();
     r.continuous = true;
     r.interimResults = true;
     r.onresult = (e) => {
@@ -108,16 +118,16 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
       setInterim(tmp);
     };
     r.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") setErr("Mikrofon ist blockiert – erlaube es in den Browser-Einstellungen.");
-      else if (e.error !== "no-speech" && e.error !== "aborted") setErr("Diktieren ist gerade nicht möglich.");
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") setErr("microphone");
+      else if (e.error !== "no-speech" && e.error !== "aborted") setErr("dictation");
     };
     r.onend = () => { setListening(false); setInterim(""); };
     rec.current = r;
-    try { r.start(); setListening(true); setErr(""); } catch { setErr("Diktieren ist gerade nicht möglich."); }
+    try { r.start(); setListening(true); setErr(null); } catch { setErr("dictation"); }
   };
 
   const capture = async () => {
-    setErr("");
+    setErr(null);
     setPhase("capturing");
     // Two frames so the dialog is gone before the page is drawn.
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -127,13 +137,13 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
       setPhase("editing");
     } catch (e) {
       console.warn("screenshot", e);
-      setErr("Screenshot ging nicht – du kannst stattdessen ein Bild hochladen.");
+      setErr("capture");
       setPhase("form");
     }
   };
 
   const upload = async (f: File) => {
-    try { setRaw(await fileToImage(f)); setImageRevision((v) => v + 1); setPhase("editing"); } catch (e) { setErr((e as Error).message); }
+    try { setRaw(await fileToImage(f)); setImageRevision((v) => v + 1); setPhase("editing"); } catch { setErr("image"); }
   };
 
   const toggleShot = (on: boolean) => {
@@ -144,8 +154,8 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
 
   const send = async () => {
     if (!user) return;
-    if (!text.trim() && !title.trim()) { setErr("Beschreib kurz, worum es geht."); return; }
-    setBusy(true); setErr("");
+    if (!text.trim() && !title.trim()) { setErr("empty"); return; }
+    setBusy(true); setErr(null);
     rec.current?.stop();
     try {
       const bytes = withShot && shot ? await encodeShot(shot) : null;
@@ -153,7 +163,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
       setSent(true);
     } catch (e) {
       console.warn("feedback", e);
-      setErr("Senden ging nicht. Versuch es gleich noch einmal.");
+      setErr("send");
     } finally { setBusy(false); }
   };
 
@@ -162,8 +172,8 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   if (phase === "editing" && raw) {
     return (
       <div className="fb-root fb-backdrop">
-        <div className="fb-sheet fb-sheet-wide" role="dialog" aria-modal="true" aria-label="Screenshot bearbeiten">
-          <header className="fb-head"><h2>Screenshot bearbeiten</h2></header>
+        <div className="fb-sheet fb-sheet-wide" role="dialog" aria-modal="true" aria-label={tr("Screenshot bearbeiten", "Edit screenshot")}>
+          <header className="fb-head"><h2>{tr("Screenshot bearbeiten", "Edit screenshot")}</h2></header>
           <FeedbackEditor key={imageRevision} image={raw} onCancel={() => { setPhase("form"); if (!shot) setWithShot(false); }}
             onRetake={capture} onUpload={upload}
             onDone={(c) => { setShot(c); setWithShot(true); setPhase("form"); }} />
@@ -176,27 +186,27 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
     <div className="fb-root fb-backdrop" onClick={onClose}>
       <div className="fb-sheet" role="dialog" aria-modal="true" aria-labelledby="fb-title" onClick={(e) => e.stopPropagation()}>
         <header className="fb-head">
-          <h2 id="fb-title">Feedback</h2>
-          <button className="icon-btn" aria-label="Schließen" onClick={onClose}>✕</button>
+          <h2 id="fb-title">{tr("Feedback", "Feedback")}</h2>
+          <button className="icon-btn" aria-label={tr("Schließen", "Close")} onClick={onClose}>✕</button>
         </header>
 
         {user === null ? (
           <div className="fb-body">
-            <p>Melde dich an, damit wir dir antworten und den Status zeigen können.</p>
-            <NavLink className="btn primary" to={"/login?next=" + encodeURIComponent(loc.pathname + loc.search)} onClick={onClose}>Anmelden</NavLink>
+            <p>{tr("Melde dich an, damit wir dir antworten und den Status zeigen können.", "Sign in so we can reply and show you the status of your report.")}</p>
+            <NavLink className="btn primary" to={"/login?next=" + encodeURIComponent(loc.pathname + loc.search)} onClick={onClose}>{tr("Anmelden", "Sign in")}</NavLink>
           </div>
         ) : sent ? (
           <div className="fb-body fb-sent">
             <div className="fb-sent-ico" aria-hidden>✓</div>
-            <p><strong>Danke!</strong> Deine Meldung ist angekommen. Den Status siehst du unter Profil → „Mein Feedback“.</p>
+            <p><strong>{tr("Danke!", "Thank you!")}</strong> {tr("Deine Meldung ist angekommen. Den Status siehst du unter Profil → „Mein Feedback“.", "We received your report. Check its status under Profile → My feedback.")}</p>
             <div className="fb-actions">
-              <NavLink className="btn" to="/feedback" onClick={onClose}>Mein Feedback</NavLink>
-              <button className="primary" onClick={onClose}>Schließen</button>
+              <NavLink className="btn" to="/feedback" onClick={onClose}>{tr("Mein Feedback", "My feedback")}</NavLink>
+              <button className="primary" onClick={onClose}>{tr("Schließen", "Close")}</button>
             </div>
           </div>
         ) : (
           <div className="fb-body">
-            <div className="fb-types" role="radiogroup" aria-label="Art">
+            <div className="fb-types" role="radiogroup" aria-label={tr("Art", "Type")}>
               {TYPES.map((t) => (
                 <button key={t.id} type="button" role="radio" aria-checked={type === t.id}
                   className={type === t.id ? "on" : ""} onClick={() => setType(t.id)}>
@@ -204,44 +214,44 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-            <label className="fb-field">Titel <small>(optional)</small>
+            <label className="fb-field">{tr("Titel", "Title")} <small>{tr("(optional)", "(optional)")}</small>
               <input value={title} maxLength={140} onChange={(e) => setTitle(e.target.value)}
-                placeholder={type === "bug" ? "z. B. Würfel bleiben hängen" : type === "feature" ? "z. B. Notizen pro Sitzung" : "Worum geht's?"} />
+                placeholder={type === "bug" ? tr("z. B. Würfel bleiben hängen", "e.g. Dice get stuck") : type === "feature" ? tr("z. B. Notizen pro Sitzung", "e.g. Notes for each session") : tr("Worum geht's?", "What is this about?")} />
             </label>
-            <label className="fb-field">Beschreibung
+            <label className="fb-field">{tr("Beschreibung", "Description")}
               <textarea value={text} rows={5} maxLength={8000} onChange={(e) => setText(e.target.value)}
-                placeholder={type === "bug" ? "Was hast du gemacht, was ist passiert, was hättest du erwartet?" : "Beschreib deine Idee."} />
+                placeholder={type === "bug" ? tr("Was hast du gemacht, was ist passiert, was hättest du erwartet?", "What did you do, what happened and what did you expect?") : tr("Beschreib deine Idee.", "Describe your idea.")} />
             </label>
             {interim && <p className="fb-interim" aria-live="polite">{interim}</p>}
             <div className="fb-row">
               {Speech ? (
                 <button type="button" className={"fb-mic" + (listening ? " on" : "")} onClick={dictate} aria-pressed={listening}>
-                  <span aria-hidden>🎤</span>{listening ? "Stopp" : "Diktieren"}
+                  <span aria-hidden>🎤</span>{listening ? tr("Stopp", "Stop") : tr("Diktieren", "Dictate")}
                 </button>
-              ) : <span className="fb-note">Diktieren geht in diesem Browser nicht (Chrome oder Edge können es).</span>}
+              ) : <span className="fb-note">{tr("Diktieren geht in diesem Browser nicht (Chrome oder Edge können es).", "This browser does not support dictation. Try Chrome or Edge.")}</span>}
             </div>
 
             <label className="fb-check">
               <input type="checkbox" checked={withShot} onChange={(e) => toggleShot(e.target.checked)} />
-              Screenshot anhängen
+              {tr("Screenshot anhängen", "Attach screenshot")}
             </label>
             {withShot && shotUrl && (
               <div className="fb-shot">
-                <img src={shotUrl} alt="Angehängter Screenshot" />
+                <img src={shotUrl} alt={tr("Angehängter Screenshot", "Attached screenshot")} />
                 <div className="fb-shot-actions">
-                  <button type="button" onClick={() => { setRaw(shot); setPhase("editing"); }}>Bearbeiten</button>
-                  <button type="button" onClick={capture}>Neu aufnehmen</button>
-                  <button type="button" className="ghost" onClick={() => toggleShot(false)}>Entfernen</button>
+                  <button type="button" onClick={() => { setRaw(shot); setPhase("editing"); }}>{tr("Bearbeiten", "Edit")}</button>
+                  <button type="button" onClick={capture}>{tr("Neu aufnehmen", "Retake")}</button>
+                  <button type="button" className="ghost" onClick={() => toggleShot(false)}>{tr("Entfernen", "Remove")}</button>
                 </div>
               </div>
             )}
             <p className="fb-note">
-              Mitgeschickt werden: Seite, Browser, Bildschirmgröße und App-Version{type === "bug" ? ", dazu die letzten Fehlermeldungen der App" : ""}.
+              {tr("Mitgeschickt werden: Seite, Browser, Bildschirmgröße und App-Version", "We also send the page, browser, screen size and app version")}{type === "bug" ? tr(", dazu die letzten Fehlermeldungen der App", ", plus recent app errors") : ""}.
             </p>
-            {err && <p className="fb-err" role="alert">{err}</p>}
+            {err && <p className="fb-err" role="alert">{feedbackErrors[err]()}</p>}
             <div className="fb-actions">
-              <button type="button" className="ghost" onClick={onClose}>Abbrechen</button>
-              <button type="button" className="primary" disabled={busy} onClick={send}>{busy ? "Sende…" : `${TYPE_LABELS[type]} senden`}</button>
+              <button type="button" className="ghost" onClick={onClose}>{tr("Abbrechen", "Cancel")}</button>
+              <button type="button" className="primary" disabled={busy} onClick={send}>{busy ? tr("Sende…", "Sending…") : tr(`${TYPE_LABELS[type]} senden`, type === "bug" ? "Send bug report" : type === "feature" ? "Send request" : "Send feedback")}</button>
             </div>
           </div>
         )}

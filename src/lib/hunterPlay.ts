@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { RestTiming } from "../rules/sheetProgression";
 import { doc, runTransaction, serverTimestamp, type DocumentReference } from "firebase/firestore";
 import { projectClass } from "../rules/multiclass";
@@ -21,7 +22,7 @@ export function commitHunterChoice<T extends Character>(
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as T | undefined;
-    if (!current) throw new Error("Der Charakterbogen ist nicht mehr verfügbar.");
+    if (!current) throw new Error(tr("Der Charakterbogen ist nicht mehr verfügbar.", "This character sheet is no longer available."));
     const actual = hunterSnapshot(current);
     if ((expected.characterId && target.id !== expected.characterId) || actual.owner !== expected.owner
       || actual.campaign !== expected.campaign || actual.level !== expected.level || actual.ruleset !== expected.ruleset
@@ -29,13 +30,13 @@ export function commitHunterChoice<T extends Character>(
       || actual.rangerLevel !== expected.rangerLevel || actual.rangerSubclass !== expected.rangerSubclass
       || !sameHunterChoices(actual.choices, expected.choices)
       || (actual.restAt ? !expected.restAt || !actual.restAt.isEqual(expected.restAt) : expected.restAt !== undefined)) {
-      throw new Error("Die Hunter-Auswahl ist nicht mehr aktuell. Öffne sie erneut.");
+      throw new Error(tr("Die Jäger-Auswahl ist nicht mehr aktuell. Öffne sie erneut.", "Your Hunter choices are out of date. Reopen the selection."));
     }
     const choicePatch = hunterChoicePatch(current, draft, mode);
     let timing: RestTiming | undefined;
     if (mode === "short" && actual.campaign && current.species === "Goliath") {
       const party = (await tx.get(doc(target.firestore, "campaigns", actual.campaign))).data();
-      if (!party) throw new Error("Die kurze Rast ist nicht mehr aktuell.");
+      if (!party) throw new Error(tr("Die kurze Rast ist nicht mehr aktuell.", "This Short Rest is out of date."));
       timing = party.settings?.rest;
     }
     tx.update(target, {
@@ -49,10 +50,10 @@ export function commitHunterChoice<T extends Character>(
 
 export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: HunterMode) {
   const secondary = c.className !== "Ranger";
-  if (secondary && mode === "repair") throw new Error("Hunter-Auswahl nur bei einer Rast verfügbar.");
+  if (secondary && mode === "repair") throw new Error(tr("Die Jäger-Auswahl ist nur bei einer Rast verfügbar.", "Hunter choices are only available during a rest."));
   c = projectClass(c, "Ranger");
   const groups = hunterGroups(c);
-  if (!groups.length || (mode !== "repair" && !revisedHunter(c))) throw new Error("Hunter-Auswahl nicht verfügbar.");
+  if (!groups.length || (mode !== "repair" && !revisedHunter(c))) throw new Error(tr("Die Jäger-Auswahl ist nicht verfügbar.", "Hunter choices are unavailable."));
   const choices = { ...addHunterChoices(c, c.hunterChoices, draft) };
   if (mode !== "repair") {
     for (const group of groups) {
@@ -60,11 +61,11 @@ export function hunterChoiceResult(c: Character, draft: HunterChoices, mode: Hun
       if (pick) Object.assign(choices, { [group.key]: pick });
     }
   } else if (groups.some(group => !hunterPick(group, choices))) {
-    throw new Error("Bitte die fehlenden Hunter-Entscheidungen wählen.");
+    throw new Error(tr("Bitte triff die fehlenden Entscheidungen für den Jäger.", "Please complete the missing Hunter choices."));
   }
   if (secondary && !sameHunterChoices(choices, c.hunterChoices)
     && (Object.keys(choices).length !== groups.length || groups.some(group => !hunterPick(group, choices)))) {
-    throw new Error("Bitte alle freigeschalteten Hunter-Optionen wählen.");
+    throw new Error(tr("Bitte wähle alle freigeschalteten Jäger-Optionen.", "Please select all unlocked Hunter options."));
   }
   return choices;
 }

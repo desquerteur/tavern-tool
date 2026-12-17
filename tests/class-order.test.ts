@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { loadRules } from "../src/rules/index.ts";
-import { checkOrders, orderBonus, orderExtra, orderFor, orderOptions, withOrder } from "../src/rules/classOrder.ts";
+import { checkOrders, orderBonus, orderDescription, orderExtra, orderFor, orderOptions, withOrder } from "../src/rules/classOrder.ts";
 import { revisedAttackFor } from "../src/rules/items.ts";
 import type { Character } from "../src/lib/types.ts";
 
@@ -14,6 +15,17 @@ const druid = (choice?: string): Character => ({ ...caster, level: 2, progressio
   last: "Druid", order: ["Cleric", "Druid"], levels: { Cleric: 1, Druid: 1 },
   secondary: { Druid: { features: withOrder([], choice ?? ""), spells: ["Druidcraft", "Guidance", ...(choice === "Magician" ? ["Mending"] : [])] } },
 } });
+
+test("order descriptions switch languages without changing saved roles", ctx => {
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.match(orderDescription("Magician"), locale === "de" ? /Arkane Kunde und Naturkunde/ : /Arcana and Nature/);
+    assert.match(orderDescription("Thaumaturge"), locale === "de" ? /Arkane Kunde und Religion/ : /Arcana and Religion/);
+    assert.equal(orderFor(revised.id, "Cleric", caster.features), "Thaumaturge");
+  }
+});
 
 test("only revised matching classes recognize a single role", () => {
   assert.deepEqual(orderOptions(legacy.id, "Druid"), []);

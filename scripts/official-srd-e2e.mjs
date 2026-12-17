@@ -10,8 +10,9 @@ const output = process.argv[3] ?? "shots-official-srd";
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  for (const width of [390, 1440]) {
+  for (const locale of ["de", "en"]) for (const width of [390, 1440]) {
     const context = await browser.newContext({
+      locale: locale === "de" ? "de-AT" : "en-US",
       viewport: { width, height: width === 390 ? 844 : 960 },
       isMobile: width === 390,
       hasTouch: width === 390,
@@ -32,74 +33,152 @@ try {
       page.on("request", req => {
         if (/pages-5e-/.test(req.url())) books.push(req.url());
       });
+      const de = locale === "de";
+      const other = de ? "en" : "de";
+      const label = (german, english) => de ? german : english;
+      const combo = name => page.getByRole("combobox", { name, exact: true });
+      const language = lang => combo(lang === "de" ? "Sprache" : "Language");
+      const ruleset = lang => combo(lang === "de" ? "Regelwerk" : "Ruleset");
+      const button = name => page.getByRole("button", { name, exact: true });
+      const checkLocale = async lang => {
+        await language(lang).waitFor();
+        assert.equal(await language(lang).inputValue(), lang);
+        assert.equal(await page.locator("html").getAttribute("lang"), lang);
+      };
+      const switchLocale = async (from, to, edition, tab) => {
+        const url = page.url();
+        await language(from).selectOption(to);
+        await checkLocale(to);
+        await page.getByRole("button", { name: tab, exact: true, pressed: true }).waitFor();
+        assert.equal(await ruleset(to).inputValue(), edition);
+        assert.equal(page.url(), url, "Changing language must not reset the view");
+      };
+      const checkPdf = async (region, year, number, lang = locale) => {
+        const name = new RegExp((lang === "de" ? "Seite " : "Page ") + number + " ");
+        const link = region.getByRole("link", { name });
+        const file = year === 2024
+          ? (lang === "de" ? "DE_SRD_CC_v5.2.1.pdf" : "SRD_CC_v5.2.1.pdf")
+          : (lang === "de" ? "SRD_CC_v5.1_DE.pdf" : "SRD_CC_v5.1.pdf");
+        assert.ok((await link.getAttribute("href")).endsWith("/" + file + "#page=" + number), file + " page " + number);
+      };
+      const capture = async (name, fullPage = false) => {
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+        await page.screenshot({ path: join(output, [name, locale, width].join("-") + ".png"), fullPage });
+      };
+
       await page.goto(origin + "/rules");
-      const book = page.getByRole("region", { name: "SRD-Volltext" });
-      await book.getByText("Playing the Game", { exact: true }).waitFor();
+      await checkLocale(locale);
+      const book = page.getByRole("region", { name: label("SRD-Volltext", "SRD full text") });
+      await book.getByText(label("Die Spielregeln", "Playing the Game"), { exact: true }).waitFor();
       assert.equal(books.length, 0);
-      await book.getByRole("searchbox").fill("Heroic Inspiration");
-      await book.getByText("4 Seiten", { exact: true }).waitFor();
-      assert.match(await book.getByRole("link", { name: /Seite 8 / }).getAttribute("href"), /5\.2\.1\.pdf#page=8$/);
+      const inspiration = label("Heldische Inspiration", "Heroic Inspiration");
+      await book.getByRole("searchbox").fill(inspiration);
+      await book.getByText(label("5 Seiten", "4 pages"), { exact: true }).waitFor();
+      await checkPdf(book, 2024, 8);
       assert.equal(books.length, 1);
       assert.match(books[0], /pages-5e-2024/);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      await page.screenshot({path: join(output, "book-" + width + ".png")});
-      await page.getByLabel("Regelwerk", { exact: true }).selectOption("5e-2014");
-      await book.getByRole("searchbox").fill("Heroic Inspiration");
-      await book.getByText("Keine Treffer.").waitFor();
-      await book.getByRole("searchbox").fill("Wild Shape");
-      await book.getByRole("link", { name: /Seite 19 / }).waitFor();
+      await capture("book");
+      await ruleset(locale).selectOption("5e-2014");
+      await book.locator('a[href*="SRD_CC_v5.1"]').first().waitFor();
+      await book.getByRole("searchbox").fill(inspiration);
+      await book.getByText(label("Keine Treffer.", "No results.")).waitFor();
+      await book.getByRole("searchbox").fill(label("Tiergestalt", "Wild Shape"));
+      await checkPdf(book, 2014, label(15, 19));
       assert.equal(books.length, 2);
-      await page.getByRole("button", { name: "Gegenstände", exact: true }).click();
-      const items = page.getByRole("region", { name: "SRD-Gegenstände" });
-      await items.getByText("431 Einträge · SRD 5.1").waitFor();
-      await items.getByLabel("Kategorie").selectOption("magic");
-      await items.getByText("240 Einträge · SRD 5.1").waitFor();
-      await page.getByLabel("Regelwerk", { exact: true }).selectOption("5e-2024");
-      await items.getByText("430 Einträge · SRD 5.2.1").waitFor();
-      await items.getByRole("searchbox").fill("Gauntlets of Ogre Power");
-      await items.getByText("Gauntlets of Ogre Power", { exact: true }).click();
-      await items.locator("details[open] p").filter({ hasText: "19" }).waitFor();
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      await page.screenshot({path: join(output, "catalog-" + width + ".png")});
-      await page.getByRole("button", { name: "Zauber", exact: true }).click();
-      await page.getByRole("searchbox", { name: "SRD-Einträge filtern" }).waitFor();
+      assert.match(books[1], /pages-5e-2014/);
+
+      await button(label("Gegenstände", "Items")).click();
+      const items = page.getByRole("region", { name: label("SRD-Gegenstände", "SRD items") });
+      const entries = label(" Einträge · SRD ", " entries · SRD ");
+      await items.getByText("431" + entries + "5.1").waitFor();
+      await items.getByLabel(label("Kategorie", "Category")).selectOption("magic");
+      await items.getByText("240" + entries + "5.1").waitFor();
+      await ruleset(locale).selectOption("5e-2024");
+      await items.getByText("430" + entries + "5.2.1").waitFor();
+      const gauntlets = label("Panzerhandschuhe der Ogerkraft", "Gauntlets of Ogre Power");
+      await items.getByRole("searchbox").fill(gauntlets);
+      await items.getByText(gauntlets, { exact: true }).click();
+      await items.locator("details[open] p[lang=" + locale + "]").filter({ hasText: "19" }).waitFor();
+      await capture("catalog");
+
+      await button(label("Zauber", "Spells")).click();
+      const spellFilter = lang => page.getByRole("searchbox", { name: lang === "de" ? "SRD-Einträge filtern" : "Filter SRD entries" });
+      // The English rule key is searchable in both languages; the label and open description must change.
+      await spellFilter(locale).fill("Fireball");
+      await page.getByText(label("Feuerball", "Fireball"), { exact: true }).click();
+      const spellBody = lang => page.locator("details[open] p").filter({ hasText: lang === "de" ? "8W6 Feuerschaden" : "8d6 Fire damage" });
+      await spellBody(locale).waitFor();
+      await switchLocale(locale, other, "5e-2024", label("Spells", "Zauber"));
+      assert.equal(await spellFilter(other).inputValue(), "Fireball");
+      await page.getByText(label("Fireball", "Feuerball"), { exact: true }).waitFor();
+      await spellBody(other).waitFor();
+      await switchLocale(other, locale, "5e-2024", label("Zauber", "Spells"));
+      await spellBody(locale).waitFor();
       assert.equal(datasetRequests.length, 0, "Monsters must not load in another tab");
 
-      const tab = page.getByRole("button", { name: "Monster", exact: true });
-      await tab.click();
-      const section = page.getByRole("region", { name: "Offizielles Monster-Nachschlagewerk" });
+      await button(label("Monster", "Monsters")).click();
+      const monsters = lang => page.getByRole("region", { name: lang === "de" ? "Offizielles Monster-Nachschlagewerk" : "Official monster reference" });
+      const section = monsters(locale);
       const search = section.getByRole("searchbox");
-      const checkStatus = (name) => section.getByRole("status").filter({ hasText: name }).waitFor();
-      await checkStatus("330 Monster · SRD 5.2.1");
-      assert.deepEqual(datasetRequests.map((url) => /5e-(20[12]4)/.exec(url)[1]), ["2024"]);
+      const checkStatus = async (count, version, lang = locale) => {
+        const noun = lang === "de" ? "Monster" : count === 1 ? "monster" : "monsters";
+        const status = monsters(lang).getByRole("status");
+        await status.filter({ hasText: count + " " + noun + " · SRD " + version }).waitFor();
+        assert.equal(await status.innerText(), count + " " + noun + " · SRD " + version);
+      };
+      const requestedYears = () => datasetRequests.map(url => /5e-(20[12]4)/.exec(url)[1]);
+      await checkStatus(330, "5.2.1");
+      assert.deepEqual(requestedYears(), ["2024"]);
       assert.equal(await section.locator("details").count(), 25);
-      await section.getByRole("button", { name: "Mehr anzeigen" }).click();
+      await section.getByRole("button", { name: label("Mehr anzeigen", "Show more") }).click();
       assert.equal(await section.locator("details").count(), 50);
       await search.fill("not-a-real-creature");
-      await section.getByText("Keine Monster gefunden.").waitFor();
+      await section.getByText(label("Keine Monster gefunden.", "No monsters found.")).waitFor();
       await search.fill("ABOLETH");
-      await checkStatus("1 Monster · SRD 5.2.1");
+      await checkStatus(1, "5.2.1");
       await section.getByText("Aboleth", { exact: true }).click();
-      await section.getByText(/HP 150.*20d10/).waitFor();
-      assert.match(await section.getByRole("link", { name: /Seite 258/ }).getAttribute("href"), /5\.2\.1\.pdf#page=258$/);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      await page.screenshot({path: join(output, "official-srd-2024-" + width + ".png"), fullPage: true});
+      await section.getByText(label(/TP 150.*20W10/, /HP 150.*20d10/)).waitFor();
+      await checkPdf(section, 2024, label(300, 258));
+      await capture("official-srd-2024", true);
 
-      await page.getByLabel("Regelwerk", { exact: true }).selectOption("5e-2014");
-      await checkStatus("317 Monster · SRD 5.1");
+      await ruleset(locale).selectOption("5e-2014");
+      await checkStatus(317, "5.1");
       await search.fill("aboleth");
-      await checkStatus("1 Monster · SRD 5.1");
+      await checkStatus(1, "5.1");
       await section.getByText("Aboleth", { exact: true }).click();
-      await section.getByText(/Hit Points 135.*18d10/).waitFor();
-      assert.match(await section.getByRole("link", { name: /Seite 261/ }).getAttribute("href"), /5\.1\.pdf#page=261$/);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-      await page.screenshot({path: join(output, "official-srd-2014-" + width + ".png"), fullPage: true});
-      assert.deepEqual(datasetRequests.map((url) => /5e-(20[12]4)/.exec(url)[1]), ["2024", "2014"]);
+      const checkAboleth = async lang => {
+        const region = monsters(lang);
+        await region.getByText(lang === "de" ? /Trefferpunkte 135.*18W10/ : /Hit Points 135.*18d10/).waitFor();
+        await checkPdf(region, 2014, lang === "de" ? 292 : 261, lang);
+      };
+      await checkAboleth(locale);
+      await capture("official-srd-2014", true);
+      assert.deepEqual(requestedYears(), ["2024", "2014"]);
 
-      await section.getByRole("link", { name: "CC BY 4.0 und Quellen" }).click();
-      await page.getByRole("heading", { name: "System Reference Document 5.2.1", exact: true }).waitFor();
+      await switchLocale(locale, other, "5e-2014", label("Monsters", "Monster"));
+      await checkStatus(1, "5.1", other);
+      assert.equal(await monsters(other).getByRole("searchbox").inputValue(), "aboleth");
+      await checkAboleth(other);
+      assert.deepEqual(requestedYears(), ["2024", "2014", "2014"]);
+      if (other === "en") {
+        const english = monsters("en");
+        const query = english.getByRole("searchbox");
+        for (const [name, variant] of [["Swarm of Ravens", false], ["Giant Rat", true]]) {
+          await query.fill(name);
+          await english.getByText(name, { exact: true }).click();
+          const block = await english.locator("details[open]").filter({ hasText: name }).innerText();
+          assert.doesNotMatch(block, /Variant: Insect Swarms/);
+          assert.equal(block.includes("Variant: Diseased Giant Rats"), variant);
+        }
+      }
+      await monsters(other).getByRole("link", { name: label("CC BY 4.0 and sources", "CC BY 4.0 und Quellen") }).click();
+      await page.getByRole("heading", { name: "System Reference Document 5.2.1 (EN)", exact: true }).waitFor();
+      const germanNotice = label("System Reference Document ", "Systemreferenzdokument ") + "5.2.1 (DE)";
+      await page.getByRole("heading", { name: germanNotice, exact: true }).waitFor();
+      await page.reload();
+      await checkLocale(other);
       assert.deepEqual(errors, []);
-      console.log("Official SRD reference passed at " + width + "px");
+      console.log("Official SRD reference passed: " + locale + " at " + width + "px");
     } finally { await context.close(); }
   }
 } finally { await browser.close(); }

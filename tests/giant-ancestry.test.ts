@@ -1,5 +1,6 @@
 import "./ts-hooks.mjs";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import type { DocumentReference } from "firebase/firestore";
@@ -35,6 +36,19 @@ const mixed: SurvivalSheet = { ...stone, level: 9, progression: {
   order: ["Rogue", "Fighter"], levels: { Rogue: 4, Fighter: 5 }, last: "Fighter",
   secondary: { Fighter: { features: [], spells: [] } },
 }, usesUsed: { "Giant Ancestry": 3, other: 2 } };
+
+test("the saved Stone choice updates its description but keeps the roll expression", ctx => {
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  const choice = giantChoice(stone.features)!;
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.match(choice.detail,
+      locale === "de" ? /1W12 [+] Konstitutionsmodifikator/ : /1d12 [+] your Constitution modifier/);
+    assert.equal(giantFeature(choice.id), "Giant Ancestry: Stone (Goliath)");
+    assert.equal(giantAncestry(stone)?.expression, "1d12+2");
+  }
+});
 
 test("only one canonical choice marker is valid alongside the generic Goliath trait", () => {
   assert.equal(GIANT_KEY, "Giant Ancestry");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { limitedUses, longRestUses, shortRestUses, spentCount } from "../src/rules/classResources.ts";
@@ -106,14 +107,19 @@ test("special rest rule allowlist matches all revised resource keys", () => {
   assert.deepEqual(new Set([...list.matchAll(/'([^']+)'/g)].map(m => m[1])), keys);
 });
 
-test("Fighter notes distinguish revised action and save restrictions", () => {
-  for (const old of [true, false]) {
-    const rows = limitedUses(sheet("Fighter", 17, old));
-    const surge = rows.find(u => u.key === "Action Surge")!.note;
-    const reroll = rows.find(u => u.key === "Indomitable")!.note;
-    assert.match(surge, /einmal pro Zug/);
-    assert.equal(surge.includes("keine Magic-Aktion"), !old);
-    assert.equal(reroll.includes("+17"), !old);
+test("Fighter notes distinguish revised action and save restrictions", ctx => {
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    for (const old of [true, false]) {
+      const rows = limitedUses(sheet("Fighter", 17, old));
+      const surge = rows.find(u => u.key === "Action Surge")!.note;
+      const reroll = rows.find(u => u.key === "Indomitable")!.note;
+      assert.match(surge, locale === "de" ? /einmal pro Zug/ : /once per turn/);
+      assert.equal(surge.includes(locale === "de" ? "keine Magie-Aktion" : "no Magic action"), !old);
+      assert.equal(reroll.includes("+17"), !old);
+    }
   }
 });
 

@@ -36,3 +36,26 @@ Review screenshots before sending; black out anything unrelated to the report.
 Please submit code contributions under the repository's existing MIT license and
 keep applicable notices. SRD and third-party material keep their own licenses.
 This contribution guidance does not change existing licenses.
+
+## Bilingual changes
+
+All visible changes ship together in German and English. Use `tr("Deutsch", "English")`
+from `src/i18n/locale.ts` at render time for UI, accessible names, errors and empty states.
+Translate full sentences, including plurals, not isolated words assembled in one language's order.
+Use `formatLocale()` for dates and numbers. Include the active locale in memo dependencies.
+Keep stable English rule keys in storage and logic. Translate official labels via `term`,
+summaries via `summaryText` and spell names via `spellName`, passing the correct edition.
+Only render `spellText` / `itemText` display copies; they lazily load German rule bodies and must
+not be saved or used as selection values. Never translate player text or custom content.
+
+To fix a translation, edit the corresponding pair or the edition-specific glossary entry;
+correct PDF-derived data in the extractor or mapping, not by hand in generated JSON.
+Run `npm run check:locales`: it catches untranslated JSX, obvious missing string pairs,
+missing reference keys and source mismatches. It cannot judge prose, runtime labels or layout.
+Exercise the changed route in both languages at phone and desktop widths and switch mid-form.
+Preserve existing selections, keyboard navigation and user-entered values.
+
+For a production preview, run `node scripts/bilingual-layout.mjs http://127.0.0.1:4173 <out>`
+and `node scripts/official-srd-e2e.mjs http://127.0.0.1:4173 <out>` with a local preview listening there.
+For authenticated switching, run `node scripts/bilingual-e2e.mjs <out>` with the isolated demo-tavern
+Auth and Firestore emulators and Vite on loopback port 8080 with `VITE_USE_EMULATOR=1`.

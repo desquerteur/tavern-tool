@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { getRules, loadRules } from "../src/rules/index.ts";
 import { advanceClass, classCasting, classLevels, nextProgression, projectClass, entryTraining, hitDicePools, spellPools, totalLevel } from "../src/rules/multiclass.ts";
 
@@ -20,10 +21,16 @@ test("legacy single class is derived without writes; invalid tracks fail closed"
   assert.throws(() => advanceClass([t("Wizard", 20)], "Rogue", ability, allowed));
 });
 
-test("prerequisites apply on entry to all held classes and target, not on normal advancement", () => {
+test("prerequisites apply on entry to all held classes and target, not on normal advancement", ctx => {
   const tracks = [t("Fighter", 4), t("Monk", 2)];
   const low = { ...ability, wis: 12, cha: 12 };
-  assert.throws(() => advanceClass(tracks, "Paladin", low, allowed), /Monk, Paladin/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    assert.throws(() => advanceClass(tracks, "Paladin", low, allowed),
+      locale === "de" ? /Attributvoraussetzungen fehlen: Mönch, Paladin/ : /Ability score requirements not met: Monk, Paladin/);
+  }
   assert.throws(() => advanceClass(tracks, "Wizard", ability, { multiclass: false }));
   assert.throws(() => advanceClass(tracks, "Wizard", ability, { ...allowed, allowedClasses: ["Fighter", "Wizard"] }));
   assert.throws(() => advanceClass(tracks, "Wizard", ability, { ...allowed, allowedClasses: ["Fighter", "Monk"] }));

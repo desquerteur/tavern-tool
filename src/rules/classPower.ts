@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+import { term } from "../i18n/terms";
 import type { Character } from "../lib/types";
 
 // SRD 5.2.1: Blessed Strikes (7/14) and Elemental Fury (7/15).
@@ -36,18 +38,26 @@ export function powerDescription(className: string, level: number, choice: strin
   const power = powerOf(className);
   if (!power || !powerOptions("5e-2024", className, level).includes(choice)) return "";
   const improved = level >= power.improved;
+  const cleric = className === "Cleric";
   if (choice === potent) {
-    const base = "Addiere deinen Weisheitsmodifikator zum Schaden deiner " + className + "-Cantrips.";
+    const base = tr(
+      `Addiere deinen Weisheitsmodifikator zum Schaden deiner ${cleric ? "Kleriker" : "Druiden"}-Zaubertricks.`,
+      `Add your Wisdom modifier to the damage of your ${className} cantrips.`);
     if (!improved) return base;
-    return base + (className === "Cleric"
-      ? " Verletzt du so eine Kreatur, kannst du dir oder einer anderen Kreatur innerhalb von 60 ft temporäre Trefferpunkte in Höhe deines doppelten Weisheitsmodifikators geben."
-      : " Druid-Cantrips mit mindestens 10 ft Reichweite erhalten 300 ft zusätzliche Reichweite.");
+    return base + (cleric
+      ? tr(" Verletzt du so eine Kreatur, kannst du dir oder einer anderen Kreatur innerhalb von 60 Fuß temporäre Trefferpunkte in Höhe deines doppelten Weisheitsmodifikators geben.",
+        " When you damage a creature this way, you can give yourself or another creature within 60 ft temporary hit points equal to twice your Wisdom modifier.")
+      : tr(" Druiden-Zaubertricks mit mindestens 10 Fuß Reichweite erhalten 300 Fuß zusätzliche Reichweite.",
+        " Druid cantrips with a range of at least 10 ft gain an extra 300 ft of range."));
   }
-  const dice = improved ? "2d8" : "1d8";
-  const hit = className === "Cleric" ? "mit einer Waffe" : "mit einer Waffe oder einem Tierangriff in Wild Shape";
-  const types = className === "Cleric" ? "Necrotic oder Radiant" : "Cold, Fire, Lightning oder Thunder";
-  return "Einmal in jedem deiner Züge: Triffst du eine Kreatur " + hit + ", kannst du zusätzlich " + dice
-    + " Schaden verursachen. Wähle beim Treffer: " + types + ".";
+  const dice = improved ? 2 : 1;
+  const hit = cleric ? tr("mit einer Waffe", "with a weapon")
+    : tr("mit einer Waffe oder einem Tierangriff in Tiergestalt", "with a weapon or a beast’s attack in Wild Shape");
+  const types = cleric ? tr("nekrotisch oder gleißend", "necrotic or radiant")
+    : tr("Kälte, Feuer, Blitz oder Schall", "cold, fire, lightning, or thunder");
+  return tr(
+    `Einmal in jedem deiner Züge: Triffst du eine Kreatur ${hit}, kannst du zusätzlich ${dice}W8 Schaden verursachen. Wähle beim Treffer: ${types}.`,
+    `Once on each of your turns, when you hit a creature ${hit}, you can deal an extra ${dice}d8 damage. Choose the damage type on a hit: ${types}.`);
 }
 
 /** Validate each feature list separately on retry and approval. A rebuild may drop
@@ -58,7 +68,7 @@ export function checkPowers(id: string, current: Character, after: Character, ad
     const before = current.progression?.levels[cls] ?? (current.className === cls ? current.level : 0);
     const previous = current.className === cls ? current.features : current.progression?.secondary[cls]?.features;
     const features = (after.className === cls ? after.features : after.progression?.secondary[cls]?.features) ?? [];
-    if (!Array.isArray(features) || features.some(f => typeof f !== "string")) throw new Error("Ungültige Klassenmerkmale.");
+    if (!Array.isArray(features) || features.some(f => typeof f !== "string")) throw new Error(tr("Ungültige Klassenmerkmale.", "Invalid class features."));
     const original = powerFor(id, cls, before, previous);
     const selected = powerFor(id, cls, level, features);
     const eligible = powerOptions(id, cls, level).length > 0;
@@ -66,7 +76,10 @@ export function checkPowers(id: string, current: Character, after: Character, ad
       || (eligible && before < 7 && !selected)
       || (eligible && original && selected !== original)
       || (advancing && advancing !== cls && selected !== original)) {
-      throw new Error((powerTitle(cls) ?? cls) + ": Wähle genau eine gültige Option und behalte eine bereits getroffene Wahl bei.");
+      const title = powerTitle(cls);
+      throw new Error((title ? term(title) : cls) + ": " + tr(
+        "Wähle genau eine gültige Option und behalte eine bereits getroffene Wahl bei.",
+        "Choose exactly one valid option and keep any choice already made."));
     }
   }
 }

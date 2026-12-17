@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../src/i18n/locale.ts";
 import { loadRules } from "../src/rules/index.ts";
 import { checkInvocationAdvance, invocationDraft, invocationProblem, withInvocations, canReplaceInvocation } from "../src/rules/invocations.ts";
 import { checkSkilled, lessonInput, LESSON_SKILLED, skilledOptions, skilledTraining } from "../src/rules/skilled.ts";
@@ -61,18 +62,24 @@ test("advancing can complete an old grant but cannot silently retarget it; remov
   assert(!skilledTraining(r, hero(replaced)).skills.includes("Nature"));
 });
 
-test("Expertise on another class blocks losing the sole source of proficiency", () => {
+test("Expertise on another class blocks losing the sole source of proficiency", ctx => {
   const mixed: Character = { ...hero(), level: 3, progression: { order: ["Warlock", "Rogue"],
     last: "Rogue", levels: { Warlock: 2, Rogue: 1 }, secondary: {
       Rogue: { features: [], spells: [], skill: "History", expertise: ["Arcana", "History"] },
     } } };
   const warlockStep = classAdvance(r, mixed, "Warlock", { multiclass: true });
   const patch = warlockStep.finish({ level: 3, features: replaced }, {});
-  const lock = lessonInput(r, mixed);
-  assert.match(lock.trainingLock!, /Arcana/);
-  assert(!canReplaceInvocation({ ...input, ...lock, previous: tags }, LESSON_SKILLED));
-  assert.throws(() => checkSkilled(r, mixed, { ...mixed, ...patch }, "advance"), /Expertise/);
-  assert.throws(() => checkInvocationAdvance(r, mixed, patch), /Expertise/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    const lock = lessonInput(r, mixed);
+    assert.match(lock.trainingLock!,
+      locale === "de" ? /Expertise benötigt diese Übung: Arkane Kunde/ : /Expertise requires this proficiency: Arcana/);
+    assert(!canReplaceInvocation({ ...input, ...lock, previous: tags }, LESSON_SKILLED));
+    assert.throws(() => checkSkilled(r, mixed, { ...mixed, ...patch }, "advance"), /Expertise/);
+    assert.throws(() => checkInvocationAdvance(r, mixed, patch), /Expertise/);
+  }
   const alsoTrained = { ...mixed, skillProficiencies: ["Deception", "Arcana"] };
   assert.equal(lessonInput(r, alsoTrained).trainingLock, undefined);
   checkSkilled(r, alsoTrained, { ...alsoTrained, ...patch }, "advance");
@@ -91,14 +98,20 @@ test("secondary Warlock benefits cannot be swapped during a starter-class level"
   assert.throws(() => checkSkilled(r, mixed, { ...mixed, ...patch }, "advance"));
 });
 
-test("DM approvals recheck training even if invocation tags did not change", () => {
+test("DM approvals recheck training even if invocation tags did not change", ctx => {
   const approve = (changes: Record<string, unknown>, c = hero()) => {
     const pendingEdit = { at: 1, by: "hero", changes };
     return pendingEditFields({ ...c, pendingEdit }, pendingEdit, "hero", r);
   };
-  assert.throws(() => approve({ skillProficiencies: ["Arcana"] }), /Skilled/);
-  assert.throws(() => approve({ background: "Sage" }), /Skilled/);
-  assert.throws(() => approve({ humanOriginFeat: { feat: "Skilled", skills: ["History"], tools: ["Drum", "Horn"] } }), /Skilled/);
-  assert.throws(() => approve({ features: bare }), /Skilled/);
+  const previous = localeStore.get();
+  ctx.after(() => localeStore.choose(previous));
+  for (const locale of ["de", "en", "de"] as const) {
+    localeStore.choose(locale);
+    const problem = locale === "de" ? /drei Übungen für „Begabt“/ : /three proficiencies for Skilled/;
+    assert.throws(() => approve({ skillProficiencies: ["Arcana"] }), problem);
+    assert.throws(() => approve({ background: "Sage" }), problem);
+    assert.throws(() => approve({ humanOriginFeat: { feat: "Skilled", skills: ["History"], tools: ["Drum", "Horn"] } }), problem);
+    assert.throws(() => approve({ features: bare }), problem);
+  }
   assert.deepEqual(approve({ features: tags }, hero(bare)).features, tags);
 });

@@ -1,8 +1,13 @@
 import { useConfirm } from "../components/useConfirm";
 import ItemRequest from "../components/ItemRequest";
+import { getLocale, tr } from "../i18n/locale";
+import { itemHistory } from "../i18n/history";
+import { term } from "../i18n/terms";
+import { itemText } from "../i18n/reference";
+import { equipmentLabel } from "../i18n/itemLabels";
 import { statLine } from "../lib/itemStats";
 // Inventory tab of the character sheet: structured items (SRD presets and custom items) with
-// equip / attunement, the SRD picker ("Aus Regelwerk hinzufügen"), the custom item editor with
+// equip / attunement, the SRD picker, the custom item editor with
 // effects, and the legacy free-text equipment lines.
 import { useMemo, useState, type ReactNode } from "react";
 import {
@@ -25,16 +30,67 @@ const ARMOR_TYPES: { id: ItemArmor["type"]; label: string }[] = [
 ];
 const ICON: Record<ItemCategory, string> = { weapon: "⚔", armor: "🛡", gear: "•", tool: "⚒", magic: "✦" };
 
-export function effectText(e: ItemEffect): string {
+function variantLabel(label: string, edition: Ruleset) {
+  // The Ioun Stone variants are not skills or fighting styles with the same names.
+  switch (label) {
+    case "Agility": return tr("Agilität", label);
+    case "Fortitude": return tr("Standhaftigkeit", label);
+    case "Insight": return tr("Erkenntnis", label);
+    case "Intellect": return tr("Verstand", label);
+    case "Leadership": return tr("Führungskraft", label);
+    case "Protection": return tr("Schutz", label);
+    default: return term(label, edition);
+  }
+}
+
+/** Translate generated names only. A renamed or custom item keeps the player's text. */
+export function inventoryName(item: Pick<InventoryItem, "name" | "srd" | "base" | "variant" | "magicBonus">, edition: Ruleset, catalog?: ItemCatalog): string {
+  if (!item.srd || getLocale() === "en") return item.name;
+  const entry = catalog?.items.find(e => e.id === item.srd);
+  if (!entry) return item.name;
+  const name = entry.name.replace(/,? \+1, \+2, or \+3$/i, "");
+  const base = catalog?.items.find(e => e.id === item.base);
+  const variant = magicRule(edition, entry.id)?.variants?.find(v => v.key === item.variant);
+  const variantName = variant && !variant.key.startsWith("+") ? variant.label : "";
+  const format = (title: string, option: string, weapon?: string) =>
+    [title, option && "(" + option + ")", item.magicBonus && "+" + item.magicBonus, weapon && "(" + weapon + ")"].filter(Boolean).join(" ");
+  if (item.name !== format(name, variantName, base?.name)) {
+    const overrides: Record<string, string[]> = {
+      quarterstaff: ["Quarterstaff (Druidic Focus)", "Quarterstaff (Arcane Focus)"],
+      arrows: ["Arrows (20)"], "druidic-focus": ["Druidic Focus (Sprig of Mistletoe)"],
+      "arcane-focus": ["Arcane Focus (Crystal)", "Arcane Focus (Orb)"],
+      book: ["Book (Occult Lore)", "Book (Prayers)", "Book (History)"], shield: ["Shield (wooden)"],
+    };
+    return overrides[item.srd]?.includes(item.name) ? term(item.name, edition) : item.name;
+  }
+  return format(itemText(entry, edition).name.replace(/,? \+1, \+2 (?:oder|und) \+3$/i, ""),
+    variantLabel(variantName, edition), base && itemText(base, edition).name);
+}
+
+export function effectCondition(when: string) {
+  switch (when) {
+    case "entflammt": return tr("entflammt", "while ablaze");
+    case "gegen Fiends und Undead": return tr("gegen Unholde und Untote", "against Fiends and Undead");
+    case "gegen Dragons": return tr("gegen Drachen", "against Dragons");
+    case "gegen Giants": return tr("gegen Riesen", "against Giants");
+    case "gegen Undead": return tr("gegen Untote", "against Undead");
+    case "geworfen": return tr("geworfen", "thrown");
+    case "Fernkampf (geworfen)": return tr("Fernkampf (geworfen)", "ranged (thrown)");
+    default: return when;
+  }
+}
+
+export function effectText(e: ItemEffect, generated = false): string {
   switch (e.kind) {
-    case "ability": return e.mode === "set" ? `${ABILITY_SHORT[e.ability]} wird ${e.value}` : `${ABILITY_SHORT[e.ability]} ${fmtMod(e.value)}${e.max ? ` (max ${e.max})` : ""}`;
-    case "ac": return `AC ${fmtMod(e.value)}${e.unarmored ? " (ohne Rüstung und Schild)" : ""}`;
-    case "save": return `Saving Throws ${e.ability ? ABILITY_SHORT[e.ability] + " " : ""}${fmtMod(e.value)}`;
-    case "check": return `Attributswürfe ${fmtMod(e.value)}`;
-    case "attack": return `Angriff ${fmtMod(e.value)}`;
-    case "damage": return `Schaden ${fmtMod(e.value)}`;
-    case "extraDamage": return `+${e.dice} ${e.type || "Waffenschaden"}${e.when ? ` (${e.when})` : ""}`;
-    case "critDamage": return `Kritisch: +${e.dice} ${e.type || "Waffenschaden"}`;
+    case "ability": return e.mode === "set" ? `${term(ABILITY_SHORT[e.ability])} ${tr("wird", "set to")} ${e.value}`
+      : `${term(ABILITY_SHORT[e.ability])} ${fmtMod(e.value)}${e.max ? ` (max. ${e.max})` : ""}`;
+    case "ac": return `${tr("RK", "AC")} ${fmtMod(e.value)}${e.unarmored ? tr(" (ohne Rüstung und Schild)", " (without armor or shield)") : ""}`;
+    case "save": return `${tr("Rettungswürfe", "Saving throws")} ${e.ability ? term(ABILITY_SHORT[e.ability]) + " " : ""}${fmtMod(e.value)}`;
+    case "check": return `${tr("Attributswürfe", "Ability checks")} ${fmtMod(e.value)}`;
+    case "attack": return `${tr("Angriff", "Attack")} ${fmtMod(e.value)}`;
+    case "damage": return `${tr("Schaden", "Damage")} ${fmtMod(e.value)}`;
+    case "extraDamage": return `+${e.dice} ${term(e.type) || tr("Waffenschaden", "weapon damage")}${e.when ? ` (${generated ? effectCondition(e.when) : e.when})` : ""}`;
+    case "critDamage": return `${tr("Kritisch", "Critical hit")}: +${e.dice} ${term(e.type) || tr("Waffenschaden", "weapon damage")}`;
   }
 }
 
@@ -48,6 +104,7 @@ interface Props {
   needCatalog: () => void;
   canEdit: boolean;
   /** Icon of a free-text line (weapon/armor recognised by the sheet). */
+  legacyName?: (line: string) => string;
   legacyIcon?: (line: string) => string;
   /** AC summary line from the sheet. */
   acLine?: ReactNode;
@@ -57,13 +114,13 @@ interface Props {
   onBoth: (items: InventoryItem[], legacy: string[], summary?: string) => void;
 }
 
-export default function Inventory({ edition, items, legacy, catalog, needCatalog, canEdit, legacyIcon, acLine, onItems, onLegacy, onBoth }: Props) {
+export default function Inventory({ edition, items, legacy, catalog, needCatalog, canEdit, legacyName, legacyIcon, acLine, onItems, onLegacy, onBoth }: Props) {
   const ask = useConfirm([edition, items, canEdit]);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | "new">();
   const [open, setOpen] = useState<string>();
   const [newLine, setNewLine] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"" | "attunement" | "capacity">("");
   const attuned = items.filter((i) => i.attuned).length;
   const full = items.length >= MAX_ITEMS;
   const byId = useMemo(() => new Map(catalog?.items.map((i) => [i.id, i])), [catalog]);
@@ -73,7 +130,7 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
 
   const toggleEquip = (item: InventoryItem) => {
     setError("");
-    if (item.equipped) { update(item.id, { equipped: undefined, attuned: undefined }, `${item.name} abgelegt`); return; }
+    if (item.equipped) { update(item.id, { equipped: undefined, attuned: undefined }, itemHistory("unequip", [item])); return; }
     // One body armor and one shield at a time.
     const slot = item.armor ? (item.armor.type === "shield" ? "shield" : "body") : undefined;
     const next = items.map((i) => {
@@ -81,20 +138,20 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
       if (slot && i.equipped && i.armor && (i.armor.type === "shield" ? "shield" : "body") === slot) return clean({ ...i, equipped: undefined });
       return i;
     });
-    onItems(next, `${item.name} angelegt`);
+    onItems(next, itemHistory("equip", [item]));
   };
   const toggleAttune = (item: InventoryItem) => {
     setError("");
-    if (!item.attuned && attuned >= MAX_ATTUNED) { setError(`Höchstens ${MAX_ATTUNED} eingestimmte Gegenstände – löse zuerst eine Einstimmung.`); return; }
+    if (!item.attuned && attuned >= MAX_ATTUNED) { setError("attunement"); return; }
     update(item.id, { attuned: item.attuned ? undefined : true, ...(!item.attuned && { equipped: true }) },
-      `${item.name} ${item.attuned ? "nicht mehr eingestimmt" : "eingestimmt"}`);
+      itemHistory(item.attuned ? "unattune" : "attune", [item]));
   };
-  const remove = async (item: InventoryItem) => {
-    if (!await ask("Entfernen", `„${item.name}“ aus dem Inventar entfernen?`, true)) return;
-    onItems(items.filter((i) => i.id !== item.id), `${item.name} entfernt`);
+  const remove = async (item: InventoryItem, name: string) => {
+    if (!await ask(tr("Entfernen", "Remove"), tr(`„${name}“ aus dem Inventar entfernen?`, `Remove “${name}” from your inventory?`), true)) return;
+    onItems(items.filter((i) => i.id !== item.id), itemHistory("remove", [item]));
   };
   const add = (list: InventoryItem[], summary: string) => {
-    if (items.length + list.length > MAX_ITEMS) { setError(`Höchstens ${MAX_ITEMS} Gegenstände.`); return false; }
+    if (items.length + list.length > MAX_ITEMS) { setError("capacity"); return false; }
     // Equipping a new armor/shield takes off the old one.
     let next = items;
     for (const item of list) {
@@ -127,7 +184,7 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
       return false;
     });
     if (!made.length) return;
-    if (items.length + made.length > MAX_ITEMS) { setError(`Höchstens ${MAX_ITEMS} Gegenstände.`); return; }
+    if (items.length + made.length > MAX_ITEMS) { setError("capacity"); return; }
     // Starting equipment: equip the best body armor and one shield only.
     let body = false, shield = false;
     for (const it of [...made].sort((a, b) => (b.armor?.ac ?? 0) - (a.armor?.ac ?? 0))) {
@@ -136,56 +193,60 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
       if ((isShield && shield) || (!isShield && body) || items.some((i) => i.equipped && i.armor && (i.armor.type === "shield") === isShield)) delete it.equipped;
       if (isShield) shield = true; else body = true;
     }
-    onBoth([...items, ...made], rest, `Ausrüstung übernommen: ${made.map((i) => i.name).join(", ")}`);
+    onBoth([...items, ...made], rest, itemHistory("convert", made));
   };
   const convertible = catalog ? legacy.map((line, i) => (matchLegacy(line) ? i : -1)).filter((i) => i >= 0) : [];
 
   return (
     <div className="sh-panel inv">
       <div className="inv-head">
-        <h4 className="sh-sub">Ausrüstung</h4>
-        {items.some((i) => i.attunement) && <span className={`inv-attune-count ${attuned >= MAX_ATTUNED ? "full" : ""}`}>Eingestimmt {attuned}/{MAX_ATTUNED}</span>}
+        <h4 className="sh-sub">{tr("Ausrüstung", "Equipment")}</h4>
+        {items.some((i) => i.attunement) && <span className={`inv-attune-count ${attuned >= MAX_ATTUNED ? "full" : ""}`}>{tr("Eingestimmt", "Attuned")} {attuned}/{MAX_ATTUNED}</span>}
       </div>
       {acLine}
       {canEdit && (
         <div className="inv-actions">
-          <button className="primary" disabled={full} onClick={() => { needCatalog(); setPicker(true); }}>+ Aus Regelwerk</button>
-          <button disabled={full} onClick={() => setEditing("new")}>+ Eigener Gegenstand</button>
+          <button className="primary" disabled={full} onClick={() => { needCatalog(); setPicker(true); }}>{tr("+ Aus Regelwerk", "+ From the rules")}</button>
+          <button disabled={full} onClick={() => setEditing("new")}>{tr("+ Eigener Gegenstand", "+ Custom item")}</button>
         </div>
       )}
-      {error && <p className="inv-error" role="alert">{error}</p>}
-      {items.length === 0 && legacy.length === 0 && <p className="muted">Keine Gegenstände.</p>}
+      {error && <p className="inv-error" role="alert">{error === "capacity"
+        ? tr(`Höchstens ${MAX_ITEMS} Gegenstände.`, `Maximum of ${MAX_ITEMS} items.`)
+        : tr(`Höchstens ${MAX_ATTUNED} eingestimmte Gegenstände – löse zuerst eine Einstimmung.`, `You can attune to at most ${MAX_ATTUNED} items. End an attunement first.`)}</p>}
+      {items.length === 0 && legacy.length === 0 && <p className="muted">{tr("Keine Gegenstände.", "No items.")}</p>}
       <ul className="inv-list">
         {items.map((item) => {
           const fx = itemEffects(edition, item);
           const active = isActive(item);
-          const srd = item.srd ? byId.get(item.srd) : undefined;
+          const entry = item.srd ? byId.get(item.srd) : undefined;
+          const srd = entry && itemText(entry, edition);
+          const name = inventoryName(item, edition, catalog);
           const expanded = open === item.id;
           return (
             <li key={item.id} className={`inv-item ${item.equipped ? "equipped" : ""}`}>
               <div className="inv-row">
                 <span className="inv-ico" aria-hidden>{ICON[item.category]}</span>
                 <button className="inv-name" aria-expanded={expanded} onClick={() => { setOpen(expanded ? undefined : item.id); if (item.srd) needCatalog(); }}>
-                  <strong>{item.name}{item.qty > 1 && <span className="inv-qty"> ×{item.qty}</span>}
-                    {!item.srd && <span className="sh-badge hb" title="Eigener Gegenstand">Eigen</span>}</strong>
-                  <small>{statLine(item, edition, false) || (item.category === "tool" ? "Werkzeug" : item.category === "gear" ? "Ausrüstung" : "")}</small>
+                  <strong>{name}{item.qty > 1 && <span className="inv-qty"> ×{item.qty}</span>}
+                    {!item.srd && <span className="sh-badge hb" title={tr("Eigener Gegenstand", "Custom item")}>{tr("Eigen", "Custom")}</span>}</strong>
+                  <small>{statLine(item, edition, false) || (item.category === "tool" ? tr("Werkzeug", "Tool") : item.category === "gear" ? tr("Ausrüstung", "Equipment") : "")}</small>
                 </button>
                 {canEdit && canEquip(item) && (
                   <button className={`inv-toggle ${item.equipped ? "on" : ""}`} aria-pressed={!!item.equipped} onClick={() => toggleEquip(item)}
-                    title={item.equipped ? "Ablegen" : "Anlegen"}>{item.equipped ? "✓ Angelegt" : "Anlegen"}</button>
+                    title={item.equipped ? tr("Ablegen", "Unequip") : tr("Anlegen", "Equip")}>{item.equipped ? tr("✓ Angelegt", "✓ Equipped") : tr("Anlegen", "Equip")}</button>
                 )}
                 {!canEdit && item.equipped && <span className="inv-toggle on">✓</span>}
               </div>
               {item.attunement && (
                 <div className="inv-sub">
                   {canEdit ? <button className={`inv-toggle sm ${item.attuned ? "on" : ""}`} aria-pressed={!!item.attuned} onClick={() => toggleAttune(item)}>
-                    {item.attuned ? "✦ Eingestimmt" : "Einstimmen"}</button> : item.attuned && <span className="inv-toggle sm on">✦ Eingestimmt</span>}
-                  {item.equipped && !item.attuned && <small className="muted">Ohne Einstimmung keine magische Wirkung.</small>}
+                    {item.attuned ? tr("✦ Eingestimmt", "✦ Attuned") : tr("Einstimmen", "Attune")}</button> : item.attuned && <span className="inv-toggle sm on">{tr("✦ Eingestimmt", "✦ Attuned")}</span>}
+                  {item.equipped && !item.attuned && <small className="muted">{tr("Ohne Einstimmung keine magische Wirkung.", "No magical effect until attuned.")}</small>}
                 </div>
               )}
               {fx.length > 0 && (
                 <div className={`inv-effects ${active ? "on" : ""}`}>
-                  {fx.map((e, i) => <span key={i} className="chip" title={active ? "Aktiv" : "Wirkt nur angelegt" + (item.attunement ? " und eingestimmt" : "")}>{effectText(e)}</span>)}
+                  {fx.map((e, i) => <span key={i} className="chip" title={active ? tr("Aktiv", "Active") : item.attunement ? tr("Wirkt nur angelegt und eingestimmt", "Requires equipment and attunement") : tr("Wirkt nur angelegt", "Only active while equipped")}>{effectText(e, !item.effects?.includes(e))}</span>)}
                 </div>
               )}
               {expanded && (
@@ -196,12 +257,12 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
                   {item.srd && <small className="muted">{catalog?.source ?? (edition === "5e-2014" ? "SRD 5.1" : "SRD 5.2.1")}, CC-BY-4.0.</small>}
                   {canEdit && (
                     <div className="inv-detail-actions">
-                      <label className="inv-qty-edit">Anzahl
+                      <label className="inv-qty-edit">{tr("Anzahl", "Quantity")}
                         <input type="number" min={1} max={999} inputMode="numeric" value={item.qty}
                           onChange={(e) => update(item.id, { qty: Math.max(1, Math.min(999, Math.floor(Number(e.target.value) || 1))) })} />
                       </label>
-                      <button onClick={() => setEditing(item)}>{item.srd ? "Effekte & Notizen" : "Bearbeiten"}</button>
-                      <button className="danger" onClick={() => remove(item)}>Entfernen</button>
+                      <button onClick={() => setEditing(item)}>{item.srd ? tr("Effekte & Notizen", "Effects & notes") : tr("Bearbeiten", "Edit")}</button>
+                      <button className="danger" onClick={() => remove(item, name)}>{tr("Entfernen", "Remove")}</button>
                     </div>
                   )}
                 </div>
@@ -213,18 +274,19 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
 
       {legacy.length > 0 && (
         <>
-          <h4 className="sh-sub">Weitere Gegenstände (Freitext)</h4>
+          <h4 className="sh-sub">{tr("Weitere Gegenstände (Freitext)", "Other items (free text)")}</h4>
           {canEdit && catalog && convertible.length > 0 && (
-            <button className="inv-convert-all" onClick={() => convert(convertible)}>⇄ {convertible.length} als SRD-Gegenstände übernehmen (anlegbar)</button>
+            <button className="inv-convert-all" onClick={() => convert(convertible)}>⇄ {tr(`${convertible.length} als SRD-Gegenstände übernehmen (anlegbar)`, `Convert ${convertible.length} to equippable SRD items`)}</button>
           )}
-          {legacy.map((line, i) => (
-            <div key={`${line}-${i}`} className="sh-item">
+          {legacy.map((line, i) => {
+            const label = legacyName?.(line) ?? line;
+            return <div key={`${line}-${i}`} className="sh-item">
               <span className="sh-item-ico" aria-hidden>{legacyIcon?.(line) ?? "•"}</span>
-              <span className="sh-item-name">{line}</span>
-              {canEdit && convertible.includes(i) && <button className="sh-mini" title="Als SRD-Gegenstand übernehmen" onClick={() => convert([i])}>⇄</button>}
-              {canEdit && <button className="sh-x" aria-label={`${line} entfernen`} onClick={() => onLegacy(legacy.filter((_, x) => x !== i))}>×</button>}
-            </div>
-          ))}
+              <span className="sh-item-name">{label}</span>
+              {canEdit && convertible.includes(i) && <button className="sh-mini" title={tr("Als SRD-Gegenstand übernehmen", "Convert to an SRD item")} onClick={() => convert([i])}>⇄</button>}
+              {canEdit && <button className="sh-x" aria-label={tr(`${label} entfernen`, `Remove ${label}`)} onClick={() => onLegacy(legacy.filter((_, x) => x !== i))}>×</button>}
+            </div>;
+          })}
         </>
       )}
       {canEdit && (
@@ -234,22 +296,22 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
           if (line) onLegacy([...legacy, line]);
           setNewLine("");
         }}>
-          <input value={newLine} placeholder="Freitext-Gegenstand hinzufügen" onChange={(e) => setNewLine(e.target.value)} />
-          <button type="submit" aria-label="Freitext-Gegenstand hinzufügen">+</button>
+          <input value={newLine} placeholder={tr("Freitext-Gegenstand hinzufügen", "Add a free-text item")} onChange={(e) => setNewLine(e.target.value)} />
+          <button type="submit" aria-label={tr("Freitext-Gegenstand hinzufügen", "Add a free-text item")}>+</button>
         </form>
       )}
-      <small className="muted">Angelegte Rüstung und Schild zählen zur Armor Class, angelegte Waffen erscheinen unter Aktionen. Effekte wirken nur angelegt (und eingestimmt, falls nötig).</small>
+      <small className="muted">{tr("Angelegte Rüstung und Schilde zählen zur Rüstungsklasse, angelegte Waffen erscheinen unter Aktionen. Effekte wirken nur angelegt (und eingestimmt, falls nötig).", "Equipped armor and shields count toward Armor Class. Equipped weapons appear under Actions. Effects apply only while equipped (and attuned, if required).")}</small>
 
       {picker && (
         <ItemPicker edition={edition} catalog={catalog} attunedFull={attuned >= MAX_ATTUNED}
           onClose={() => setPicker(false)}
-          onAdd={(item) => { if (add([item], `${item.name} hinzugefügt${item.equipped ? " und angelegt" : ""}`)) setPicker(false); }} />
+          onAdd={(item) => { if (add([item], itemHistory(item.equipped ? "wear" : "add", [item]))) setPicker(false); }} />
       )}
       {editing && (
-        <ItemEditor edition={edition} item={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)}
+        <ItemEditor edition={edition} catalog={catalog} item={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)}
           onSave={(item) => {
-            if (editing === "new") { if (add([item], `Eigener Gegenstand: ${item.name}`)) setEditing(undefined); return; }
-            onItems(items.map((i) => (i.id === item.id ? item : i)), `${item.name} bearbeitet`);
+            if (editing === "new") { if (add([item], itemHistory("custom", [item]))) setEditing(undefined); return; }
+            onItems(items.map((i) => (i.id === item.id ? item : i)), itemHistory("edit", [item]));
             setEditing(undefined);
           }} />
       )}
@@ -271,45 +333,48 @@ function ItemPicker({ edition, catalog, attunedFull, onClose, onAdd }: {
   const [cat, setCat] = useState<ItemCategory | "all">("all");
   const [limit, setLimit] = useState(60);
   const [pick, setPick] = useState<SrdItem>();
+  const locale = getLocale();
   const list = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (catalog?.items ?? []).filter((i) => (cat === "all" || i.category === cat)
-      && (!q || i.name.toLowerCase().includes(q) || (i.magic?.type.toLowerCase().includes(q) ?? false)));
-  }, [catalog, query, cat]);
+    const q = query.trim().toLocaleLowerCase(locale);
+    return (catalog?.items ?? []).filter(i => cat === "all" || i.category === cat)
+      .map(entry => ({ entry, display: itemText(entry, edition) }))
+      .filter(({ entry, display }) => !q || [entry.name, entry.magic?.type, display.name, display.magic?.type]
+        .some(value => value?.toLocaleLowerCase(locale).includes(q)));
+  }, [catalog, query, cat, edition, locale]);
 
   return (
     <div className="sh-sheet-backdrop" onClick={onClose}>
       <div className="sh-sheet tall inv-picker" role="dialog" aria-modal="true" aria-labelledby="inv-picker-title" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="sh-sheet-head">
-          <h3 id="inv-picker-title">{pick ? pick.name : "Aus Regelwerk hinzufügen"}</h3>
-          <button className="sh-x" aria-label="Schließen" onClick={onClose}>×</button>
+          <h3 id="inv-picker-title">{pick ? itemText(pick, edition).name : tr("Aus Regelwerk hinzufügen", "Add from the rules")}</h3>
+          <button className="sh-x" aria-label={tr("Schließen", "Close")} onClick={onClose}>×</button>
         </div>
         {pick ? <PickDetail edition={edition} entry={pick} catalog={catalog!} attunedFull={attunedFull} onBack={() => setPick(undefined)} onAdd={onAdd} /> : <>
-          <input type="search" value={query} placeholder="Suchen (z. B. Longsword, Chain Mail, Ring)" aria-label="Gegenstände suchen"
+          <input type="search" value={query} placeholder={tr("Suche (z. B. Langschwert, Kettenpanzer, Ring)", "Search (e.g. Longsword, Chain Mail, Ring)")} aria-label={tr("Gegenstände suchen", "Search items")}
             onChange={(e) => { setQuery(e.target.value); setLimit(60); }} autoFocus />
-          <div className="inv-cats" role="tablist" aria-label="Kategorie">
-            {[{ id: "all" as const, label: "Alle" }, ...ITEM_CATEGORIES].map((c) => (
+          <div className="inv-cats" role="tablist" aria-label={tr("Kategorie", "Category")}>
+            {[{ id: "all" as const, label: tr("Alle", "All") }, ...ITEM_CATEGORIES].map((c) => (
               <button key={c.id} role="tab" aria-selected={cat === c.id} className={`inv-cat ${cat === c.id ? "on" : ""}`}
                 onClick={() => { setCat(c.id); setLimit(60); }}>{c.label}</button>
             ))}
           </div>
           <ItemRequest edition={edition} query={query} />
-          {!catalog ? <p className="muted" role="status">Lädt SRD-Gegenstände…</p> : (
+          {!catalog ? <p className="muted" role="status">{tr("Lädt SRD-Gegenstände…", "Loading SRD items…")}</p> : (
             <>
-              <small className="muted">{list.length} Gegenstände · {catalog.source}</small>
+              <small className="muted">{list.length} {list.length === 1 ? tr("Gegenstand", "item") : tr("Gegenstände", "items")} · {catalog.source}</small>
               <ul className="inv-results">
-                {list.slice(0, limit).map((i) => (
+                {list.slice(0, limit).map(({ entry: i, display }) => (
                   <li key={i.id}>
                     <button className="inv-result" onClick={() => setPick(i)}>
                       <span className="inv-ico" aria-hidden>{ICON[i.category]}</span>
-                      <span className="inv-result-main"><strong>{i.name}</strong><small>{statLine(i, edition) || i.magic?.type}</small></span>
+                      <span className="inv-result-main"><strong>{display.name}</strong><small>{statLine(i, edition) || display.magic?.type}</small></span>
                       <span aria-hidden className="inv-chev">›</span>
                     </button>
                   </li>
                 ))}
               </ul>
-              {list.length > limit && <button onClick={() => setLimit((l) => l + 60)}>Mehr anzeigen ({list.length - limit})</button>}
+              {list.length > limit && <button onClick={() => setLimit((l) => l + 60)}>{tr("Mehr anzeigen", "Show more")} ({list.length - limit})</button>}
               <small className="muted">{catalog.attribution}</small>
             </>
           )}
@@ -323,6 +388,7 @@ function PickDetail({ edition, entry, catalog, attunedFull, onBack, onAdd }: {
   edition: Ruleset; entry: SrdItem; catalog: ItemCatalog; attunedFull: boolean; onBack: () => void; onAdd: (item: InventoryItem) => void;
 }) {
   const rule = magicRule(edition, entry.id);
+  const display = itemText(entry, edition);
   const bases = entry.category === "magic" ? baseOptions(edition, entry, catalog.items) : [];
   const [baseId, setBaseId] = useState(bases.length === 1 ? bases[0].id : "");
   const [variant, setVariant] = useState(rule?.variants?.[0]?.key ?? "");
@@ -334,36 +400,36 @@ function PickDetail({ edition, entry, catalog, attunedFull, onBack, onAdd }: {
   const equipable = draft ? canEquip(draft) : false;
   return (
     <div className="inv-pick-detail">
-      <button className="inv-back" onClick={onBack}>‹ Zurück zur Liste</button>
-      <p className="muted">{[entry.magic?.type, statLine(entry, edition)].filter(Boolean).join(" · ")}</p>
+      <button className="inv-back" onClick={onBack}>{tr("‹ Zurück zur Liste", "‹ Back to list")}</button>
+      <p className="muted">{[display.magic?.type, statLine(entry, edition)].filter(Boolean).join(" · ")}</p>
       {bases.length > 1 && (
-        <label className="inv-field">{bases[0].weapon ? "Grundwaffe" : "Grundrüstung"}
+        <label className="inv-field">{bases[0].weapon ? tr("Grundwaffe", "Base weapon") : tr("Grundrüstung", "Base armor")}
           <select value={baseId} onChange={(e) => setBaseId(e.target.value)}>
-            <option value="">– wählen –</option>
-            {bases.map((b) => <option key={b.id} value={b.id}>{b.name} · {statLine(b, edition, false)}</option>)}
+            <option value="">{tr("– wählen –", "– choose –")}</option>
+            {bases.map((b) => <option key={b.id} value={b.id}>{itemText(b, edition).name} · {statLine(b, edition, false)}</option>)}
           </select>
         </label>
       )}
       {rule?.variants && (
-        <label className="inv-field">Variante
+        <label className="inv-field">{tr("Variante", "Variant")}
           <select value={variant} onChange={(e) => setVariant(e.target.value)}>
-            {rule.variants.map((v) => <option key={v.key} value={v.key}>{v.label}{v.rarity ? ` (${v.rarity})` : ""}</option>)}
+            {rule.variants.map((v) => <option key={v.key} value={v.key}>{variantLabel(v.label, edition)}{v.rarity ? ` (${equipmentLabel(v.rarity)})` : ""}</option>)}
           </select>
         </label>
       )}
       {(entry.category === "gear" || entry.category === "weapon" || entry.category === "tool") && (
-        <label className="inv-field">Anzahl
+        <label className="inv-field">{tr("Anzahl", "Quantity")}
           <input type="number" min={1} max={999} inputMode="numeric" value={qty} onChange={(e) => setQty(Math.max(1, Math.min(999, Math.floor(Number(e.target.value) || 1))))} />
         </label>
       )}
-      {fx.length > 0 && <div className="inv-effects on">{fx.map((e, i) => <span key={i} className="chip">{effectText(e)}</span>)}</div>}
-      {entry.text && <p className="inv-text">{entry.text}</p>}
+      {fx.length > 0 && <div className="inv-effects on">{fx.map((e, i) => <span key={i} className="chip">{effectText(e, true)}</span>)}</div>}
+      {display.text && <p className="inv-text">{display.text}</p>}
       <div className="inv-pick-actions">
-        <button disabled={!draft} onClick={() => draft && onAdd(draft)}>Hinzufügen</button>
+        <button disabled={!draft} onClick={() => draft && onAdd(draft)}>{tr("Hinzufügen", "Add")}</button>
         {equipable && <button className="primary" disabled={!draft} onClick={() => draft && onAdd({ ...draft, equipped: true,
-          ...(draft.attunement && !attunedFull && { attuned: true }) })}>{draft?.attunement ? (attunedFull ? "Hinzufügen & anlegen" : "Anlegen & einstimmen") : "Hinzufügen & anlegen"}</button>}
+          ...(draft.attunement && !attunedFull && { attuned: true }) })}>{draft?.attunement ? (attunedFull ? tr("Hinzufügen & anlegen", "Add & equip") : tr("Anlegen & einstimmen", "Equip & attune")) : tr("Hinzufügen & anlegen", "Add & equip")}</button>}
       </div>
-      {draft?.attunement && attunedFull && <small className="muted">Bereits {MAX_ATTUNED} Gegenstände eingestimmt – Einstimmung später im Inventar.</small>}
+      {draft?.attunement && attunedFull && <small className="muted">{tr(`Bereits ${MAX_ATTUNED} Gegenstände eingestimmt – Einstimmung später im Inventar.`, `Already attuned to ${MAX_ATTUNED} items. Attune later in your inventory.`)}</small>}
       <small className="muted">{catalog.source}, CC-BY-4.0.</small>
     </div>
   );
@@ -374,13 +440,14 @@ function PickDetail({ edition, entry, catalog, attunedFull, onBack, onAdd }: {
 const emptyWeapon = (): ItemWeapon => ({ kind: "simple", ranged: false, dmg: "1d6", type: "Slashing", properties: [] });
 const emptyArmor = (): ItemArmor => ({ type: "light", ac: 11 });
 
-function ItemEditor({ edition, item, onClose, onSave }: {
+function ItemEditor({ edition, catalog, item, onClose, onSave }: {
+  catalog?: ItemCatalog;
   edition: Ruleset; item?: InventoryItem; onClose: () => void; onSave: (item: InventoryItem) => void;
 }) {
   const srd = !!item?.srd;
   const [d, setD] = useState<InventoryItem>(() => item ? JSON.parse(JSON.stringify(item))
     : { id: newItemId(), name: "", qty: 1, category: "weapon", weapon: emptyWeapon() });
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"" | "name" | "damage" | "extra">("");
   const set = (change: Partial<InventoryItem>) => setD((x) => ({ ...x, ...change }));
   const kind: "weapon" | "armor" | "gear" | "tool" | "magic" = d.category;
   const setKind = (k: ItemCategory) => set({ category: k, weapon: k === "weapon" ? d.weapon ?? emptyWeapon() : k === "magic" ? d.weapon : undefined,
@@ -390,9 +457,9 @@ function ItemEditor({ edition, item, onClose, onSave }: {
 
   const save = () => {
     const name = d.name.trim();
-    if (!name) { setError("Bitte einen Namen eingeben."); return; }
-    if (d.weapon && !srd && (!validDice(d.weapon.dmg) || (d.weapon.versatile && !validDice(d.weapon.versatile)))) { setError("Schadenswürfel wie 1d8 oder 2d6 angeben."); return; }
-    if (effects.some((e) => (e.kind === "extraDamage" || e.kind === "critDamage") && !validDice(e.dice))) { setError("Zusatzschaden wie 1d6 oder 2d8 angeben."); return; }
+    if (!name) { setError("name"); return; }
+    if (d.weapon && !srd && (!validDice(d.weapon.dmg) || (d.weapon.versatile && !validDice(d.weapon.versatile)))) { setError("damage"); return; }
+    if (effects.some((e) => (e.kind === "extraDamage" || e.kind === "critDamage") && !validDice(e.dice))) { setError("extra"); return; }
     const out: InventoryItem = clean({ ...d, name: name.slice(0, 80), notes: d.notes?.trim().slice(0, 500) || undefined,
       cost: d.cost?.trim().slice(0, 30) || undefined,
       weapon: d.weapon && { ...d.weapon, versatile: d.weapon.properties.includes("Versatile") ? d.weapon.versatile || undefined : undefined,
@@ -405,64 +472,66 @@ function ItemEditor({ edition, item, onClose, onSave }: {
       <div className="sh-sheet tall inv-editor" role="dialog" aria-modal="true" aria-labelledby="inv-editor-title" onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
         <div className="sh-sheet-head">
-          <h3 id="inv-editor-title">{srd ? d.name : item ? "Gegenstand bearbeiten" : "Eigener Gegenstand"}</h3>
-          <button className="sh-x" aria-label="Schließen" onClick={onClose}>×</button>
+          <h3 id="inv-editor-title">{srd ? inventoryName(d, edition, catalog) : item ? tr("Gegenstand bearbeiten", "Edit item") : tr("Eigener Gegenstand", "Custom item")}</h3>
+          <button className="sh-x" aria-label={tr("Schließen", "Close")} onClick={onClose}>×</button>
         </div>
         {!srd && <>
-          <label className="inv-field">Name<input value={d.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder="z. B. Drachenzahn-Klinge" /></label>
-          <div className="inv-cats" role="radiogroup" aria-label="Art">
+          <label className="inv-field">{tr("Name", "Name")}<input value={d.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} placeholder={tr("z. B. Drachenzahn-Klinge", "e.g. Dragonfang Blade")} /></label>
+          <div className="inv-cats" role="radiogroup" aria-label={tr("Art", "Type")}>
             {ITEM_CATEGORIES.map((c) => (
               <button key={c.id} type="button" role="radio" aria-checked={kind === c.id} className={`inv-cat ${kind === c.id ? "on" : ""}`} onClick={() => setKind(c.id)}>{c.label}</button>
             ))}
           </div>
           {kind === "magic" && (
             <div className="inv-grid">
-              <label className="inv-check"><input type="checkbox" checked={!!d.weapon} onChange={(e) => set({ weapon: e.target.checked ? emptyWeapon() : undefined, armor: undefined })} /> Ist eine Waffe</label>
-              <label className="inv-check"><input type="checkbox" checked={!!d.armor} onChange={(e) => set({ armor: e.target.checked ? emptyArmor() : undefined, weapon: undefined })} /> Ist Rüstung/Schild</label>
+              <label className="inv-check"><input type="checkbox" checked={!!d.weapon} onChange={(e) => set({ weapon: e.target.checked ? emptyWeapon() : undefined, armor: undefined })} />{tr(" Ist eine Waffe", " Is a weapon")}</label>
+              <label className="inv-check"><input type="checkbox" checked={!!d.armor} onChange={(e) => set({ armor: e.target.checked ? emptyArmor() : undefined, weapon: undefined })} />{tr(" Ist Rüstung/Schild", " Is armor or a shield")}</label>
             </div>
           )}
           {d.weapon && <WeaponFields w={d.weapon} onChange={(weapon) => set({ weapon })} edition={edition} />}
           {d.weapon && (
-            <label className="inv-check"><input type="checkbox" checked={d.proficient !== false} onChange={(e) => set({ proficient: e.target.checked ? undefined : false })} /> Geübt (Proficiency Bonus auf den Angriff)</label>
+            <label className="inv-check"><input type="checkbox" checked={d.proficient !== false} onChange={(e) => set({ proficient: e.target.checked ? undefined : false })} />{tr(" Geübt (Übungsbonus auf den Angriff)", " Proficient (add Proficiency Bonus to the attack)")}</label>
           )}
           {d.armor && <ArmorFields a={d.armor} onChange={(armor) => set({ armor })} />}
           {(d.weapon || d.armor) && (
-            <label className="inv-field">Magischer Bonus ({d.weapon ? "Angriff und Schaden" : "AC"})
+            <label className="inv-field">{d.weapon ? tr("Magischer Bonus (Angriff und Schaden)", "Magic bonus (attack and damage)") : tr("Magischer Bonus (RK)", "Magic bonus (AC)")}
               <input type="number" min={0} max={5} inputMode="numeric" value={d.magicBonus ?? 0} onChange={(e) => set({ magicBonus: clamp(e.target.value, 0, 5) || undefined })} />
             </label>
           )}
           <div className="inv-grid">
-            <label className="inv-field">Preis<input value={d.cost ?? ""} maxLength={30} placeholder="z. B. 50 GP" onChange={(e) => set({ cost: e.target.value })} /></label>
-            <label className="inv-field">Gewicht (lb.)<input type="number" min={0} max={2000} step={0.5} inputMode="decimal" value={d.weight ?? ""}
+            <label className="inv-field">{tr("Preis", "Cost")}<input value={d.cost ?? ""} maxLength={30} placeholder={tr("z. B. 50 GM", "e.g. 50 GP")} onChange={(e) => set({ cost: e.target.value })} /></label>
+            <label className="inv-field">{tr("Gewicht (Pfund)", "Weight (lb.)")}<input type="number" min={0} max={2000} step={0.5} inputMode="decimal" value={d.weight ?? ""}
               onChange={(e) => set({ weight: e.target.value === "" ? undefined : Math.max(0, Math.min(2000, Number(e.target.value) || 0)) })} /></label>
-            <label className="inv-field">Anzahl<input type="number" min={1} max={999} inputMode="numeric" value={d.qty} onChange={(e) => set({ qty: Math.max(1, clamp(e.target.value, 1, 999)) })} /></label>
-            <label className="inv-field">Seltenheit<input value={d.rarity ?? ""} maxLength={30} placeholder="z. B. rare" onChange={(e) => set({ rarity: e.target.value || undefined })} /></label>
+            <label className="inv-field">{tr("Anzahl", "Quantity")}<input type="number" min={1} max={999} inputMode="numeric" value={d.qty} onChange={(e) => set({ qty: Math.max(1, clamp(e.target.value, 1, 999)) })} /></label>
+            <label className="inv-field">{tr("Seltenheit", "Rarity")}<input value={d.rarity ?? ""} maxLength={30} placeholder={tr("z. B. selten", "e.g. rare")} onChange={(e) => set({ rarity: e.target.value || undefined })} /></label>
           </div>
-          <label className="inv-check"><input type="checkbox" checked={!!d.attunement} onChange={(e) => set({ attunement: e.target.checked || undefined, attuned: e.target.checked ? d.attuned : undefined })} /> Benötigt Einstimmung (Attunement)</label>
+          <label className="inv-check"><input type="checkbox" checked={!!d.attunement} onChange={(e) => set({ attunement: e.target.checked || undefined, attuned: e.target.checked ? d.attuned : undefined })} />{tr(" Benötigt Einstimmung", " Requires attunement")}</label>
         </>}
 
         <fieldset className="inv-fx">
-          <legend>Effekte ({effects.length}/{MAX_EFFECTS})</legend>
-          <small className="muted">Wirken nur, solange der Gegenstand angelegt{d.attunement ? " und eingestimmt" : ""} ist.</small>
+          <legend>{tr("Effekte", "Effects")} ({effects.length}/{MAX_EFFECTS})</legend>
+          <small className="muted">{d.attunement ? tr("Wirken nur, solange der Gegenstand angelegt und eingestimmt ist.", "Active only while equipped and attuned.") : tr("Wirken nur, solange der Gegenstand angelegt ist.", "Active only while equipped.")}</small>
           {effects.map((e, i) => (
             <EffectRow key={i} effect={e} weapon={!!d.weapon} onChange={(next) => setEffects(effects.map((x, j) => (j === i ? next : x)))}
               onRemove={() => setEffects(effects.filter((_, j) => j !== i))} />
           ))}
           {effects.length < MAX_EFFECTS && (
-            <select value="" aria-label="Effekt hinzufügen" onChange={(e) => {
+            <select value="" aria-label={tr("Effekt hinzufügen", "Add effect")} onChange={(e) => {
               const k = e.target.value as ItemEffect["kind"];
               if (k) setEffects([...effects, defaultEffect(k)]);
             }}>
-              <option value="">+ Effekt hinzufügen</option>
+              <option value="">{tr("+ Effekt hinzufügen", "+ Add effect")}</option>
               {EFFECT_KINDS.filter((k) => d.weapon || !["attack", "damage", "extraDamage", "critDamage"].includes(k.id)).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
             </select>
           )}
         </fieldset>
-        <label className="inv-field">Notizen<textarea rows={3} maxLength={500} value={d.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} /></label>
-        {error && <p className="inv-error" role="alert">{error}</p>}
+        <label className="inv-field">{tr("Notizen", "Notes")}<textarea rows={3} maxLength={500} value={d.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} /></label>
+        {error && <p className="inv-error" role="alert">{error === "name" ? tr("Bitte einen Namen eingeben.", "Enter a name.")
+          : error === "damage" ? tr("Schadenswürfel wie 1d8 oder 2d6 angeben.", "Enter damage dice such as 1d8 or 2d6.")
+          : tr("Zusatzschaden wie 1d6 oder 2d8 angeben.", "Enter extra damage such as 1d6 or 2d8.")}</p>}
         <div className="inv-pick-actions">
-          <button onClick={onClose}>Abbrechen</button>
-          <button className="primary" onClick={save}>Speichern</button>
+          <button onClick={onClose}>{tr("Abbrechen", "Cancel")}</button>
+          <button className="primary" onClick={save}>{tr("Speichern", "Save")}</button>
         </div>
       </div>
     </div>
@@ -486,21 +555,21 @@ function WeaponFields({ w, onChange, edition }: { w: ItemWeapon; onChange: (w: I
   return (
     <div className="inv-sub-form">
       <div className="inv-grid">
-        <label className="inv-field">Schaden<input value={w.dmg} maxLength={20} placeholder="1d8" onChange={(e) => set({ dmg: e.target.value.replace(/\s/g, "") })} /></label>
-        <label className="inv-field">Schadensart<select value={w.type} onChange={(e) => set({ type: e.target.value })}>
-          {DAMAGE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
-        <label className="inv-field">Kategorie<select value={w.kind} onChange={(e) => set({ kind: e.target.value as ItemWeapon["kind"] })}>
-          <option value="simple">Simple</option><option value="martial">Martial</option></select></label>
-        <label className="inv-field">Angriff<select value={w.ranged ? "ranged" : "melee"} onChange={(e) => set({ ranged: e.target.value === "ranged" })}>
-          <option value="melee">Nahkampf</option><option value="ranged">Fernkampf</option></select></label>
+        <label className="inv-field">{tr("Schaden", "Damage")}<input value={w.dmg} maxLength={20} placeholder={tr("1d8", "1d8")} onChange={(e) => set({ dmg: e.target.value.replace(/\s/g, "") })} /></label>
+        <label className="inv-field">{tr("Schadensart", "Damage type")}<select value={w.type} onChange={(e) => set({ type: e.target.value })}>
+          {DAMAGE_TYPES.map((t) => <option key={t} value={t}>{term(t)}</option>)}</select></label>
+        <label className="inv-field">{tr("Kategorie", "Category")}<select value={w.kind} onChange={(e) => set({ kind: e.target.value as ItemWeapon["kind"] })}>
+          <option value="simple">{tr("Einfach", "Simple")}</option><option value="martial">{tr("Kriegswaffe", "Martial")}</option></select></label>
+        <label className="inv-field">{tr("Angriff", "Attack")}<select value={w.ranged ? "ranged" : "melee"} onChange={(e) => set({ ranged: e.target.value === "ranged" })}>
+          <option value="melee">{tr("Nahkampf", "Melee")}</option><option value="ranged">{tr("Fernkampf", "Ranged")}</option></select></label>
       </div>
-      <div className="inv-props" aria-label="Eigenschaften">
-        {WEAPON_PROPS.map((p) => <label key={p} className="inv-check"><input type="checkbox" checked={w.properties.includes(p)} onChange={() => toggle(p)} /> {p}</label>)}
+      <div className="inv-props" aria-label={tr("Eigenschaften", "Properties")}>
+        {WEAPON_PROPS.map((p) => <label key={p} className="inv-check"><input type="checkbox" checked={w.properties.includes(p)} onChange={() => toggle(p)} /> {equipmentLabel(p)}</label>)}
       </div>
       <div className="inv-grid">
-        {w.properties.includes("Versatile") && <label className="inv-field">Versatile<input value={w.versatile ?? ""} maxLength={20} placeholder="1d10" onChange={(e) => set({ versatile: e.target.value.replace(/\s/g, "") })} /></label>}
-        {(w.ranged || w.properties.includes("Thrown")) && <label className="inv-field">Reichweite<input value={w.range ?? ""} maxLength={20} placeholder="80/320" onChange={(e) => set({ range: e.target.value })} /></label>}
-        {edition === "5e-2024" && <label className="inv-field">Mastery<input value={w.mastery ?? ""} maxLength={20} placeholder="z. B. Sap" onChange={(e) => set({ mastery: e.target.value || undefined })} /></label>}
+        {w.properties.includes("Versatile") && <label className="inv-field">{tr("Vielseitig", "Versatile")}<input value={w.versatile ?? ""} maxLength={20} placeholder={tr("1d10", "1d10")} onChange={(e) => set({ versatile: e.target.value.replace(/\s/g, "") })} /></label>}
+        {(w.ranged || w.properties.includes("Thrown")) && <label className="inv-field">{tr("Reichweite", "Range")}<input value={w.range ?? ""} maxLength={20} placeholder="80/320" onChange={(e) => set({ range: e.target.value })} /></label>}
+        {edition === "5e-2024" && <label className="inv-field">{tr("Meisterschaft", "Mastery")}<input value={w.mastery ?? ""} maxLength={20} placeholder={tr("z. B. Auslaugen", "e.g. Sap")} onChange={(e) => set({ mastery: e.target.value || undefined })} /></label>}
       </div>
     </div>
   );
@@ -511,15 +580,15 @@ function ArmorFields({ a, onChange }: { a: ItemArmor; onChange: (a: ItemArmor) =
   return (
     <div className="inv-sub-form">
       <div className="inv-grid">
-        <label className="inv-field">Typ<select value={a.type} onChange={(e) => {
+        <label className="inv-field">{tr("Typ", "Type")}<select value={a.type} onChange={(e) => {
           const type = e.target.value as ItemArmor["type"];
           set({ type, ac: type === "shield" ? 2 : a.ac, dexMax: type === "medium" ? 2 : type === "heavy" ? 0 : undefined });
-        }}>{ARMOR_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
-        <label className="inv-field">{a.type === "shield" ? "AC-Bonus" : "Basis-AC"}<input type="number" min={0} max={30} inputMode="numeric" value={a.ac} onChange={(e) => set({ ac: clamp(e.target.value, 0, 30) })} /></label>
-        {a.type === "medium" && <label className="inv-field">Max. DEX-Bonus<input type="number" min={0} max={10} inputMode="numeric" value={a.dexMax ?? 2} onChange={(e) => set({ dexMax: clamp(e.target.value, 0, 10) })} /></label>}
-        {a.type !== "shield" && <label className="inv-field">Strength nötig<input type="number" min={0} max={30} inputMode="numeric" value={a.strength ?? ""} onChange={(e) => set({ strength: clamp(e.target.value, 0, 30) || undefined })} /></label>}
+        }}>{ARMOR_TYPES.map((t) => <option key={t.id} value={t.id}>{term(t.label)}</option>)}</select></label>
+        <label className="inv-field">{a.type === "shield" ? tr("RK-Bonus", "AC bonus") : tr("Basis-RK", "Base AC")}<input type="number" min={0} max={30} inputMode="numeric" value={a.ac} onChange={(e) => set({ ac: clamp(e.target.value, 0, 30) })} /></label>
+        {a.type === "medium" && <label className="inv-field">{tr("Max. GES-Bonus", "Max. DEX bonus")}<input type="number" min={0} max={10} inputMode="numeric" value={a.dexMax ?? 2} onChange={(e) => set({ dexMax: clamp(e.target.value, 0, 10) })} /></label>}
+        {a.type !== "shield" && <label className="inv-field">{tr("Benötigte Stärke", "Strength required")}<input type="number" min={0} max={30} inputMode="numeric" value={a.strength ?? ""} onChange={(e) => set({ strength: clamp(e.target.value, 0, 30) || undefined })} /></label>}
       </div>
-      {a.type !== "shield" && <label className="inv-check"><input type="checkbox" checked={!!a.stealthDisadvantage} onChange={(e) => set({ stealthDisadvantage: e.target.checked || undefined })} /> Disadvantage auf Stealth</label>}
+      {a.type !== "shield" && <label className="inv-check"><input type="checkbox" checked={!!a.stealthDisadvantage} onChange={(e) => set({ stealthDisadvantage: e.target.checked || undefined })} />{tr(" Nachteil auf Heimlichkeit", " Disadvantage on Stealth")}</label>}
     </div>
   );
 }
@@ -529,38 +598,38 @@ function EffectRow({ effect: e, weapon, onChange, onRemove }: { effect: ItemEffe
     <label className="inv-field sm">{label}<input type="number" min={min} max={max} inputMode="numeric" value={value} onChange={(ev) => change(clamp(ev.target.value, min, max))} /></label>
   );
   const typeSelect = (type: string, change: (t: string) => void) => (
-    <label className="inv-field sm">Art<select value={type} onChange={(ev) => change(ev.target.value)}>
-      {weapon && <option value="">Waffenschaden</option>}
-      {DAMAGE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
+    <label className="inv-field sm">{tr("Art", "Type")}<select value={type} onChange={(ev) => change(ev.target.value)}>
+      {weapon && <option value="">{tr("Waffenschaden", "Weapon damage")}</option>}
+      {DAMAGE_TYPES.map((t) => <option key={t} value={t}>{term(t)}</option>)}</select></label>
   );
   const dice = (value: string, change: (d: string) => void) => (
-    <label className="inv-field sm">Würfel<input value={value} maxLength={12} placeholder="1d6" onChange={(ev) => change(ev.target.value.replace(/\s/g, ""))} /></label>
+    <label className="inv-field sm">{tr("Würfel", "Dice")}<input value={value} maxLength={12} placeholder={tr("1d6", "1d6")} onChange={(ev) => change(ev.target.value.replace(/\s/g, ""))} /></label>
   );
   let fields: ReactNode;
   switch (e.kind) {
     case "ability":
       fields = <>
-        <label className="inv-field sm">Attribut<select value={e.ability} onChange={(ev) => onChange({ ...e, ability: ev.target.value as Ability })}>
-          {ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_SHORT[a]}</option>)}</select></label>
-        <label className="inv-field sm">Art<select value={e.mode} onChange={(ev) => onChange({ ...e, mode: ev.target.value as "bonus" | "set" })}>
-          <option value="bonus">Bonus</option><option value="set">Wert setzen</option></select></label>
-        {num(e.value, (value) => onChange({ ...e, value }), e.mode === "set" ? "Wert" : "Bonus", e.mode === "set" ? 1 : -10, 30)}
+        <label className="inv-field sm">{tr("Attribut", "Ability")}<select value={e.ability} onChange={(ev) => onChange({ ...e, ability: ev.target.value as Ability })}>
+          {ABILITIES.map((a) => <option key={a} value={a}>{term(ABILITY_SHORT[a])}</option>)}</select></label>
+        <label className="inv-field sm">{tr("Art", "Type")}<select value={e.mode} onChange={(ev) => onChange({ ...e, mode: ev.target.value as "bonus" | "set" })}>
+          <option value="bonus">{tr("Bonus", "Bonus")}</option><option value="set">{tr("Wert setzen", "Set score")}</option></select></label>
+        {num(e.value, (value) => onChange({ ...e, value }), e.mode === "set" ? tr("Wert", "Value") : tr("Bonus", "Bonus"), e.mode === "set" ? 1 : -10, 30)}
       </>;
       break;
-    case "ac": fields = <>{num(e.value, (value) => onChange({ ...e, value }), "Bonus")}
-      <label className="inv-check"><input type="checkbox" checked={!!e.unarmored} onChange={(ev) => onChange({ ...e, unarmored: ev.target.checked || undefined })} /> nur ohne Rüstung/Schild</label></>; break;
-    case "save": fields = <>{num(e.value, (value) => onChange({ ...e, value }), "Bonus")}
-      <label className="inv-field sm">Für<select value={e.ability ?? ""} onChange={(ev) => onChange({ ...e, ability: (ev.target.value || undefined) as Ability | undefined })}>
-        <option value="">alle</option>{ABILITIES.map((a) => <option key={a} value={a}>{ABILITY_SHORT[a]}</option>)}</select></label></>; break;
-    case "check": case "attack": case "damage": fields = num(e.value, (value) => onChange({ ...e, value }), "Bonus"); break;
+    case "ac": fields = <>{num(e.value, (value) => onChange({ ...e, value }), tr("Bonus", "Bonus"))}
+      <label className="inv-check"><input type="checkbox" checked={!!e.unarmored} onChange={(ev) => onChange({ ...e, unarmored: ev.target.checked || undefined })} />{tr(" nur ohne Rüstung/Schild", " only without armor or shield")}</label></>; break;
+    case "save": fields = <>{num(e.value, (value) => onChange({ ...e, value }), tr("Bonus", "Bonus"))}
+      <label className="inv-field sm">{tr("Für", "For")}<select value={e.ability ?? ""} onChange={(ev) => onChange({ ...e, ability: (ev.target.value || undefined) as Ability | undefined })}>
+        <option value="">{tr("alle", "all")}</option>{ABILITIES.map((a) => <option key={a} value={a}>{term(ABILITY_SHORT[a])}</option>)}</select></label></>; break;
+    case "check": case "attack": case "damage": fields = num(e.value, (value) => onChange({ ...e, value }), tr("Bonus", "Bonus")); break;
     case "extraDamage": fields = <>{dice(e.dice, (d) => onChange({ ...e, dice: d }))}{typeSelect(e.type, (t) => onChange({ ...e, type: t }))}
-      <label className="inv-field sm">Nur wenn (optional)<input value={e.when ?? ""} maxLength={40} placeholder="z. B. gegen Undead" onChange={(ev) => onChange({ ...e, when: ev.target.value || undefined })} /></label></>; break;
+      <label className="inv-field sm">{tr("Nur wenn (optional)", "Only when (optional)")}<input value={e.when ?? ""} maxLength={40} placeholder={tr("z. B. gegen Untote", "e.g. against Undead")} onChange={(ev) => onChange({ ...e, when: ev.target.value || undefined })} /></label></>; break;
     case "critDamage": fields = <>{dice(e.dice, (d) => onChange({ ...e, dice: d }))}{typeSelect(e.type, (t) => onChange({ ...e, type: t }))}</>; break;
   }
   return (
     <div className="inv-fx-row">
       <div className="inv-fx-head"><strong>{EFFECT_KINDS.find((k) => k.id === e.kind)?.label}</strong>
-        <button type="button" className="sh-x" aria-label="Effekt entfernen" onClick={onRemove}>×</button></div>
+        <button type="button" className="sh-x" aria-label={tr("Effekt entfernen", "Remove effect")} onClick={onRemove}>×</button></div>
       <div className="inv-grid">{fields}</div>
     </div>
   );

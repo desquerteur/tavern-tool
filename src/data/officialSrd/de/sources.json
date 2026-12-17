@@ -1,0 +1,30 @@
+{
+  "5e-2014": {
+    "version": "5.1",
+    "publisher": "Wizards of the Coast LLC",
+    "source": "https://www.dndbeyond.com/srd",
+    "pdf": "https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1_DE.pdf",
+    "pdfSha256": "36d877d00554f9bbb90289b50db6da89498e812606a9a1bda4769f45d1df1b3a",
+    "pageCount": 450,
+    "firstPage": 2,
+    "lastPage": 450,
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/legalcode.de",
+    "attribution": "Dieses Werk enthält Material aus dem Systemreferenzdokument 5.1 („SRD 5.1”) von Wizards of the Coast LLC, das unter https://dnd.wizards.com/de/resources/systems-reference-document verfügbar ist. Das SRD 5.1 ist lizenziert gemäß der Lizenz Creative Commons Namensnennung 4.0 International, die unter https://creativecommons.org/licenses/by/4.0/legalcode.de verfügbar ist.",
+    "searchScope": "German PDF rules pages 2–450; normalized text for search, no art or layout."
+  },
+  "5e-2024": {
+    "version": "5.2.1",
+    "publisher": "Wizards of the Coast LLC",
+    "source": "https://www.dndbeyond.com/srd",
+    "pdf": "https://media.dndbeyond.com/compendium-images/srd/5.2/DE_SRD_CC_v5.2.1.pdf",
+    "pdfSha256": "f06989dcdf98c8e93b52ba5ea9db52d5e1b054d6d87a148ff295138bafe8a65b",
+    "pageCount": 412,
+    "firstPage": 5,
+    "lastPage": 412,
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/legalcode.de",
+    "attribution": "Dieses Werk enthält Material aus dem Systemreferenzdokument 5.2.1 („SRD 5.2.1“) von Wizards of the Coast LLC, verfügbar unter https://www.dndbeyond.com/srd. Das SRD 5.2.1 ist lizenziert gemäß Creative Commons Namensnennung 4.0 International Public License (verfügbar unter https://creativecommons.org/licenses/by/4.0/legalcode.de).",
+    "searchScope": "German PDF rules pages 5–412; normalized text for search, no art or layout."
+  }
+}

@@ -1,4 +1,6 @@
 // Dice expression parser/roller: "2d6+3", "d20", "4d6kh3", "1d20+5 adv", "d20 dis".
+import { tr } from "../i18n/locale";
+
 export type RollMode = "normal" | "adv" | "dis";
 
 export interface DieRoll {
@@ -54,7 +56,16 @@ export function subscribeHistory(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** Rolls an expression; throws an Error with a German message if it is invalid. */
+/** Keep the diagnostic localizable if the viewer changes language with the tray open. */
+export class DiceInputError extends Error {
+  readonly describe: () => string;
+  constructor(describe: () => string) {
+    super(describe());
+    this.describe = describe;
+  }
+}
+
+/** Roll the original notation, independently of the display language. */
 export function roll(input: string, mode: RollMode = "normal"): RollResult {
   let expr = input.toLowerCase().trim();
   const suffix = expr.match(/\s*(adv|dis|vorteil|nachteil)$/);
@@ -64,7 +75,7 @@ export function roll(input: string, mode: RollMode = "normal"): RollResult {
   }
   // Spaces are only allowed around operators; German "W6" notation is accepted.
   expr = expr.replace(/\s*([+-])\s*/g, "$1").replace(/w(?=\d)/g, "d");
-  if (!expr) throw new Error("Bitte einen Ausdruck eingeben.");
+  if (!expr) throw new DiceInputError(() => tr("Bitte einen Ausdruck eingeben.", "Enter a dice expression."));
 
   const term = /([+-]?)(?:(\d*)d(\d+)(?:(kh|kl)(\d+))?|(\d+))/y;
   const rolls: DieRoll[] = [];
@@ -77,7 +88,7 @@ export function roll(input: string, mode: RollMode = "normal"): RollResult {
   while (pos < expr.length) {
     term.lastIndex = pos;
     const m = term.exec(expr);
-    if (!m || (pos > 0 && !m[1])) throw new Error(`Ungültiger Ausdruck: ${input}`);
+    if (!m || (pos > 0 && !m[1])) throw new DiceInputError(() => tr(`Ungültiger Ausdruck: ${input}`, `Invalid expression: ${input}`));
     pos = term.lastIndex;
     const sign = m[1] === "-" ? -1 : 1;
 
@@ -90,7 +101,7 @@ export function roll(input: string, mode: RollMode = "normal"): RollResult {
     let count = Number(m[2] || 1);
     const sides = Number(m[3]);
     if (count < 1 || count > 100 || sides < 2 || sides > 1000) {
-      throw new Error("Erlaubt sind 1–100 Würfel mit 2–1000 Seiten.");
+      throw new DiceInputError(() => tr("Erlaubt sind 1–100 Würfel mit 2–1000 Seiten.", "Use 1–100 dice with 2–1,000 sides each."));
     }
     let keep = m[4] as "kh" | "kl" | undefined;
     let keepN = Number(m[5] || count);

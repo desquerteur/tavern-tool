@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import type { Character } from "../lib/types";
 
 // Rules paraphrased from the SRD 5.1 (pp. 37–38) and SRD 5.2.1 (p. 61), CC BY 4.0.
@@ -52,24 +53,46 @@ export function addHunterChoices(who: HunterIdentity, saved?: HunterChoices, dra
   return Object.keys(picks).length ? picks : undefined;
 }
 
-const SUMMARY: Record<HunterOption, string> = {
-  "Colossus Slayer": "Bei einem Waffentreffer gegen ein Ziel unter seinen maximalen Hit Points: +1d8 Schaden, höchstens einmal pro Zug.",
-  "Horde Breaker": "Einmal in deinem Zug bei einem Waffenangriff: zusätzlicher Angriff mit derselben Waffe auf eine andere Kreatur innerhalb von 5 ft. um das erste Ziel und in Waffenreichweite.",
-  "Giant Killer": "Trifft oder verfehlt dich eine mindestens Large große Kreatur innerhalb von 5 ft., kannst du sie sofort als Reaction angreifen, sofern du sie siehst.",
-  "Escape the Horde": "Opportunity Attacks gegen dich haben Disadvantage.",
-  "Multiattack Defense": "Trifft dich eine Kreatur mit einem Angriff, erhältst du +4 AC gegen ihre weiteren Angriffe für den Rest dieses Zugs.",
-  "Steel Will": "Advantage bei Saving Throws gegen Frightened.",
-  "Volley": "Als Action je ein Fernkampfangriff gegen beliebige Kreaturen innerhalb von 10 ft. um einen sichtbaren Punkt in Waffenreichweite. Ein eigener Angriffswurf und Munition pro Ziel.",
-  "Whirlwind Attack": "Als Action je ein Nahkampfangriff gegen beliebige Kreaturen innerhalb von 5 ft. um dich. Ein eigener Angriffswurf pro Ziel.",
-  "Evasion": "Bei Effekten mit einem Dexterity Save für halben Schaden erleidest du bei Erfolg keinen und bei Misserfolg nur halben Schaden.",
-  "Stand Against the Tide": "Verfehlt dich eine feindliche Kreatur im Nahkampf, kannst du sie als Reaction denselben Angriff gegen eine andere Kreatur deiner Wahl wiederholen lassen, außer gegen sich selbst.",
-  "Uncanny Dodge": "Trifft dich ein sichtbarer Angreifer, kannst du als Reaction den erlittenen Angriffsschaden halbieren.",
+const SUMMARY: Record<HunterOption, () => string> = {
+  "Colossus Slayer": () => tr(
+    "Bei einem Waffentreffer gegen ein Ziel unter seinem Trefferpunktemaximum: +1W8 Schaden, höchstens einmal pro Zug.",
+    "Once per turn, deal an extra 1d8 damage when you hit a target below its hit point maximum with a weapon."),
+  "Horde Breaker": () => tr(
+    "Einmal in deinem Zug bei einem Waffenangriff: zusätzlicher Angriff mit derselben Waffe auf eine andere Kreatur innerhalb von 5 Fuß um das erste Ziel und in Waffenreichweite.",
+    "Once on your turn when you attack with a weapon, make an extra attack with that weapon against a different creature within 5 ft of the first target and within weapon range."),
+  "Giant Killer": () => tr(
+    "Trifft oder verfehlt dich eine Kreatur der Größenkategorie Groß oder größer innerhalb von 5 Fuß, kannst du sie sofort als Reaktion angreifen, sofern du sie siehst.",
+    "When a Large or larger creature within 5 ft hits or misses you, you can immediately use your reaction to attack it if you can see it."),
+  "Escape the Horde": () => tr("Gelegenheitsangriffe gegen dich erfolgen mit Nachteil.", "Opportunity attacks against you have disadvantage."),
+  "Multiattack Defense": () => tr(
+    "Trifft dich eine Kreatur mit einem Angriff, erhältst du +4 RK gegen ihre weiteren Angriffe für den Rest dieses Zugs.",
+    "When a creature hits you with an attack, gain +4 AC against its other attacks for the rest of that turn."),
+  "Steel Will": () => tr("Vorteil bei Rettungswürfen gegen den Zustand Verängstigt.", "You have advantage on saving throws against being frightened."),
+  "Volley": () => tr(
+    "Als Aktion je ein Fernkampfangriff gegen beliebige Kreaturen innerhalb von 10 Fuß um einen sichtbaren Punkt in Waffenreichweite. Ein eigener Angriffswurf und Munition pro Ziel.",
+    "As an action, make a ranged attack against any number of creatures within 10 ft of a point you can see within weapon range. Each target requires a separate attack roll and ammunition."),
+  "Whirlwind Attack": () => tr(
+    "Als Aktion je ein Nahkampfangriff gegen beliebige Kreaturen innerhalb von 5 Fuß um dich. Ein eigener Angriffswurf pro Ziel.",
+    "As an action, make a melee attack against any number of creatures within 5 ft of you. Roll separately for each target."),
+  "Evasion": () => tr(
+    "Erlaubt ein Effekt einen Geschicklichkeitsrettungswurf für halben Schaden, erleidest du bei Erfolg keinen und bei Misserfolg nur halben Schaden.",
+    "When an effect allows a Dexterity saving throw for half damage, take no damage on a success and only half on a failure."),
+  "Stand Against the Tide": () => tr(
+    "Verfehlt dich eine feindliche Kreatur im Nahkampf, kannst du sie als Reaktion denselben Angriff gegen eine andere Kreatur deiner Wahl wiederholen lassen, außer gegen sich selbst.",
+    "When a hostile creature misses you in melee, use your reaction to make it repeat the attack against another creature of your choice other than itself."),
+  "Uncanny Dodge": () => tr(
+    "Trifft dich ein sichtbarer Angreifer, kannst du als Reaktion den erlittenen Angriffsschaden halbieren.",
+    "When an attacker you can see hits you, use your reaction to halve the attack’s damage."),
 };
 
 export function hunterOptionSummary(option: HunterOption, edition: Character["ruleset"]) {
   if (edition !== "5e-2014") {
-    if (option === "Horde Breaker") return SUMMARY[option] + " Du darfst das zweite Ziel in diesem Zug noch nicht angegriffen haben.";
-    if (option === "Multiattack Defense") return "Trifft dich eine Kreatur mit einem Angriffswurf, hat sie für den Rest dieses Zugs Disadvantage auf weitere Angriffswürfe gegen dich.";
+    if (option === "Horde Breaker") return SUMMARY[option]() + tr(
+      " Du darfst das zweite Ziel in diesem Zug noch nicht angegriffen haben.",
+      " You can’t have attacked the second target already this turn.");
+    if (option === "Multiattack Defense") return tr(
+      "Trifft dich eine Kreatur mit einem Angriffswurf, hat sie für den Rest dieses Zugs Nachteil auf weitere Angriffswürfe gegen dich.",
+      "When a creature hits you with an attack roll, it has disadvantage on further attack rolls against you for the rest of that turn.");
   }
-  return SUMMARY[option];
+  return SUMMARY[option]();
 }

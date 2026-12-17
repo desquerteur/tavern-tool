@@ -1,3 +1,4 @@
+import { tr } from "../i18n/locale";
 import { FieldPath, runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { LARGE_ACTIVE, LARGE_FORM, largeForm } from "../rules/largeForm";
@@ -5,7 +6,7 @@ import { checkAdvancement } from "./advancement";
 
 function checkTransition(c: SurvivalSheet, start: boolean) {
   const form = largeForm(c);
-  if (!(start ? form?.available : form?.active)) throw new Error("Large Form ist nicht verfügbar.");
+  if (!(start ? form?.available : form?.active)) throw new Error(tr("Große Gestalt ist nicht verfügbar.", "Large Form is unavailable."));
 }
 
 export function largeFormPatch(c: SurvivalSheet, start: boolean) {
@@ -18,7 +19,7 @@ export async function claimLargeForm(target: DocumentReference, expected: Surviv
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SurvivalSheet | undefined;
     if (!current?.ownerId || current.id !== expected.id || (expected.id !== undefined && expected.id !== target.id)) {
-      throw new Error("Charakter geändert. Bitte erneut versuchen.");
+      throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "The character has changed. Please try again."));
     }
     const { species, currentHp, maxHp, tempHp, exhaustion, deathSaves } = current;
     const inputs = start ? { species, currentHp, maxHp, tempHp, exhaustion, deathSaves } : { species };

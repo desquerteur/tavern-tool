@@ -1,3 +1,5 @@
+import { tr } from "../i18n/locale";
+
 // Circle tables adapted from SRD 5.1 p. 22 and SRD 5.2 p. 46 (CC-BY-4.0).
 import type { Character } from "../lib/types";
 import { classLevels, projectClass, spellPools } from "./multiclass";
@@ -111,12 +113,12 @@ function recoverSlots(c: RecoverySheet, choice: SlotChoice, budget: number, coun
   for (const [key, count] of Object.entries(choice)) {
     const row = options.find(slot => slot.key === key);
     if (!row || !Number.isInteger(count) || count < 1 || count > row.used) {
-      throw new Error("Die gewählten Spell Slots sind nicht mehr verfügbar.");
+      throw new Error(tr("Die gewählten Zauberplätze sind nicht mehr verfügbar.", "The selected spell slots are no longer available."));
     }
     cost += count * row.spellLevel;
     remaining[key] = row.used - count;
   }
-  if (!cost || cost > budget) throw new Error("Die Auswahl überschreitet das Slot-Budget oder ist leer.");
+  if (!cost || cost > budget) throw new Error(tr("Die Auswahl ist leer oder überschreitet das Limit für die Rückgewinnung.", "Select at least one spell slot and stay within the recovery limit."));
   return remaining;
 }
 
@@ -128,7 +130,7 @@ export function recoverLandSlots(c: RecoverySheet, choice: SlotChoice) {
 export function recoverRestSlots(c: RecoverySheet, landChoice: SlotChoice, arcaneChoice: SlotChoice) {
   const land = Object.keys(landChoice).length > 0;
   const arcane = Object.keys(arcaneChoice).length > 0;
-  if (!land && !arcane) throw new Error("Wähle mindestens einen verbrauchten Spell Slot.");
+  if (!land && !arcane) throw new Error(tr("Wähle mindestens einen verbrauchten Zauberplatz.", "Choose at least one expended spell slot."));
   let slotsUsed = land ? recoverLandSlots(c, landChoice) : { ...c.slotsUsed };
   if (arcane) {
     slotsUsed = recoverSlots({ ...c, slotsUsed }, arcaneChoice, arcaneRecoveryBudget(c), ARCANE_RECOVERY);
