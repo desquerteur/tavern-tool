@@ -133,7 +133,9 @@ import {
   type CoinLogEntry, type Coins,
 } from "../lib/coins";
 import { tr, formatLocale, getLocale } from "../i18n/locale";
-import { itemText, spellName, spellText } from "../i18n/reference";
+import { channelCopy, copy as notice, d20Detail, damageDetail, defer, joinCopy, readCopy, restDuration, ruleCopy, surround, type Copy } from "../i18n/sheetNotices";
+import { itemText, spellText } from "../i18n/reference";
+import { castText, type CastLog } from "../i18n/castText";
 import { summaryText } from "../i18n/summaries";
 import { term } from "../i18n/terms";
 import "./Sheet.css";
@@ -156,22 +158,13 @@ const sheetTabs = (): [TabKey, string][] => [
   ["background", tr("Hintergrund", "Background")], ["notes", tr("Notizen", "Notes")], ["extras", tr("Extras", "Extras")],
 ];
 
-interface CriticalDamage { label: string; expression: string; hands?: string; parts?: DamagePart[] }
+const giantDetail = (choice: { readonly detail: string }) => choice.detail;
+interface CriticalDamage { label: string; expression: string; hands?: boolean; parts?: DamagePart[] }
 /** One typed component of a damage roll (weapon dice, extra fire damage …). */
 interface DamagePart { expr: string; type: string }
 interface Toast {
-  key: number; label: string; rollTitle?: boolean; total?: number; detail: string; nat20?: boolean; nat1?: boolean;
+  key: number; label: Copy; rollTitle?: boolean; total?: number; detail: Copy; nat20?: boolean; nat1?: boolean;
   criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
-}
-interface CastLog {
-  key: number;
-  spell: string;
-  level?: number;
-  via?: string;
-  companion?: boolean;
-  pact?: boolean;
-  recall?: number;
-  saved?: boolean;
 }
 type SpellSource = "class" | InitiateSource | "arcanum";
 const isInitiate = (source: SpellSource): source is InitiateSource => source !== "class" && source !== "arcanum";
@@ -181,18 +174,6 @@ interface SpellInfo {
   name: string; level: number; school: string; castingTime: string; range: string; components: string; material?: string;
   duration: string; concentration: boolean; ritual: boolean; description: string; higherLevels?: string;
   damage?: string; save?: string; attack?: "melee" | "ranged"; homebrew?: boolean;
-}
-
-// Rest variants (campaign settings); older settings carry shortHours/longHours instead.
-const restVariants = (): Record<string, [string, string]> => ({
-  standard: [tr("1 Stunde", "1 hour"), tr("8 Stunden", "8 hours")], gritty: [tr("8 Stunden", "8 hours"), tr("7 Tage", "7 days")], heroic: [tr("5 Minuten", "5 minutes"), tr("1 Stunde", "1 hour")],
-});
-function fmtHours(h: number) {
-  const count = h < 1 ? Math.round(h * 60) : h >= 24 ? Math.round(h / 24) : h;
-  const unit = h < 1 ? count === 1 ? tr("Minute", "minute") : tr("Minuten", "minutes")
-    : h >= 24 ? count === 1 ? tr("Tag", "day") : tr("Tage", "days")
-    : count === 1 ? tr("Stunde", "hour") : tr("Stunden", "hours");
-  return count.toLocaleString(formatLocale()) + " " + unit;
 }
 
 function basicActions(legacy: boolean): [string, string][] {
@@ -230,7 +211,6 @@ function useDesktop() {
 
 export default function Sheet() {
   const TABS = sheetTabs();
-  const VARIANTS = restVariants();
   const { uid: paramUid, id } = useParams();
   const user = useUser();
   const navigate = useNavigate();
@@ -459,29 +439,12 @@ export default function Sheet() {
   catch { return <div className="sh-page"><p role="alert">{tr("Die Klassenstufen oder Trefferwürfel sind ungültig. Bitte prüfe den Bogen mit dem DM.", "Invalid class levels or Hit Dice. Please review the sheet with the DM.")}</p><Link to="/characters">{tr("Zurück", "Back")}</Link></div>; }
   const { primary, secondary, paths, tracks, slots, dice, diceLabel } = classes;
   const rule = (name: string) => term(name, R.id);
-  const spellLabel = (name: string) => R.getSpell(name) ? spellName(name, R.id) : name;
+  const noticeRule = ruleCopy(R.id);
+  const { spellLabel, resourceName, castSummary, castNotice } = castText(R);
   const resourceAction = (label: string) => tr(label + " einsetzen", "Use " + label);
-  const resourceName = (name: string) => name.split(": ").map(part => {
-    const translated = rule(part);
-    if (translated !== part) return translated;
-    const tagged = /^(.+) \(([^()]+)\)$/.exec(part);
-    if (!tagged) return part;
-    const [, base, tag] = tagged;
-    const label = ["Mystic Arcanum", "Blessed Warrior", "Druidic Warrior", "Tome Cantrip", "Tome Ritual"].includes(tag)
-      ? spellLabel(base) : rule(base);
-    return label + " (" + rule(tag) + ")";
-  }).join(": ");
   const masteryName = (id: string) => {
     const weapon = masteryWeapon(id);
     return weapon ? itemText(weapon, R.id).name : id;
-  };
-  const castSummary = (entry: CastLog) => {
-    const level = entry.level === 0 ? tr("Zaubertrick", "Cantrip")
-      : entry.level ? (entry.pact ? tr("Pakt · ", "Pact · ") : "") + tr("Grad ", "Level ") + entry.level
-      : entry.via ? resourceName(entry.via) : tr("Ritual", "Ritual");
-    const result = entry.recall === undefined ? "" : " · 1d4: " + entry.recall
-      + (entry.saved ? tr(" · Platz behalten", " · Slot retained") : tr(" · Platz verbraucht", " · Slot expended"));
-    return (entry.companion ? rule("Wild Companion") + " · " : "") + level + result;
   };
   const classTitle = tracks.map(t => characterText(R, "className", t.className) + " " + t.level).join(" / ");
   const classLevel = primary.level;
@@ -624,8 +587,10 @@ export default function Sheet() {
 
   // Rest rules: campaign settings or SRD defaults.
   const rest = (settings?.rest ?? {}) as Partial<CampaignSettings["rest"]> & { variant?: string; playersMayRest?: boolean };
-  const [shortLabel, longLabel] = rest.variant && VARIANTS[rest.variant] ? VARIANTS[rest.variant]
-    : [fmtHours(rest.shortHours ?? 1), fmtHours(rest.longHours ?? 8)];
+  const shortDuration = restDuration(rest.variant, false, rest.shortHours ?? 1);
+  const longDuration = restDuration(rest.variant, true, rest.longHours ?? 8);
+  const shortLabel = shortDuration();
+  const longLabel = longDuration();
   const canEditHunter = canEdit && (!isDm || (settingsCampaign === c.campaignId && campOwner === user?.uid));
   const mayRest = canEdit && (!c.campaignId || isDm || (!!settings && (campOwner === user?.uid || (rest.playersMayRest ?? true))))
     && (!hunterCanSwap || (canEditHunter && (!c.campaignId || settingsCampaign === c.campaignId)));
@@ -669,13 +634,11 @@ export default function Sheet() {
     const mode = d20Mode(!!options?.advantage, effect.disadvantage);
     const attackSource = options?.attackSource;
     const r = rollD20(bonus + effect.bonus, mode, attackSource ? champion.criticalThreshold(attackSource) : undefined);
-    const modeNote = mode === "adv" ? tr(" · Vorteil", " · Advantage") : "";
-    const movement = survival.movement && r.criticalHit
-      ? tr(" · Bemerkenswerter Athlet: bis zu ", " · Remarkable Athlete: up to ") + halfSpeed + tr(" ft. ohne Gelegenheitsangriffe", " ft. without provoking opportunity attacks") : "";
     announce(r, label, kind);
     rollToast({ label, rollTitle: true, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
       criticalDamage: r.criticalHit ? options?.criticalDamage : undefined,
-      detail: `d20 (${r.rolls.find((d) => d.kept)?.value}) ${fmtMod(bonus)}${modeNote}${effect.notes.length ? ` · ${effect.notes.join("; ")}` : ""}${movement}` });
+      detail: d20Detail(r.rolls.find(d => d.kept)?.value, bonus, mode, effect.notes,
+        survival.movement && r.criticalHit ? halfSpeed : undefined) });
     return r.total;
   };
   /** Damage or healing roll; returns the total. */
@@ -695,7 +658,8 @@ export default function Sheet() {
     const result: RollResult = { expression: parts.map((p) => p.expr).join("+"), mode: "normal", total,
       rolls: rolled.flatMap((p) => p.r.rolls), modifier: rolled.reduce((n, p) => n + p.r.modifier, 0), nat20: false, nat1: false };
     announce(result, label, "damage");
-    rollToast({ label, rollTitle: true, total, detail: `${rolled.map((p) => `${p.r.total} ${rule(p.type)}`).join(" + ")} · ${result.expression}` });
+    rollToast({ label, rollTitle: true, total,
+      detail: damageDetail(rolled.map(p => ({ total: p.r.total, type: p.type })), result.expression, R.id) });
     return total;
   };
 
@@ -713,23 +677,23 @@ export default function Sheet() {
       if (!result) throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       if (isDemo) patch(result.patch);
       if (action === "heroic") {
-        showToast({ label: rule("Heroic Warrior"), detail: tr("Heldische Inspiration erhalten", "Gained Heroic Inspiration") });
+        showToast({ label: noticeRule("Heroic Warrior"), detail: notice("Heldische Inspiration erhalten", "Gained Heroic Inspiration") });
       } else if (action === "rally") {
-        showToast({ label: rule("Survivor"), detail: tr("Zugbeginn · +", "Start of turn · +") + survival.healing + tr(" TP", " HP"), kind: "heal" });
+        showToast({ label: noticeRule("Survivor"), detail: notice("Zugbeginn · +" + survival.healing + " TP", "Start of turn · +" + survival.healing + " HP"), kind: "heal" });
       } else {
         const label = rollLabel.deathSave();
         const face = action.rolls.find(d => d.kept)?.value;
         const saved = result.patch.deathSaves;
-        const outcome = result.patch.currentHp === 1 ? (action.nat20 ? tr("1 TP zurück", "Regained 1 HP") : tr("Dem Tod trotzen · 1 TP zurück", "Defy Death · Regained 1 HP"))
-          : saved?.success === 3 ? tr("Stabilisiert", "Stabilized") : saved?.fail === 3 ? tr("Gestorben", "Dead")
-          : action.nat1 ? tr("Zwei Fehlschläge", "Two failures") : action.total >= 10 ? tr("Erfolg", "Success") : tr("Fehlschlag", "Failure");
+        const outcome = result.patch.currentHp === 1 ? (action.nat20 ? notice("1 TP zurück", "Regained 1 HP") : notice("Dem Tod trotzen · 1 TP zurück", "Defy Death · Regained 1 HP"))
+          : saved?.success === 3 ? notice("Stabilisiert", "Stabilized") : saved?.fail === 3 ? notice("Gestorben", "Dead")
+          : action.nat1 ? notice("Zwei Fehlschläge", "Two failures") : action.total >= 10 ? notice("Erfolg", "Success") : notice("Fehlschlag", "Failure");
         emitRoll({ edition: R.id, result: action, label, kind: "deathsave", characterId: isDemo ? undefined : id,
           characterName: c.name, campaignId: result.logCampaign });
         rollToast({ label, rollTitle: true, total: action.total, nat1: action.nat1, nat20: action.nat20,
-          detail: "d20 (" + face + ") " + fmtMod(action.modifier) + " · " + outcome });
+          detail: joinCopy("d20 (" + face + ") " + fmtMod(action.modifier), outcome) });
       }
     } catch (e) {
-      showToast({ label: tr("Aktion nicht ausgeführt", "Action failed"), detail: (e as Error).message });
+      showToast({ label: notice("Aktion nicht ausgeführt", "Action failed"), detail: (e as Error).message });
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -759,11 +723,11 @@ export default function Sheet() {
   const levelBlocked = editLocked && !levelReleased(c, settings?.progression, campLevel);
   const levelUp = () => {
     if (levelBlocked) {
-      showToast({ label: tr("Stufenaufstieg gesperrt", "Level up locked"), detail: showXp ? tr(`Noch ${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString(formatLocale())} XP bis Stufe ${c.level + 1}.`, `${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString(formatLocale())} XP to level ${c.level + 1}`) : tr("Der DM gibt den nächsten Stufenaufstieg frei (Gruppe aufsteigen).", "The DM unlocks the next level (Level up party).") });
+      showToast({ label: notice("Stufenaufstieg gesperrt", "Level up locked"), detail: showXp ? notice(`Noch ${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString("de-AT")} XP bis Stufe ${c.level + 1}.`, `${(XP_TABLE[Math.min(19, c.level)] - xp).toLocaleString("en-US")} XP to level ${c.level + 1}`) : notice("Der DM gibt den nächsten Stufenaufstieg frei (Gruppe aufsteigen).", "The DM unlocks the next level (Level up party).") });
       return;
     }
     if (c.campaignId && settingsCampaign !== c.campaignId && !isDemo) {
-      showToast({ label: tr("Kampagnenregeln werden geladen", "Loading campaign rules"), detail: tr("Bitte versuche es gleich erneut.", "Please try again in a moment.") });
+      showToast({ label: notice("Kampagnenregeln werden geladen", "Loading campaign rules"), detail: notice("Bitte versuche es gleich erneut.", "Please try again in a moment.") });
       return;
     }
     setWizard({ mode: "level", expected: c, id, method: settings?.hpMethod ?? "average" });
@@ -773,7 +737,8 @@ export default function Sheet() {
     const hitDie = R.getClass(targetClass)?.hitDie;
     if (!hitDie) throw new Error(staleAdvancement);
     const r = await levelUpDie(level, hitDie, targetClass);
-    rollToast({ rollTitle: true, label: rollLabel.levelUpHp(level, hitDie), total: r, detail: `d${hitDie} (${r})${isDemo || isDm ? "" : tr(" · 🔒 gespeichert", " · 🔒 saved")}` });
+    rollToast({ rollTitle: true, label: rollLabel.levelUpHp(level, hitDie), total: r,
+      detail: joinCopy("d" + hitDie + " (" + r + ")", isDemo || isDm ? "" : notice("🔒 gespeichert", "🔒 saved")) });
     return r;
   };
   /** One write for the whole level-up (rules: level-up keys only with level + 1, or a first subclass). */
@@ -970,9 +935,9 @@ export default function Sheet() {
         setShortRestBusy(false);
       }
       setSheet("");
-      const restored = recoveryChoices.filter(r => r.cost).map(r => rule(r.title));
-      if (restorePoints) restored.push(tr(`+${restorePoints} Zaubereipunkte`, `+${restorePoints} Sorcery Points`));
-      showToast({ label: tr("Kurze Rast beendet", "Short rest complete"), detail: [shortLabel, ...restored].join(" · ") });
+      const restored = recoveryChoices.filter(r => r.cost).map(r => noticeRule(r.title));
+      if (restorePoints) restored.push(notice(`+${restorePoints} Zaubereipunkte`, `+${restorePoints} Sorcery Points`));
+      showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: joinCopy(shortDuration, ...restored) });
       return;
     }
     setShortRestBusy(true);
@@ -993,7 +958,7 @@ export default function Sheet() {
       setShortRestBusy(false);
     }
     setSheet("");
-    showToast({ label: tr("Kurze Rast beendet", "Short rest complete"), detail: tr(`${shortLabel} · Fähigkeiten gemäß Rastregel erneuert`, `${shortLabel} · Features refreshed according to rest rules`) });
+    showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: joinCopy(shortDuration, notice("Fähigkeiten gemäß Rastregel erneuert", "Features refreshed according to rest rules")) });
   };
   const spendHitDie = (hitDie: number) => {
     if (hitDiceUsed >= c.level || c.pendingHitDiceRecovery || !mayRest) return;
@@ -1076,7 +1041,8 @@ export default function Sheet() {
     });
   };
   const saveLongRest = () => saveRest(longRestPatch);
-  const restToast = () => showToast({ label: tr("Lange Rast beendet", "Long rest complete"), detail: tr(`${longLabel} · Trefferpunkte, Zauberplätze und Fähigkeiten wiederhergestellt`, `${longLabel} · Hit points, spell slots and features restored`) });
+  const restToast = () => showToast({ label: notice("Lange Rast beendet", "Long rest complete"),
+    detail: joinCopy(longDuration, notice("Trefferpunkte, Zauberplätze und Fähigkeiten wiederhergestellt", "Hit points, spell slots and features restored")) });
   const openLand = (mode: typeof landDialog) => {
     cantripExpected.current = c;
     landSnapshot.current = landChoiceSnapshot(c, isDemo ? c.id : id);
@@ -1159,7 +1125,7 @@ export default function Sheet() {
       setHunterDialog(undefined);
       if (mode === "short") {
         setSheet("");
-        showToast({ label: tr("Kurze Rast beendet", "Short rest complete"), detail: shortLabel });
+        showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: shortDuration });
       }
       if (mode === "long") restToast();
     } catch (e) {
@@ -1242,18 +1208,18 @@ export default function Sheet() {
   const rite = hasPact(c) ? pactRecovery(c) : undefined;
   const performRite = async () => {
     if (!canEdit || pactBusy || !rite || !rite.amount || rite.used) return;
-    const gain = rite.amount === 1 ? tr("1 Paktplatz", "1 Pact Slot") : tr(`${rite.amount} Paktplätze`, `${rite.amount} Pact Slots`);
+    const gain = rite.amount === 1 ? notice("1 Paktplatz", "1 Pact Slot") : notice(`${rite.amount} Paktplätze`, `${rite.amount} Pact Slots`);
     if (!await ask(tr("Ritual abschließen", "Complete ritual"), tr(`${rule(rite.key)}: Hast du das einminütige Ritual beendet?
-${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauchen?`, `${rule(rite.key)}: Have you finished the one-minute ritual?\nRecover ${gain} and expend this use until your next long rest?`))) return;
+${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauchen?`, `${rule(rite.key)}: Have you finished the one-minute ritual?\nRecover ${gain()} and expend this use until your next long rest?`))) return;
     setPactBusy(true);
     try {
       if (isDemo) patch(pactRecoveryPatch(c, rite));
       else if (ownerUid && user && id) {
         await claimPactRecovery(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, rite);
       } else throw new Error(tr("Öffne den Charakterbogen erneut.", "Reopen the character sheet."));
-      showToast({ label: rule(rite.key), detail: tr(`${gain} zurückgewonnen`, `Recovered ${gain}`) });
+      showToast({ label: noticeRule(rite.key), detail: surround(gain, "{} zurückgewonnen", "Recovered {}") });
     } catch (e) {
-      showToast({ label: tr("Paktplätze nicht wiederhergestellt", "Pact Slots not restored"), detail: (e as Error).message });
+      showToast({ label: notice("Paktplätze nicht wiederhergestellt", "Pact Slots not restored"), detail: (e as Error).message });
     } finally {
       setPactBusy(false);
     }
@@ -1281,7 +1247,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     const used = spentCount(u, usesUsed[u.key]);
     if (used >= u.max) return;
     patchUses({ [u.key]: used + 1 });
-    showToast({ label: tr(`${resourceName(u.name)} genutzt`, `Used ${resourceName(u.name)}`), detail: tr(`${u.max - used - 1} von ${u.max} übrig`, `${u.max - used - 1} of ${u.max} remaining`) });
+    showToast({ label: surround(defer(resourceName, u.name), "{} genutzt", "Used {}"),
+      detail: notice(`${u.max - used - 1} von ${u.max} übrig`, `${u.max - used - 1} of ${u.max} remaining`) });
   };
 
   // Portrait: only the owner uploads (firestore.rules); the party list follows through the own ref.
@@ -1293,9 +1260,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       const rev = drop ? 0 : await savePortrait(user.uid, id, file!);
       if (drop) await removePortrait(user.uid, id);
       if (c?.campaignId) await refreshOwnRef(c.campaignId, id, { portraitRev: rev }).catch(() => {});
-      showToast({ label: drop ? tr("Porträt entfernt", "Portrait removed") : tr("Porträt gespeichert", "Portrait saved"), detail: "" });
+      showToast({ label: drop ? notice("Porträt entfernt", "Portrait removed") : notice("Porträt gespeichert", "Portrait saved"), detail: "" });
     } catch (e) {
-      showToast({ label: tr("Porträt nicht gespeichert", "Portrait not saved"), detail: (e as Error).message });
+      showToast({ label: notice("Porträt nicht gespeichert", "Portrait not saved"), detail: (e as Error).message });
     } finally {
       setPortraitBusy(false);
     }
@@ -1424,7 +1391,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     } catch (e) {
       const message = (e as Error).message || tr("Nutzung nicht verfügbar.", "Use unavailable.");
       if (ability) setCastError(message);
-      else showToast({ label: tr("Tatendrang nicht eingesetzt", "Action Surge not used"), detail: message });
+      else showToast({ label: notice("Tatendrang nicht eingesetzt", "Action Surge not used"), detail: message });
       return;
     } finally {
       recoveryBusy.current = false;
@@ -1435,12 +1402,12 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       // The shared d20 helper applies exhaustion once and logs the new save.
       d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save");
     } else {
-      showToast({ label: rule(key), detail: pool.old ? tr("Eine zusätzliche Aktion in diesem Zug", "One extra action this turn") : tr("Eine zusätzliche Aktion · keine Magie-Aktion", "One extra action · no Magic action") });
+      showToast({ label: noticeRule(key), detail: pool.old ? notice("Eine zusätzliche Aktion in diesem Zug", "One extra action this turn") : notice("Eine zusätzliche Aktion · keine Magie-Aktion", "One extra action · no Magic action") });
     }
   };
   const wind = secondWind(c);
-  const shift = wind?.shift ? tr("Taktikwechsel · bis zu ", "Tactical Shift · up to ") + halfSpeed
-    + tr(" ft. ohne Gelegenheitsangriffe", " ft. without provoking opportunity attacks") : "";
+  const shift = wind?.shift ? notice("Taktikwechsel · bis zu " + halfSpeed + " ft. ohne Gelegenheitsangriffe",
+    "Tactical Shift · up to " + halfSpeed + " ft. without provoking opportunity attacks") : undefined;
   const mind = mindFor?.id === channelId ? secondWind(mindFor.sheet) : undefined;
   const mindNeeded = mindGap === "" ? undefined : Number(mindGap);
   const invalidMind = mindNeeded !== undefined && (!Number.isSafeInteger(mindNeeded) || mindNeeded < 1);
@@ -1461,7 +1428,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
     } catch (e) {
       const message = (e as Error).message || tr("Durchschnaufen nicht verfügbar.", "Second Wind unavailable.");
-      if (heal) showToast({ label: tr("Durchschnaufen nicht eingesetzt", "Second Wind not used"), detail: message });
+      if (heal) showToast({ label: notice("Durchschnaufen nicht eingesetzt", "Second Wind not used"), detail: message });
       else setCastError(message);
       return;
     } finally {
@@ -1470,9 +1437,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     }
     setMindFor(undefined);
     const label = heal ? WIND_KEY : "Tactical Mind";
-    const detail = heal ? [result.expression + tr(" · Wurf: ", " · Roll: ") + rolled, shift].filter(Boolean).join(" · ")
-      : mindNeeded === undefined ? tr("Bei Misserfolg Nutzung am Zähler zurückgeben", "If the check fails, manually refund the use")
-      : rolled < mindNeeded ? tr("Weiterhin misslungen · Nutzung behalten", "Still failed · Use retained") : tr("Erfolg · Nutzung verbraucht", "Success · Use expended");
+    const detail = heal ? joinCopy(result.expression, notice("Wurf: " + rolled, "Roll: " + rolled), shift ?? "")
+      : mindNeeded === undefined ? notice("Bei Misserfolg Nutzung am Zähler zurückgeben", "If the check fails, manually refund the use")
+      : rolled < mindNeeded ? notice("Weiterhin misslungen · Nutzung behalten", "Still failed · Use retained") : notice("Erfolg · Nutzung verbraucht", "Success · Use expended");
     announce(result, label, heal ? "hp" : "other");
     rollToast({ label, rollTitle: true, detail, total: result.total, kind: heal ? "heal" : undefined });
   };
@@ -1491,7 +1458,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     } catch (e) {
       const detail = (e as Error).message || tr("Große Gestalt nicht verfügbar.", "Large Form unavailable.");
       if (start) setCastError(detail);
-      else showToast({ label: rule(LARGE_FORM), detail });
+      else showToast({ label: noticeRule(LARGE_FORM), detail });
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -1525,9 +1492,10 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       const total = Math.max(0, roll.total);
       const effect = stone ? "Schadensreduktion" : boon.choice.id === "Fire" ? "Fire" : boon.choice.id === "Frost" ? "Cold" : "Thunder";
       announce({ ...roll, total }, label + " · " + effect, stone ? "other" : "damage");
-      rollToast({ label: rule(boon.choice.name) + (giantFor.critical ? tr(" · Kritischer Treffer", " · Critical hit") : ""), total,
-        detail: roll.expression + " · " + (stone ? tr("Schadensreduktion", "Damage reduction") : rule(effect)) });
-    } else showToast({ label: rule(boon.choice.name), detail: boon.choice.detail });
+      const title = noticeRule(boon.choice.name);
+      rollToast({ label: giantFor.critical ? joinCopy(title, notice("Kritischer Treffer", "Critical hit")) : title, total,
+        detail: joinCopy(roll.expression, stone ? notice("Schadensreduktion", "Damage reduction") : noticeRule(effect)) });
+    } else showToast({ label: noticeRule(boon.choice.name), detail: defer(giantDetail, boon.choice) });
   };
   const rush = adrenalineRush(c);
   const rushSource = rushFor?.id === channelId ? rushFor.sheet : undefined;
@@ -1543,7 +1511,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       setRushFor(undefined);
       const hp = choice === "keep" ? rushSource.tempHp : openingRush.max;
-      showToast({ label: rule(ADRENALINE_KEY), detail: tr("Spurt · +", "Dash · +") + dash + " ft · " + hp + tr(" temp. TP", " temp. HP") });
+      showToast({ label: noticeRule(ADRENALINE_KEY), detail: notice(`Spurt · +${dash} ft · ${hp} temp. TP`, `Dash · +${dash} ft · ${hp} temp. HP`) });
     } catch (e) {
       setCastError((e as Error).message || tr("Adrenalinrausch nicht verfügbar.", "Adrenaline Rush unavailable."));
     } finally {
@@ -1565,7 +1533,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else if (ownerUid) await claimTireless(characterRef(ownerUid, id), c, face);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
     } catch (e) {
-      showToast({ label: tr("Unermüdlichkeit nicht eingesetzt", "Tireless not used"), detail: (e as Error).message });
+      showToast({ label: notice("Unermüdlichkeit nicht eingesetzt", "Tireless not used"), detail: (e as Error).message });
       return;
     } finally {
       recoveryBusy.current = false;
@@ -1574,7 +1542,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     announce({ ...roll, total }, "Tireless", "hp");
     // Rolling consumes the use. Declining a replacement never refunds it.
     if (c.tempHp > 0) setTempOffer({ id: channelId, sheet: c, face, total });
-    else rollToast({ label: rule("Tireless"), total, detail: roll.expression + tr(" · Temporäre TP erhalten", " · Gained temporary HP") });
+    else rollToast({ label: noticeRule("Tireless"), total, detail: joinCopy(roll.expression, notice("Temporäre TP erhalten", "Gained temporary HP")) });
   };
   const replaceTireless = async () => {
     if (!canEdit || !tempOffer || recoveryBusy.current || castError) return;
@@ -1585,7 +1553,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else if (ownerUid) await claimTirelessReplacement(characterRef(ownerUid, id), tempOffer.sheet, tempOffer.face);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       setTempOffer(undefined);
-      showToast({ label: rule("Tireless"), total: tempOffer.total, detail: tr("Temporäre TP ersetzt", "Temporary HP replaced") });
+      showToast({ label: noticeRule("Tireless"), total: tempOffer.total, detail: notice("Temporäre TP ersetzt", "Temporary HP replaced") });
     } catch (e) {
       setCastError((e as Error).message || tr("Temporäre TP konnten nicht ersetzt werden.", "Couldn’t replace temporary HP."));
     } finally {
@@ -1607,15 +1575,15 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else if (ownerUid) await claimWholeness(characterRef(ownerUid, id), c, face);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       const total = roll ? Math.max(1, roll.total) : 3 * body.level;
-      const toast = { label: rule(WHOLENESS_KEY), kind: "heal" as const, total,
-        detail: (roll ? roll.expression + " · " : "") + "+" + (changes.currentHp - c.currentHp) + tr(" TP · ", " HP · ")
-          + (body.max - body.used - 1) + "/" + body.max + tr(" übrig", " remaining") };
+      const toast = { label: noticeRule(WHOLENESS_KEY), kind: "heal" as const, total,
+        detail: joinCopy(roll?.expression ?? "", notice("+" + (changes.currentHp - c.currentHp) + " TP", "+" + (changes.currentHp - c.currentHp) + " HP"),
+          notice((body.max - body.used - 1) + "/" + body.max + " übrig", (body.max - body.used - 1) + "/" + body.max + " remaining")) };
       if (roll) {
         announce({ ...roll, total }, WHOLENESS_KEY, "hp");
         rollToast(toast);
       } else showToast(toast);
     } catch (e) {
-      showToast({ label: rule(WHOLENESS_KEY) + tr(" nicht eingesetzt", " not used"), detail: (e as Error).message || tr("Heilung nicht verfügbar.", "Healing unavailable.") });
+      showToast({ label: surround(noticeRule(WHOLENESS_KEY), "{} nicht eingesetzt", "{} not used"), detail: (e as Error).message || notice("Heilung nicht verfügbar.", "Healing unavailable.") });
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -1639,8 +1607,8 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       setRageFor(undefined);
       showToast(choice === "recover"
-        ? { label: rule("Persistent Rage"), detail: tr("Alle Kampfrausch-Nutzungen zurückgewonnen", "All Rage uses restored") }
-        : { label: tr("Kampfrausch begonnen", "Rage started"), detail: (source.concentration ? tr("Konzentration beendet · ", "Concentration ended · ") : "") + tr("Dauer am Tisch verfolgen", "Track duration at the table") });
+        ? { label: noticeRule("Persistent Rage"), detail: notice("Alle Kampfrausch-Nutzungen zurückgewonnen", "All Rage uses restored") }
+        : { label: notice("Kampfrausch begonnen", "Rage started"), detail: joinCopy(source.concentration ? notice("Konzentration beendet", "Concentration ended") : "", notice("Dauer am Tisch verfolgen", "Track duration at the table")) });
     } catch (e) {
       setCastError((e as Error).message || tr("Kampfrausch nicht verfügbar.", "Rage unavailable."));
     } finally {
@@ -1689,9 +1657,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
         const label = METABOLISM_KEY;
         announce(result, label, "hp");
         rollToast({ label, rollTitle: true, kind: "heal", total: result.total,
-          detail: result.expression + " · +" + healed + tr(" TP · ", " HP · ") + monkGain(pool.spent, false) });
+          detail: joinCopy(result.expression, notice("+" + healed + " TP", "+" + healed + " HP"), defer(monkGain, pool.spent, false)) });
       } else {
-        showToast({ label: pool.old ? rule("Perfect Self") : rule("Perfect Focus"), detail: monkGain(pool.perfect, pool.old) });
+        showToast({ label: pool.old ? noticeRule("Perfect Self") : noticeRule("Perfect Focus"), detail: defer(monkGain, pool.perfect, pool.old) });
       }
     } catch (e) {
       setCastError((e as Error).message || tr("Erholung nicht verfügbar.", "Recovery unavailable."));
@@ -1727,18 +1695,19 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     if (die) {
       const cutting = choice.kind === "cutting";
       const label = cutting ? "Cutting Words · abziehen" : "Peerless Skill · addieren";
-      const detail = cutting ? tr("Vom Wurf des Ziels abziehen", "Subtract from the target’s roll") : inspiration.old ? tr("Zum Attributswurf addieren", "Add to the ability check")
-        : keepsPeerless(inspiration, choice) ? tr("Weiterhin misslungen · Nutzung behalten", "Still failed · Use retained")
-        : needed === undefined ? tr("Bei Misserfolg Nutzung am Zähler zurückgeben", "If the check fails, manually refund the use") : tr("Erfolg · Nutzung verbraucht", "Success · Use expended");
+      const detail = cutting ? notice("Vom Wurf des Ziels abziehen", "Subtract from the target’s roll") : inspiration.old ? notice("Zum Attributswurf addieren", "Add to the ability check")
+        : keepsPeerless(inspiration, choice) ? notice("Weiterhin misslungen · Nutzung behalten", "Still failed · Use retained")
+        : needed === undefined ? notice("Bei Misserfolg Nutzung am Zähler zurückgeben", "If the check fails, manually refund the use") : notice("Erfolg · Nutzung verbraucht", "Success · Use expended");
       announce(die, label, "other");
       rollToast({ label, rollTitle: true, detail, total: cutting ? -die.total : die.total });
       return;
     }
     const gain = choice.kind === "initiative" ? inspiration.superior : 1;
     showToast(choice.kind === "give"
-      ? { label: rule(BARDIC_KEY), detail: "d" + inspiration.die + tr(" verliehen · ", " granted · ") + (inspiration.old ? tr("10 Minuten", "10 minutes") : tr("1 Stunde", "1 hour")) }
-      : { label: choice.kind === "initiative" ? rule("Superior Inspiration") : rule("Font of Inspiration"),
-        detail: "+" + gain + " · " + (inspiration.max - inspiration.used + gain) + "/" + inspiration.max + tr(" verfügbar", " available") });
+      ? { label: noticeRule(BARDIC_KEY), detail: joinCopy(notice("d" + inspiration.die + " verliehen", "d" + inspiration.die + " granted"),
+        inspiration.old ? notice("10 Minuten", "10 minutes") : notice("1 Stunde", "1 hour")) }
+      : { label: choice.kind === "initiative" ? noticeRule("Superior Inspiration") : noticeRule("Font of Inspiration"),
+        detail: surround("+" + gain + " · " + (inspiration.max - inspiration.used + gain) + "/" + inspiration.max, "{} verfügbar", "{} available") });
   };
   const hands = handsFor?.id === channelId ? layOnHands(handsFor.sheet) : undefined;
   const applyHands = async (choice: HandsChoice) => {
@@ -1760,14 +1729,14 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       setClaimingRecovery(false);
     }
     setHandsFor(undefined);
-    const effects = [
-      choice.heal && (choice.self ? "+" + choice.heal + tr(" TP", " HP") : choice.heal + tr(" TP am Ziel eintragen", " HP to record on the target")),
-      choice.diseases && tr("Krankheiten: ", "Diseases: ") + choice.diseases,
-      choice.poisons && tr("Gifte: ", "Poisons: ") + choice.poisons,
-      ...choice.conditions.map(rule),
-      (hands.max - hands.used - cost) + tr(" Punkte übrig", " points remaining"),
-    ].filter(Boolean);
-    showToast({ label: rule("Lay on Hands"), detail: effects.join(" · ") });
+    const effects: Copy[] = [];
+    if (choice.heal) effects.push(choice.self ? notice("+" + choice.heal + " TP", "+" + choice.heal + " HP")
+      : notice(choice.heal + " TP am Ziel eintragen", choice.heal + " HP to record on the target"));
+    if (choice.diseases) effects.push(notice("Krankheiten: " + choice.diseases, "Diseases: " + choice.diseases));
+    if (choice.poisons) effects.push(notice("Gifte: " + choice.poisons, "Poisons: " + choice.poisons));
+    const remaining = hands.max - hands.used - cost;
+    effects.push(...choice.conditions.map(noticeRule), notice(remaining + " Punkte übrig", remaining + " points remaining"));
+    showToast({ label: noticeRule("Lay on Hands"), detail: joinCopy(...effects) });
   };
   const invokeChannel = async (action: ChannelAction) => {
     if (!channel || !canEdit || recoveryBusy.current || channelFor !== channelId) return;
@@ -1787,16 +1756,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     }
     setChannelFor(undefined);
     const { roll, ...result } = channelResult(channel, action);
-    const toast = {
-      ...result,
-      label: result.label.split(" · ").map(s => s === "Heilung" ? tr(s, "Healing") : rule(s)).join(" · "),
-      detail: tr(result.detail.replace("Frightened und Incapacitated", "verängstigt und kampfunfähig").replace("Supreme Healing", rule("Supreme Healing")),
-        result.detail.replace("WEI SG", "WIS save DC").replace("KON SG", "CON save DC")
-          .replace("Bei Misserfolg: Frightened und Incapacitated", "On failure: Frightened and Incapacitated")
-          .replace("TP verteilen · Je Ziel bis zur Hälfte der maximalen TP", "Distribute HP · Up to half of each target’s maximum HP")
-          .replace("Nur bei Misserfolg", "Only on a failure").replace("maximiert", "maximized")
-          .replace("TP für ein anderes Ziel", "HP for another target").replace("Bei Erfolg:", "On success:")),
-    };
+    const toast = { ...result, ...channelCopy(result.label, result.detail, R.id) };
     if (roll) {
       announce(roll, result.label, toast.kind === "heal" ? "hp" : "damage");
       rollToast(toast);
@@ -1812,9 +1772,10 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       if (isDemo || !ownerUid) patch(resurgencePatch(c, choice));
       else await claimResurgence(characterRef(ownerUid, id), c, choice);
       setResurgenceFor(undefined);
-      showToast({ label: rule("Wild Resurgence"), detail: choice === "gain"
-        ? tr("1 Tiergestalt verbraucht · +1 Zauberplatz des 1. Grades bis zur langen Rast", "1 Wild Shape expended · +1 level 1 slot until your long rest")
-        : (choice === "pact" ? tr("Paktplatz", "Pact Slot") : tr("Zauberplatz Grad ", "Level ") + choice) + tr(" verbraucht · +1 Tiergestalt", " expended · +1 Wild Shape") });
+      showToast({ label: noticeRule("Wild Resurgence"), detail: choice === "gain"
+        ? notice("1 Tiergestalt verbraucht · +1 Zauberplatz des 1. Grades bis zur langen Rast", "1 Wild Shape expended · +1 level 1 slot until your long rest")
+        : surround(choice === "pact" ? notice("Paktplatz", "Pact Slot") : notice("Zauberplatz Grad " + choice, "Level " + choice + " slot"),
+          "{} verbraucht · +1 Tiergestalt", "{} expended · +1 Wild Shape") });
     } catch (e) {
       setCastError((e as Error).message || tr("Tausch fehlgeschlagen.", "Exchange failed."));
     } finally {
@@ -1851,10 +1812,9 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     }
     const entry: CastLog = { key: Date.now(), spell, companion: true, pact: row?.key === "pact",
       level: row?.spellLevel, via: "Wild Shape", recall: recall?.total, saved };
-    const level = castSummary(entry);
     setRecallResult(recall ? { id, cast: entry } : undefined);
     if (recall) announce(recall, RECALL + " · " + spell, "spell");
-    (recall ? rollToast : showToast)({ label: spellLabel(spell) + tr(" · Feenwesen", " · Fey"), kind: "cast", detail: level });
+    (recall ? rollToast : showToast)(castNotice(entry));
     setCastLog(log => [entry, ...log].slice(0, 50));
     setCompanionFor(undefined);
   };
@@ -1923,7 +1883,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       } catch (e) {
         const message = (e as Error).message || tr("Zauber konnte nicht gespeichert werden.", "Couldn’t save the spell.");
         if (castFor) setCastError(message);
-        else showToast({ label: recall ? rule(RECALL) : spellLabel(name), detail: message });
+        else showToast({ label: recall ? noticeRule(RECALL) : defer(spellLabel, name), detail: message });
         return;
       } finally {
         recoveryBusy.current = false;
@@ -1942,7 +1902,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
           : await claimMagicInitiate(ref, name, !!s?.concentration, isInitiate(source) ? source : "feat")) ?? "";
       } catch (e) {
         const message = (e as Error).message || tr(`${resourceName(freeCast)} konnte nicht gespeichert werden.`, `Couldn’t save ${resourceName(freeCast)}.`);
-        if (mystic) showToast({ label: rule(freeCast), detail: message });
+        if (mystic) showToast({ label: noticeRule(freeCast), detail: message });
         else setCastError(message);
         return;
       } finally {
@@ -1957,13 +1917,16 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
     const viaChain = !feat && !row && chainCast(name);
     const entry: CastLog = { key: Date.now(), spell: name, level: lvl === 0 ? 0 : row?.spellLevel,
       via: viaChain ? "Pact of the Chain" : freeCast, recall: recall?.total, saved };
-    const recallText = recall && row ? spellLabel(name) + " · " + castSummary(entry) : undefined;
-    setRecallResult(recallText ? { id, cast: entry } : undefined);
+    setRecallResult(recall ? { id, cast: entry } : undefined);
     if (recall) announce(recall, RECALL + " · " + name, "spell");
-    const note = s?.concentration && previousConcentration && previousConcentration !== name
-      ? tr(` · Konzentration auf ${spellLabel(previousConcentration)} endet`, ` · Concentration on ${spellLabel(previousConcentration)} ends`) : "";
-    const label = viaChain ? tr("Vertrauten finden · Pakt der Kette (Magie-Aktion)", "Find Familiar · Pact of the Chain (Magic action)") : lvl === 0 ? tr(`${spellLabel(name)} gewirkt (Zaubertrick)`, `Cast ${spellLabel(name)} (Cantrip)`) : row ? tr(`${spellLabel(name)} gewirkt (Grad ${row.spellLevel})`, `Cast ${spellLabel(name)} (Level ${row.spellLevel})`) : freeCast ? tr(`${spellLabel(name)} gewirkt (${resourceName(freeCast)})`, `Cast ${spellLabel(name)} (${resourceName(freeCast)})`) : tr(`${spellLabel(name)} als Ritual gewirkt`, `Cast ${spellLabel(name)} as a ritual`);
-    (recall ? rollToast : showToast)({ label: feat && !freeCast ? tr(`${label} · Eingeweihter der Magie`, `${label} · Magic Initiate`) : label, kind: "cast", detail: spend === "patron" ? tr("Schutzherrn kontaktiert · Rettungswurf automatisch bestanden", "Contacted patron · Automatically succeeded on the saving throw") : recallText ? recallText + note : `${viaChain ? tr("Magie-Aktion", "Magic action") : spellCopies.get(name)?.castingTime ?? s?.castingTime ?? ""}${s?.range ? ` · ${displayRange(s, feat)}` : ""}${note}` });
+    const range = s?.range ? spellRange(s, feat) : undefined;
+    (recall ? rollToast : showToast)(castNotice(entry, {
+      initiate: feat && !freeCast,
+      patron: spend === "patron",
+      ended: s?.concentration && previousConcentration !== name ? previousConcentration : undefined,
+      adjustedRange: range !== s?.range ? range : undefined,
+      custom: s?.homebrew ? { castingTime: s.castingTime, range: s.range } : undefined,
+    }));
     setCastLog((log) => [entry, ...log].slice(0, 50));
     setCastFor(undefined);
   };
@@ -2000,7 +1963,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       const current = invocationDraft(features);
       const issue = (list: string[]) => invocationProblem({ rules: R, level: classLevel, spells: list, previous: features }, current);
       if (!issue(pSpells) && issue(next.spells)) {
-        showToast({ label: rule("Eldritch Invocations"), detail: tr("Diese Änderung widerspricht deinem Pakt. Passe zuerst die Auswahl im Aufstieg oder Editor an.", "This change conflicts with your pact. Adjust your choices in the level-up flow or editor first.") });
+        showToast({ label: noticeRule("Eldritch Invocations"), detail: notice("Diese Änderung widerspricht deinem Pakt. Passe zuerst die Auswahl im Aufstieg oder Editor an.", "This change conflicts with your pact. Adjust your choices in the level-up flow or editor first.") });
         return;
       }
     }
@@ -2174,7 +2137,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   const unarmed = legacyRules ? legacyUnarmedAttack(ce, martialArts) : { ability: undefined, hit: mod(abil.str) + prof, dmg: String(Math.max(1, 1 + mod(abil.str))) };
   const equippedAttacks = itemAttacks(R.id, ce, items, martialArts);
 
-  const criticalOption = (label: string, type: string, damage: string | undefined, hands?: string): CriticalDamage[] => {
+  const criticalOption = (label: string, type: string, damage: string | undefined, hands?: boolean): CriticalDamage[] => {
     const expression = damage && criticalDamageExpression(damage);
     return expression ? [{ label: rollLabel.damage(label, type) + " · Kritisch", expression, hands }] : [];
   };
@@ -2182,7 +2145,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
   // Attack rows of equipped inventory weapons (magic bonus, extra and critical damage from item effects).
   const typeLabel = (a: ItemAttack) => [a.weapon.type, ...a.extra.map((e) => e.type)].filter((x, i, l) => x && l.indexOf(x) === i).join(" + ");
   const itemParts = (a: ItemAttack, dmg: string): DamagePart[] => [{ expr: dmg, type: a.weapon.type }, ...a.extra.map((e) => ({ expr: e.dice, type: e.type }))];
-  const itemCrit = (a: ItemAttack, dmg: string | undefined, hands?: string): CriticalDamage[] => {
+  const itemCrit = (a: ItemAttack, dmg: string | undefined, hands?: boolean): CriticalDamage[] => {
     if (!dmg) return [];
     const parts: DamagePart[] = [...itemParts(a, dmg).map((p) => ({ ...p, expr: criticalDamageExpression(p.expr) ?? p.expr })),
       ...a.crit.map((e) => ({ expr: e.dice, type: e.type }))];
@@ -2226,7 +2189,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             {a.crit.length ? tr(` · Kritisch +${a.crit.map((e) => `${e.dice} ${rule(e.type)}`).join(", ")}`, ` · Critical +${a.crit.map((e) => `${e.dice} ${rule(e.type)}`).join(", ")}`) : ""}</small>
         </div>
         <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon",
-          criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, tr("zweihändig", "two-handed"))] })}>{fmtMod(a.hit)}</button>
+          criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, true)] })}>{fmtMod(a.hit)}</button>
         <div className="sh-attack-damage">
           {a.dmg && <button className="sh-roll dmg" onClick={() => rollParts(rollLabel.damage(a.label, typeLabel(a)), itemParts(a, a.dmg!), min)}>
             {withExtra(a.dmg, a.extra)}<small>{typeLabel(a).split(" + ").map(rule).join(" + ")}</small>
@@ -2268,7 +2231,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             </div>
             <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon", criticalDamage: [
               ...criticalOption(a.label, a.weapon.type, a.dmg),
-              ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, tr("zweihändig", "two-handed")),
+              ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, true),
             ] })}>{fmtMod(a.hit)}</button>
             <div className="sh-attack-damage">
               {a.dmg && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg!, undefined, "damage", legacyRules ? 0 : 1)}>
@@ -2377,7 +2340,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                   {isTireless && endurance && <small>{tr("Magie-Aktion · 1d8", "Magic action · 1d8")}{fmtMod(endurance.wis)} {tr("· mindestens 1 temp. TP", "· minimum 1 temporary HP")}</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && tr(" TP · mindestens 1 TP", " HP · minimum 1 HP")}
                     {c.currentHp === 0 ? tr(" · Bei 0 TP nicht verfügbar", " · Unavailable at 0 HP") : c.currentHp >= effectiveMaxHp ? tr(" · TP voll", " · Full HP") : ""}</small>}
-                  {u.key === WIND_KEY && shift && <small>{shift}</small>}
+                  {u.key === WIND_KEY && shift && <small>{shift()}</small>}
                   {recovery && <small>{tr("1 Minute ·", "1 minute ·")} {recovery.used ? tr("Verbraucht", "Expended") : recovery.amount
                     ? tr(`Paktplätze: ${recovery.spent} verbraucht · +${recovery.amount} zurück`, `Pact Slots: ${recovery.spent} expended · +${recovery.amount} restored`) : tr("Keine Paktplätze verbraucht", "No Pact Slots expended")}</small>}
                 </div>
@@ -2860,7 +2823,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       <h4 className="sh-sub">{tr("Würfe", "Rolls")}</h4>
       {history.length === 0 && <p className="sh-empty-line">{tr("Noch keine Würfe.", "No rolls yet.")}</p>}
       {history.map((h) => (
-        <div key={h.key} className="sh-log"><span className="muted">{h.total ?? "✦"}</span><strong>{h.rollTitle ? rollLabelText(h.label, R.id) : h.label}</strong><span className="muted">{h.detail}{h.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span></div>
+        <div key={h.key} className="sh-log"><span className="muted">{h.total ?? "✦"}</span><strong>{h.rollTitle ? rollLabelText(readCopy(h.label), R.id) : readCopy(h.label)}</strong><span className="muted">{readCopy(h.detail)}{h.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span></div>
       ))}
     </div>
   );
@@ -3129,7 +3092,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
             if (isDemo) patch(result.patch);
             const { check, roll, relentless } = result;
             if (result.endurance && !roll) {
-              showToast({ label: rule(RELENTLESS_ENDURANCE_KEY), detail: tr("1 TP statt 0 · Verbraucht bis zur langen Rast", "1 HP instead of 0 · Expended until your long rest") });
+              showToast({ label: noticeRule(RELENTLESS_ENDURANCE_KEY), detail: notice("1 TP statt 0 · Verbraucht bis zur langen Rast", "1 HP instead of 0 · Expended until your long rest") });
             }
             if (roll) {
               let label: string;
@@ -3140,7 +3103,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
                 label = ("Konzentration " + outcome + " · SG " + check.dc + " · " + check.spell).slice(0, 120);
               } else return;
               announce(roll, label, "save");
-              rollToast({ label, rollTitle: true, total: roll.total, detail: tr("KON · ", "CON · ") + roll.expression + " · " + roll.rolls.map(d => d.value).join(", ") });
+              rollToast({ label, rollTitle: true, total: roll.total, detail: joinCopy(notice("KON", "CON"), roll.expression, roll.rolls.map(d => d.value).join(", ")) });
             }
           }} />
       )}
@@ -3323,7 +3286,7 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
               : { [`progression.secondary.${track}.spells`]: checkedDivinePreparation(R, current, expected, track, picks) };
             tx.update(target, { ...update, updatedAt: Date.now() });
           });
-          showToast({ label: rule(prepDraft.track), detail: tr("Vorbereitung gespeichert", "Preparation saved") });
+          showToast({ label: noticeRule(prepDraft.track), detail: notice("Vorbereitung gespeichert", "Preparation saved") });
         }} />}
 
       {wizardRest && <WizardRest expected={wizardRest} description={restText} mayRest={mayRest}
@@ -3796,13 +3759,13 @@ ${gain} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauche
       {toast && (
         <div key={toast.key} className={`sh-toast ${toast.nat20 ? "nat20" : toast.nat1 ? "nat1" : ""} ${toast.criticalHit ? "critical" : ""} ${toast.kind ?? ""}`} role="status">
           <div className="sh-toast-main">
-            <span className="sh-toast-label">{toast.rollTitle ? rollLabelText(toast.label, R.id) : toast.label}</span>
-            <span className="sh-toast-detail">{toast.detail}{toast.nat20 ? tr(" · Natürliche 20!", " · Natural 20!") : toast.nat1 ? tr(" · Natürliche 1", " · Natural 1") : ""}{toast.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span>
+            <span className="sh-toast-label">{toast.rollTitle ? rollLabelText(readCopy(toast.label), R.id) : readCopy(toast.label)}</span>
+            <span className="sh-toast-detail">{readCopy(toast.detail)}{toast.nat20 ? tr(" · Natürliche 20!", " · Natural 20!") : toast.nat1 ? tr(" · Natürliche 1", " · Natural 1") : ""}{toast.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span>
             {toast.criticalDamage?.map(({ label, expression, hands, parts }) => (
               <button key={label} className="sh-crit-damage" onClick={() => {
                 setToast(undefined);
                 if (parts) rollParts(label, parts, 0); else rollExpr(label, expression, undefined, "damage", 0);
-              }}>{tr("Kritischen Schaden würfeln", "Roll critical damage")}{hands ? ` (${hands})` : ""} · {expression}</button>
+              }}>{tr("Kritischen Schaden würfeln", "Roll critical damage")}{hands ? ` (${tr("zweihändig", "two-handed")})` : ""} · {expression}</button>
             ))}
           </div>
           {toast.total !== undefined ? <strong className="sh-toast-total">{toast.total}</strong> : <span className="sh-toast-ico" aria-hidden>✦</span>}

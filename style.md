@@ -568,3 +568,10 @@ Use a centered, top-layer panel matching the HP dialog: 440px maximum, 12px mini
 Dim the page by 65%. Never place focus on destructive actions: focus Cancel and restore focus on close.
 Wrap 44px actions with a 10px gap. Removal actions use #ffb3ad on #481e21 with a #a53b38 border.
 Preserve line breaks and wrap long names; render user content only as text.
+
+### Session history in Extras
+
+Use the existing 13 px sheet log type, muted secondary text and row dividers. Reserve at
+least 48 px for the total or time. Place the full breakdown below the title in the second
+column with a 2 px row gap and an 8 px column gap. Wrap long expressions and names
+instead of truncating them, including on mobile. Keep the DM change log separate.

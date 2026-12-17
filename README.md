@@ -175,9 +175,11 @@ setup in its header).
 Use **DE / EN** in the top bar. The first visit follows the browser's preferred supported
 language; the device remembers the guest choice and each signed-in account separately.
 The switch changes display labels, not names, notes, maps, private imports or saved rule
-identifiers. The embedded world editor takes the language at startup; reopen it after saving
-to apply a new language to its built-in dialogs without losing work. The product name is
-**Tavern Tool** in both languages.
+identifiers. On the sheet, active notices and previous session rolls switch languages
+without repeating a roll, rest or cast. The totals and dice stay the same. Raw validation and service
+errors retain their original wording. The embedded world editor takes the language at startup;
+reopen it after saving to apply a new language to its built-in dialogs without losing work.
+The product name is **Tavern Tool** in both languages.
 
 The German search indexes, monsters, spell descriptions and item text come from the official
 German SRD PDFs linked in [the German source registry](src/data/officialSrd/de/sources.json).

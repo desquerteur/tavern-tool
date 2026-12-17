@@ -191,6 +191,8 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-toggle.sm { min-height: 30px; padding: 0 8px; font-size: 12px; }
 .sh-log { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .sh-log > :last-child { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
+.sh-tabpanel .sh-log { grid-template-columns: minmax(48px, max-content) minmax(0, 1fr); gap: 2px 8px; overflow-wrap: anywhere; }
+.sh-tabpanel .sh-log > :last-child { grid-column: 2; text-align: left; white-space: normal; max-width: none; overflow: visible; }
 .sh-block { padding: 4px 12px 12px; }
 .sh-block-title { margin: 12px 0 6px; font: 700 11px var(--font-body); letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
 .sh-xp { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; padding: 8px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
