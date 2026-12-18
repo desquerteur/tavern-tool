@@ -95,6 +95,7 @@ export function effectText(e: ItemEffect, generated = false): string {
 }
 
 interface Props {
+  useControls?: (item: InventoryItem) => ReactNode;
   edition: Ruleset;
   items: InventoryItem[];
   /** Free-text lines (legacy and builder starting equipment), without coin entries. */
@@ -114,7 +115,7 @@ interface Props {
   onBoth: (items: InventoryItem[], legacy: string[], summary?: string) => void;
 }
 
-export default function Inventory({ edition, items, legacy, catalog, needCatalog, canEdit, legacyName, legacyIcon, acLine, onItems, onLegacy, onBoth }: Props) {
+export default function Inventory({ useControls, edition, items, legacy, catalog, needCatalog, canEdit, legacyName, legacyIcon, acLine, onItems, onLegacy, onBoth }: Props) {
   const ask = useConfirm([edition, items, canEdit]);
   const [picker, setPicker] = useState(false);
   const [editing, setEditing] = useState<InventoryItem | "new">();
@@ -252,6 +253,7 @@ export default function Inventory({ edition, items, legacy, catalog, needCatalog
               {expanded && (
                 <div className="inv-detail">
                   <p className="muted">{statLine(item, edition)}</p>
+                  {canEdit && useControls?.(item)}
                   {item.notes && <p>{item.notes}</p>}
                   {srd?.text && <p className="inv-text">{srd.text}</p>}
                   {item.srd && <small className="muted">{catalog?.source ?? (edition === "5e-2014" ? "SRD 5.1" : "SRD 5.2.1")}, CC-BY-4.0.</small>}

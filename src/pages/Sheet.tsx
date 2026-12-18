@@ -83,6 +83,9 @@ import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
+import ItemUse from "../components/ItemUse";
+import { itemUsePatch, itemUseRule } from "../rules/itemUse";
+import { claimItemUse } from "../lib/itemUsePlay";
 import { activeArea } from "../lib/automation";
 import { halflingTrait, luckyRoll } from "../rules/halfling";
 import { gnomeChoice, gnomeGrants, gnomeSaveAdvantage, gnomeSpells, isGnomeMarker } from "../rules/gnome";
@@ -2839,12 +2842,25 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     </div>
   );
 
+  const itemPolicy = activeArea("items", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
   const inventoryPanel = (
     <div className="sh-panel">
       <button className="sh-purse-link" onClick={() => setTab("purse")}>
         <span>{tr("🪙 Geldbeutel", "🪙 Coin purse")}</span><b>{fmtGp(totalGp(purse))} {tr("GM", "GP")}</b><span aria-hidden>›</span>
       </button>
       <Inventory edition={R.id} items={items} legacy={equipmentItems} catalog={itemCatalog} canEdit={canEdit}
+        useControls={item => itemUseRule(R.id, item) && <ItemUse key={item.id} item={item} edition={R.id}
+          enabled={itemPolicy} pending={!isDemo && !!c.campaignId && c.campaignId !== settingsCampaign}
+          canEdit={canEdit} announce={(result, label) => announce(result, label, "hp")}
+          onUse={async outcome => {
+            if (isDemo) {
+              const result = itemUsePatch(c, R, item.id, outcome);
+              patch(result.patch);
+              return result;
+            }
+            if (!ownerUid) throw new Error(tr("Charakter nicht geladen.", "Character not loaded."));
+            return claimItemUse(characterRef(ownerUid, id), c, R, item.id, outcome);
+          }} />}
         needCatalog={() => setCatalogWanted(true)}
         legacyName={line => ((isDemo && demoChar.equipment.includes(line)) ||
           (!legacyRules && c.className === "Wizard" && line === "Spellbook") ||

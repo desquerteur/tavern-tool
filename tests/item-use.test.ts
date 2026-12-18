@@ -12,10 +12,13 @@ const hooks = registerHooks({
     if (url === import.meta.resolve("firebase/firestore")) return {
       format: "module", shortCircuit: true,
       source: `
+        export const doc = (db, path, id) => ({ path, id });
         export const runTransaction = async (db, callback) => {
           let result;
           for (const current of db.snapshots) result = await callback({
-            get: async () => ({ data: () => current }),
+            get: async ref => ref.path === "campaigns"
+              ? { exists: () => !!db.campaign, data: () => db.campaign }
+              : { data: () => current },
             update: (_, data) => db.writes.push(data),
           });
           return result;
@@ -163,4 +166,22 @@ test("the transaction writes once against an unchanged sheet and refuses concurr
   const manual = { snapshots: [{ ...expected, currentHp: 9 }], writes: [] as Record<string, unknown>[] };
   await claimItemUse({ firestore: manual, id: "ch1" } as unknown as DocumentReference, expected, R, "p1", { kind: "consume" });
   assert.deepEqual(Object.keys(manual.writes[0]).sort(), ["items", "updatedAt"]);
+});
+
+test("an item use rechecks campaign membership and policy at commit time", async () => {
+  const expected = sheetFor(revised, { id: "p", campaignId: "a" });
+  const blocked = { settings: { automation: { defaultOn: false } } };
+  for (const [sheet, campaign] of [[expected, blocked], [expected, undefined], [{ ...expected, campaignId: "b" }, {}]]) {
+    const db = { snapshots: [sheet], campaign, writes: [] };
+    const ref = { firestore: db, id: "p" } as unknown as DocumentReference;
+    await assert.rejects(claimItemUse(ref, expected, revised, "p1", { kind: "auto", rolled: 5 }));
+    assert.equal(db.writes.length, 0);
+  }
+  for (const [campaign, kind] of [[blocked, "consume"], [{}, "auto"]] as const) {
+    const db = { snapshots: [expected], campaign, writes: [] };
+    const ref = { firestore: db, id: "p" } as unknown as DocumentReference;
+    const result = await claimItemUse(ref, expected, revised, "p1", kind === "consume" ? { kind } : { kind, rolled: 6 });
+    assert.equal(result.gained, kind === "consume" ? 0 : 6);
+    assert.equal(db.writes.length, 1);
+  }
 });

@@ -1,5 +1,6 @@
 import { tr } from "../i18n/locale";
-import { runTransaction, type DocumentReference } from "firebase/firestore";
+import { enabled } from "./automation";
+import { doc, runTransaction, type DocumentReference } from "firebase/firestore";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { getRuleset } from "../rules/index";
 import type { InventoryItem } from "../rules/items";
@@ -22,7 +23,7 @@ export function claimItemUse(target: DocumentReference, expected: UseSheet, R: R
   itemUsePatch(expected, R, itemId, outcome); // fail fast with the shown state
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as UseSheet | undefined;
-    if (!current?.ownerId || current.ownerId !== expected.ownerId || getRuleset(current) !== getRuleset(expected)
+    if (!current?.ownerId || current.campaignId !== expected.campaignId || current.ownerId !== expected.ownerId || getRuleset(current) !== getRuleset(expected)
       || (expected.id !== undefined && expected.id !== target.id) || stable(current.items ?? []) !== stable(expected.items ?? [])) {
       throw new Error(tr("Charakter oder Inventar geändert. Bitte erneut versuchen.", "The character or inventory has changed. Please try again."));
     }
@@ -30,6 +31,12 @@ export function claimItemUse(target: DocumentReference, expected: UseSheet, R: R
       || current.maxHp !== expected.maxHp || current.exhaustion !== expected.exhaustion
       || current.deathSaves?.success !== expected.deathSaves?.success || current.deathSaves?.fail !== expected.deathSaves?.fail)) {
       throw new Error(tr("TP geändert. Bitte erneut versuchen.", "HP have changed. Please try again."));
+    }
+    if (outcome.kind === "auto" && current.campaignId) {
+      const campaign = await tx.get(doc(target.firestore, "campaigns", current.campaignId));
+      if (!campaign.exists() || !enabled(campaign.data().settings?.automation, "items")) {
+        throw new Error(tr("Automatik nicht verfügbar. Verwende den Gegenstand manuell.", "Automation unavailable. Use the item manually."));
+      }
     }
     const result = itemUsePatch(current, R, itemId, outcome);
     tx.update(target, { ...result.patch, updatedAt: Date.now() });
