@@ -311,6 +311,10 @@ try {
   await field("modifier-m").selectOption("resistant");
   assert.equal(Number(await field("row-p").getAttribute("data-amount")), total);
   assert.equal(Number(await field("row-m").getAttribute("data-amount")), Math.floor(total / 4));
+  const fits = async button => assert(await button.evaluate(el =>
+    el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+    el.getBoundingClientRect().right <= innerWidth), "Damage confirmation must fit on mobile");
+  await fits(field("apply"));
   await shot(dmPage, "area-damage", field("result"));
   await request(encounter, dm, { ...areaFight, combatants: areaFight.combatants.slice(0, 1) });
   await field("blocked").waitFor();
@@ -342,6 +346,15 @@ try {
   await attacks.locator('[data-decision="miss"]').click();
   assert.equal(await applyHit.count(), 0);
   await attacks.locator('[data-decision="hit"]').click();
+  const shieldFight = structuredClone(areaFight);
+  shieldFight.combatants[0].hp -= total;
+  shieldFight.combatants[1].hp -= Math.floor(total / 4);
+  shieldFight.combatants[1].reaction = { used: true, effects: [{ id: "shield", bonus: 5, ends: "turn" }] };
+  await request(encounter, dm, shieldFight);
+  await attacks.locator('.monster-apply-blocked[data-blocked="decide"]').waitFor();
+  assert.equal(await applyHit.count(), 0, "the old Hit override is invalid after Shield");
+  await attacks.locator('[data-decision="hit"]').click();
+  await fits(applyHit);
   await shot(dmPage, "monster-confirm", attacks.locator(".monster-apply"));
   await applyHit.click();
   await attacks.locator(".monster-apply-done").waitFor();

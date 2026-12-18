@@ -744,3 +744,4 @@ Wrap save inputs with 8px spacing. Display the shared damage roll once in
 a 14px result panel with 10px × 12px padding, then separate each target
 with a muted line. Use 40px choice chips with bold text and accent outline
 for the selected result; keep HP changes and the confirm action explicit.
+Long area and monster confirmation labels wrap within the card, with 44px minimum height and 1.25 line spacing.

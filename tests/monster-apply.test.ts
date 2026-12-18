@@ -33,13 +33,13 @@ test("nothing is applied without a decision when the hit is not known", () => {
   const roll = rollMonsterAttack(scimitar, { rng: faces(12, 4) });
   const open = monsterApplyPlan(scimitar, roll, { target: { hp: 20 } });
   assert.deepEqual([open.suggested, open.decision, open.amount, open.blocked], [undefined, undefined, undefined, "decide"]);
-  const decided = monsterApplyPlan(scimitar, roll, { target: { hp: 20 }, decision: "hit" });
+  const decided = monsterApplyPlan(scimitar, roll, { target: { hp: 20 }, decision: { value: "hit", ac: undefined } });
   assert.deepEqual([decided.decision, decided.amount, decided.blocked], ["hit", 6, undefined]);
 });
 
 test("the DM's miss decision overrides a suggested hit and applies nothing", () => {
   const roll = rollMonsterAttack(scimitar, { targetAc: 15, rng: faces(12, 4) });
-  const plan = monsterApplyPlan(scimitar, roll, { target, decision: "miss" });
+  const plan = monsterApplyPlan(scimitar, roll, { target, decision: { value: "miss", ac: target.ac } });
   assert.deepEqual([plan.suggested, plan.decision, plan.amount, plan.blocked], ["hit", "miss", 0, "miss"]);
 });
 
@@ -61,13 +61,13 @@ test("natural 20 always hits and natural 1 always misses, whatever the current A
 test("a hit decided on a rolled miss is never auto-rolled: damage was not rolled", () => {
   const roll = rollMonsterAttack(scimitar, { targetAc: 15, rng: faces(5) });
   assert.deepEqual(roll.damage, []);
-  const plan = monsterApplyPlan(scimitar, roll, { target, decision: "hit" });
+  const plan = monsterApplyPlan(scimitar, roll, { target, decision: { value: "hit", ac: target.ac } });
   assert.deepEqual([plan.amount, plan.blocked], [undefined, "not-rolled"]);
 });
 
 test("'critical if it hits' without an AC is not applied: the doubled dice were never rolled", () => {
   const roll = rollMonsterAttack(scimitar, { critOnHit: true, rng: faces(12, 4) });
-  const plan = monsterApplyPlan(scimitar, roll, { target: { hp: 20 }, decision: "hit" });
+  const plan = monsterApplyPlan(scimitar, roll, { target: { hp: 20 }, decision: { value: "hit", ac: undefined } });
   assert.deepEqual([plan.amount, plan.blocked], [undefined, "critical-unrolled"]);
 });
 
@@ -121,4 +121,15 @@ test("a failed or throwing write keeps the same roll open for a retry", async ()
   assert.equal(gate.done("r1"), false);
   assert.equal(await gate.run("r1", async () => true), "applied");
   assert.equal(gate.done("r1"), true);
+});
+
+test("a hit override must be confirmed again after Shield raises AC", () => {
+  const roll = rollMonsterAttack(scimitar, { targetAc: 15, rng: faces(12, 4) });
+  const shielded = { ac: 20, hp: 20 };
+  const changed = monsterApplyPlan(scimitar, roll, { target: shielded, decision: { value: "hit", ac: 15 } });
+  assert.equal(changed.suggested, "miss");
+  assert.equal(changed.blocked, "decide");
+  assert.equal(changed.amount, undefined);
+  const reviewed = monsterApplyPlan(scimitar, roll, { target: shielded, decision: { value: "hit", ac: 20 } });
+  assert.equal(reviewed.amount, 6);
 });

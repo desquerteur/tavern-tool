@@ -24,3 +24,4 @@
 .area-damage-choices select { min-height: 40px; }
 .area-damage-total b { font-size: 15px; }
 .area-damage-result button[aria-busy="true"] { cursor: progress; }
+.area-damage button.primary { max-width: 100%; white-space: normal; overflow-wrap: anywhere; min-height: 44px; height: auto; line-height: 1.25; }

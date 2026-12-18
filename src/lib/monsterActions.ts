@@ -288,12 +288,12 @@ export interface MonsterApplyPlan {
  * Vulnerability doubles and Immunity removes damage per damage type (SRD 5.1 / 5.2.1).
  */
 export function monsterApplyPlan(attack: MonsterAttack, roll: MonsterAttackRoll,
-  { target, decision, modifiers = {} }: { target?: { ac?: number; hp?: number }; decision?: HitDecision; modifiers?: Record<string, Modifier> }): MonsterApplyPlan {
+  { target, decision, modifiers = {} }: { target?: { ac?: number; hp?: number }; decision?: { value: HitDecision; ac: number | undefined }; modifiers?: Record<string, Modifier> }): MonsterApplyPlan {
   const manualRiders = attack.damage.filter((d) => d.when === "alternative" || d.when === "conditional").length;
   const d20 = roll.attack;
   const suggested: HitDecision | undefined = d20.nat20 ? "hit" : d20.nat1 ? "miss"
     : target?.ac === undefined ? undefined : d20.total >= target.ac ? "hit" : "miss";
-  const chosen = decision ?? suggested;
+  const chosen = decision ? (decision.ac === target?.ac ? decision.value : undefined) : suggested;
   const base = { suggested, decision: chosen, parts: [] as MonsterApplyPart[], manualRiders };
   if (!target) return { ...base, blocked: "no-target" };
   if (target.hp === undefined) return { ...base, blocked: "no-hp" };

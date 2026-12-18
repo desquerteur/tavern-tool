@@ -75,7 +75,7 @@ export interface MonsterActionsProps {
    * Subtracts confirmed damage from a target's HP; resolves true once saved. Pass it only while the
    * campaign's "damage" area is on – without it the panel stays on the manual path (no apply button).
    */
-  onApply?: (id: string, amount: number) => Promise<boolean>;
+  onApply?: (id: string, amount: number, expectedAc: number | undefined) => Promise<boolean>;
 }
 
 interface LastRoll { id: string; attack: MonsterAttack; roll: MonsterAttackRoll; targetId?: string; targetName?: string; targetAc?: number }
@@ -111,7 +111,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const [hidden, setHidden] = useState(false);
   const [last, setLast] = useState<LastRoll>();
   // Hit decision and per-type damage adjustments belong to one roll; a new roll starts from the suggestion.
-  const [decision, setDecision] = useState<{ id: string; value: HitDecision }>();
+  const [decision, setDecision] = useState<{ id: string; value: HitDecision; ac: number | undefined }>();
   const [modifiers, setModifiers] = useState<{ id: string; value: Record<string, Modifier> }>();
   const [applyView, setApplyView] = useState<ApplyView>();
   // One gate per panel: blocks a double click, a second apply while a write is pending and re-applying a roll.
@@ -158,7 +158,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
 
   // The roll keeps its own target: picking another one afterwards never redirects the damage.
   const rolledTarget = last?.targetId ? targets.find((t) => t.id === last.targetId) : undefined;
-  const lastDecision = last && decision?.id === last.id ? decision.value : undefined;
+  const lastDecision = last && decision?.id === last.id ? decision : undefined;
   const lastModifiers = last && modifiers?.id === last.id ? modifiers.value : {};
   const view = last && applyView?.id === last.id ? applyView : undefined;
   const busy = applyView?.state === "pending";
@@ -174,7 +174,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
     if (gate.pending() || gate.done(id)) return;
     const amount = applyPlan.amount;
     setApplyView({ id, state: "pending", amount });
-    const outcome = await gate.run(id, () => onApply(to, amount));
+    const outcome = await gate.run(id, () => onApply(to, amount, rolledTarget?.ac));
     if (outcome === "skipped") return;
     // Functional update: only the roll that was written is marked, never a newer one.
     setApplyView((v) => (v?.id === id ? { id, state: outcome === "applied" ? "applied" : "failed", amount } : v));
@@ -310,16 +310,16 @@ export default function MonsterActions({ edition, automation, campaignId, target
           {last && applyPlan && (
             <div className="monster-apply" aria-label={tr("Schaden anwenden", "Apply damage")}>
               <strong>{tr(`Ziel des Wurfs: ${last.targetName}`, `Target of the roll: ${last.targetName}`)}</strong>
-              {rolledTarget && last.targetAc !== undefined && rolledTarget.ac !== last.targetAc && (
-                <small className="monster-apply-stale">{tr(`RK seit dem Wurf geändert (${last.targetAc} → ${rolledTarget.ac}) – Treffer neu bewertet.`,
-                  `AC changed since the roll (${last.targetAc} → ${rolledTarget.ac}) – hit re-evaluated.`)}</small>
+              {rolledTarget && rolledTarget.ac !== last.targetAc && (
+                <small className="monster-apply-stale">{tr(`RK seit dem Wurf geändert (${last.targetAc ?? "–"} → ${rolledTarget.ac ?? "–"}) – Treffer neu bewertet.`,
+                  `AC changed since the roll (${last.targetAc ?? "–"} → ${rolledTarget.ac ?? "–"}) – hit re-evaluated.`)}</small>
               )}
               {rolledTarget && (
                 <div className="monster-apply-decision" role="radiogroup" aria-label={tr("Treffer-Entscheidung", "Hit decision")}>
                   {DECISIONS.map(([key, text]) => (
                     <button key={key} type="button" role="radio" aria-checked={applyPlan.decision === key} disabled={locked}
                       data-decision={key} className={applyPlan.decision === key ? "chip on" : "chip"}
-                      onClick={() => setDecision({ id: last.id, value: key })}>
+                      onClick={() => setDecision({ id: last.id, value: key, ac: rolledTarget.ac })}>
                       {text()}{applyPlan.suggested === key && tr(" (Vorschlag)", " (suggested)")}
                     </button>
                   ))}

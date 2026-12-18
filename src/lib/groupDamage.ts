@@ -9,6 +9,8 @@ import type { Combatant } from "./types";
 // condition rules come from conditionPlay. Resistance, saves and halving stay with the table:
 // every hit carries the final amount for its target.
 
+export class GroupDamageError extends Error {}
+
 export interface GroupHit {
   id: string;
   amount: number;
@@ -41,19 +43,19 @@ const validHp = (hp: unknown): hp is number => Number.isSafeInteger(hp) && (hp a
  */
 export function groupDamageResult(latest: Encounter, hits: readonly GroupHit[], edition: Ruleset,
   conditionsEnabled: boolean): GroupDamageResult {
-  if (!RULESETS.includes(edition)) throw new Error(tr("Unbekanntes Regelwerk.", "Unknown ruleset."));
+  if (!RULESETS.includes(edition)) throw new GroupDamageError(tr("Unbekanntes Regelwerk.", "Unknown ruleset."));
   if (typeof conditionsEnabled !== "boolean") {
-    throw new Error(tr("Ungültige Einstellung für Zustandsautomatik.", "Invalid condition automation setting."));
+    throw new GroupDamageError(tr("Ungültige Einstellung für Zustandsautomatik.", "Invalid condition automation setting."));
   }
-  if (!latest || !Array.isArray(latest.combatants)) throw new Error(tr("Begegnung nicht verfügbar.", "Encounter unavailable."));
-  if (!Array.isArray(hits) || hits.length === 0) throw new Error(tr("Keine Ziele ausgewählt.", "No targets selected."));
+  if (!latest || !Array.isArray(latest.combatants)) throw new GroupDamageError(tr("Begegnung nicht verfügbar.", "Encounter unavailable."));
+  if (!Array.isArray(hits) || hits.length === 0) throw new GroupDamageError(tr("Keine Ziele ausgewählt.", "No targets selected."));
 
   const amounts = new Map<string, number>();
   for (const hit of hits) {
-    if (!hit || typeof hit.id !== "string" || hit.id === "") throw new Error(tr("Ungültiges Ziel.", "Invalid target."));
-    if (amounts.has(hit.id)) throw new Error(tr("Ein Ziel ist doppelt ausgewählt.", "A target is selected twice."));
+    if (!hit || typeof hit.id !== "string" || hit.id === "") throw new GroupDamageError(tr("Ungültiges Ziel.", "Invalid target."));
+    if (amounts.has(hit.id)) throw new GroupDamageError(tr("Ein Ziel ist doppelt ausgewählt.", "A target is selected twice."));
     if (!Number.isSafeInteger(hit.amount) || hit.amount < 0) {
-      throw new Error(tr("Schaden muss eine ganze Zahl ab 0 sein.", "Damage must be a whole number of 0 or more."));
+      throw new GroupDamageError(tr("Schaden muss eine ganze Zahl ab 0 sein.", "Damage must be a whole number of 0 or more."));
     }
     amounts.set(hit.id, hit.amount);
   }
@@ -61,14 +63,14 @@ export function groupDamageResult(latest: Encounter, hits: readonly GroupHit[], 
   for (const hit of hits) {
     const id = hit.id;
     const matches = latest.combatants.filter(c => c?.id === id);
-    if (matches.length === 0) throw new Error(tr("Ein Ziel ist nicht mehr in der Begegnung.", "A target is no longer in the encounter."));
-    if (matches.length > 1) throw new Error(tr("Ziel ist mehrdeutig.", "Target is ambiguous."));
+    if (matches.length === 0) throw new GroupDamageError(tr("Ein Ziel ist nicht mehr in der Begegnung.", "A target is no longer in the encounter."));
+    if (matches.length > 1) throw new GroupDamageError(tr("Ziel ist mehrdeutig.", "Target is ambiguous."));
     if ("expectedAc" in hit && effectiveAc(matches[0]) !== hit.expectedAc) {
-      throw new Error(tr("Die Rüstungsklasse hat sich geändert. Prüfe den Treffer erneut.",
+      throw new GroupDamageError(tr("Die Rüstungsklasse hat sich geändert. Prüfe den Treffer erneut.",
         "Armor Class changed. Review the hit again."));
     }
     if (!validHp(matches[0].hp)) {
-      throw new Error(tr(`${matches[0].name}: TP nicht verfügbar.`, `${matches[0].name}: HP unavailable.`));
+      throw new GroupDamageError(tr(`${matches[0].name}: TP nicht verfügbar.`, `${matches[0].name}: HP unavailable.`));
     }
   }
 

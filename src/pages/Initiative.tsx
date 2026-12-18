@@ -1,5 +1,5 @@
 import { AreaDamagePanel } from "../components/AreaDamagePanel";
-import { groupDamageResult, type GroupHit } from "../lib/groupDamage";
+import { GroupDamageError, groupDamageResult, type GroupHit } from "../lib/groupDamage";
 import { SpellDamagePanel } from "../components/SpellDamagePanel";
 import MonsterActions from "../components/MonsterActions";
 import { ReactionControls } from "../components/ReactionControls";
@@ -64,6 +64,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
   const ask = useConfirm([campaignId, state]);
   const [ready, setReady] = useState(!campaignId);
   const [error, setError] = useState<"load" | "save" | null>(null);
+  const [damageError, setDamageError] = useState<{ campaignId?: string; text: string }>();
   const errorText = error === "load" ? tr("Initiative konnte nicht geladen werden.", "Could not load initiative.")
     : tr("Initiative konnte nicht gespeichert werden.", "Could not save initiative.");
   const current = useRef(state);
@@ -104,7 +105,8 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
       }
       setError(null);
       return true;
-    } catch {
+    } catch (reason) {
+      setDamageError(reason instanceof GroupDamageError ? { campaignId, text: reason.message } : undefined);
       setError("save");
       return false;
     }
@@ -176,7 +178,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
 
   return (
     <div className="tracker" ref={root}>
-      {error && <p className="error" role="alert">{errorText}</p>}
+      {error && <p className="error" role="alert">{error === "save" && damageError && damageError.campaignId === campaignId ? damageError.text : errorText}</p>}
       {!auto && <p className="muted condition-mode">{tr("Zustandsautomatik ist in dieser Kampagne aus – Zustände und ihre Effekte werden manuell verwaltet.", "Condition automation is off in this campaign – manage conditions and their effects manually.")}</p>}
       {noticeText && <p className="condition-notice" role="status">{noticeText}</p>}
       <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
@@ -185,7 +187,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
         <summary>{tr("Monsteraktionen", "Monster actions")}</summary>
         <MonsterActions key={JSON.stringify([campaignId, edition, auto, damageEnabled, enabled(automation, "monsters")])}
           onApply={damageEnabled && enabled(automation, "monsters")
-            ? (id, amount) => applyHits([{ id, amount, expectedAc: targets.find(c => c.id === id)?.ac }])
+            ? (id, amount, expectedAc) => applyHits([{ id, amount, expectedAc }])
             : undefined}
           conditionsEnabled={auto} edition={edition} automation={enabled(automation, "monsters")} targets={targets}
           campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
