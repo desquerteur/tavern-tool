@@ -1,0 +1,222 @@
+// Monster attack automation from the open SRD stat blocks shipped in src/data/officialSrd
+// (SRD 5.1 and SRD 5.2.1 by Wizards of the Coast LLC, CC-BY-4.0; German translations of the same).
+// Pure helpers: parse attacks and combat stats from a stat block, roll an attack with an injectable die.
+import { enabled, type Automation } from "./automation";
+import type { RollMode, RollResult, DieRoll } from "./dice";
+import type { Combatant } from "./types";
+
+/** One entry of officialSrd/(de/)monsters-*.json. */
+export interface SrdMonster {
+  id: string;
+  name: string;
+  classification: string;
+  armor: string;
+  hp: string;
+  speed?: string;
+  cr: string;
+  initiative: string | null;
+  page: number;
+  statBlock: string;
+}
+
+export type MonsterSection = "traits" | "actions" | "bonus" | "reactions" | "legendary" | "lair";
+
+/**
+ * undefined: always rolled on a hit · advantage: rolled only when the attack had Advantage ·
+ * alternative: replaces the main damage under a condition (e.g. two hands) · conditional: depends on
+ * something the app does not know (a save, a target type) – both are shown, the DM rolls them.
+ */
+export type DamageWhen = "advantage" | "alternative" | "conditional";
+
+export interface MonsterDamage {
+  average: number;
+  /** Normalized dice ("2d6+5"); empty for fixed damage such as "1 Piercing damage". */
+  dice: string;
+  /** Damage type word as printed in the dataset's language ("Slashing", "slashing", "Hieb"). */
+  type: string;
+  when?: DamageWhen;
+}
+
+export interface MonsterAttack {
+  name: string;
+  section: MonsterSection;
+  range: "melee" | "ranged" | "melee-or-ranged";
+  bonus: number;
+  damage: MonsterDamage[];
+  /** The whole stat block line, for display and for the manual path. */
+  text: string;
+}
+
+const SECTIONS: Record<string, MonsterSection> = {
+  "Traits": "traits", "Merkmale": "traits",
+  "Actions": "actions", "Aktionen": "actions",
+  "Bonus Actions": "bonus", "Bonusaktionen": "bonus",
+  "Reactions": "reactions", "Reaktionen": "reactions",
+  "Legendary Actions": "legendary", "Legendäre Aktionen": "legendary",
+  "Lair Actions": "lair", "Hortaktionen": "lair",
+};
+
+const signed = (text: string) => Number(text.replace("−", "-").replace(/^\+/, ""));
+const normalizeDice = (text: string) => text.replace(/\s+/g, "").replace(/W/g, "d").replace(/[−–]/g, "-");
+
+const ATTACK_EN = /^(.+?)\. (Melee or Ranged|Melee|Ranged) (?:Weapon |Spell )?Attack(?: Roll)?: ([+−-]\d+)/;
+const ATTACK_DE = /^(.+?): (Nah- oder Fernkampf|Nahkampf|Fernkampf)-?(?:[Ww]affen|[Zz]auber)?angriff(?:swurf)?: ([+−-]\d+)/;
+// "12 (2d6 + 5) Bludgeoning damage", "1 piercing damage", "5 (1W6+2) Hiebschaden", "1 Stichschaden".
+const DAMAGE_EN = /(\d+)(?: \((\d+d\d+(?: ?[+−–-] ?\d+)?)\))? ([A-Za-z]+) damage/g;
+const DAMAGE_DE = /(\d+)(?: \((\d+W\d+(?: ?[+−–-] ?\d+)?)\))? (\p{Lu}\p{Ll}*?)schaden/gu;
+const ADVANTAGE = /attack roll had Advantage|Angriffswurf im Vorteil/i;
+const IF = /\b(if|when|unless|wenn|falls|sofern)\b/i;
+
+/** Wrapped PDF lines continue with a lower-case word; join them back to their entry. */
+function entries(statBlock: string): string[] {
+  const out: string[] = [];
+  for (const line of statBlock.split("\n")) {
+    if (out.length && /^\p{Ll}/u.test(line) && !(line in SECTIONS)) out[out.length - 1] += " " + line;
+    else out.push(line);
+  }
+  return out;
+}
+
+function parseDamage(hit: string, german: boolean): MonsterDamage[] {
+  // Only the first sentence of the Hit text; later sentences are riders (saves, ongoing effects).
+  const first = hit.split(/\.\s+(?=\p{Lu})/u)[0];
+  const matches = [...first.matchAll(german ? DAMAGE_DE : DAMAGE_EN)];
+  return matches.map((m, i) => {
+    const part: MonsterDamage = { average: Number(m[1]), dice: m[2] ? normalizeDice(m[2]) : "", type: m[3] };
+    if (i === 0) return part;
+    const before = matches[i - 1];
+    const connector = first.slice(before.index! + before[0].length, m.index).replace(/[,;]/g, "").trim().toLowerCase();
+    const after = first.slice(m.index! + m[0].length, matches[i + 1]?.index ?? first.length);
+    if (connector === "or" || connector === "oder") part.when = "alternative";
+    else if (connector !== "plus" && connector !== "and" && connector !== "und") part.when = "conditional";
+    else if (ADVANTAGE.test(after)) part.when = "advantage";
+    else if (IF.test(after)) part.when = "conditional";
+    return part;
+  });
+}
+
+/** Every attack with an attack roll in the stat block (actions, bonus actions, reactions, legendary actions). */
+export function monsterAttacks(monster: Pick<SrdMonster, "statBlock">): MonsterAttack[] {
+  const result: MonsterAttack[] = [];
+  let section: MonsterSection = "traits";
+  for (const line of entries(monster.statBlock)) {
+    if (line in SECTIONS) { section = SECTIONS[line]; continue; }
+    const en = ATTACK_EN.exec(line);
+    const match = en ?? ATTACK_DE.exec(line);
+    if (!match) continue;
+    const german = !en;
+    const kind = match[2];
+    const hitAt = line.search(german ? /Treffer: / : /Hit: /);
+    result.push({
+      name: match[1].trim(),
+      section,
+      range: /or|oder/.test(kind) ? "melee-or-ranged" : /Melee|Nahkampf/.test(kind) ? "melee" : "ranged",
+      bonus: signed(match[3]),
+      damage: hitAt < 0 ? [] : parseDamage(line.slice(hitAt), german),
+      text: line,
+    });
+  }
+  return result;
+}
+
+export interface MonsterCombatStats {
+  ac?: number;
+  hp?: number;
+  hpDice?: string;
+  initiativeBonus: number;
+}
+
+export function monsterCombatStats(monster: SrdMonster): MonsterCombatStats {
+  const ac = parseInt(monster.armor, 10);
+  const hp = parseInt(monster.hp, 10);
+  const dice = /\(([^)]+)\)/.exec(monster.hp)?.[1];
+  // SRD 5.2.1 prints Initiative; SRD 5.1 uses the Dexterity modifier.
+  const printed = monster.initiative && /^[+−-]\d+/.exec(monster.initiative)?.[0];
+  const dex = /(?:DEX|GES) \d+ \(([+−-]\d+)/.exec(monster.statBlock)?.[1];
+  return {
+    ...(Number.isFinite(ac) && { ac }),
+    ...(Number.isFinite(hp) && { hp }),
+    ...(dice && { hpDice: normalizeDice(dice) }),
+    initiativeBonus: printed ? signed(printed) : dex ? signed(dex) : 0,
+  };
+}
+
+export type Die = (sides: number) => number;
+const randomDie: Die = (sides) => Math.floor(Math.random() * sides) + 1;
+const withModifier = (base: string, modifier: number) => base + (modifier > 0 ? `+${modifier}` : modifier < 0 ? `${modifier}` : "");
+
+/** Rolls "XdY(+Z)" (or a fixed number) with the given die; critical doubles the dice, not the modifier. */
+function rollDamage(part: MonsterDamage, critical: boolean, die: Die): RollResult {
+  const m = /^(\d+)d(\d+)([+-]\d+)?$/.exec(part.dice);
+  if (!m) {
+    return { expression: String(part.average), mode: "normal", total: part.average, rolls: [], modifier: part.average, nat20: false, nat1: false };
+  }
+  const count = Number(m[1]) * (critical ? 2 : 1);
+  const sides = Number(m[2]);
+  const modifier = Number(m[3] ?? 0);
+  const rolls: DieRoll[] = Array.from({ length: count }, () => ({ sides, value: die(sides), kept: true }));
+  const total = Math.max(0, rolls.reduce((sum, d) => sum + d.value, modifier));
+  return { expression: withModifier(`${count}d${sides}`, modifier), mode: "normal", total, rolls, modifier, nat20: false, nat1: false };
+}
+
+function rollD20(bonus: number, mode: RollMode, die: Die): RollResult {
+  const rolls: DieRoll[] = [{ sides: 20, value: die(20), kept: true }];
+  if (mode !== "normal") {
+    rolls.push({ sides: 20, value: die(20), kept: true });
+    const drop = (mode === "adv") === (rolls[0].value < rolls[1].value) ? 0 : 1;
+    rolls[drop].kept = false;
+  }
+  const kept = rolls.find((d) => d.kept)!.value;
+  return { expression: withModifier("1d20", bonus), mode, total: kept + bonus, rolls, modifier: bonus, nat20: kept === 20, nat1: kept === 1 };
+}
+
+export interface MonsterAttackRoll {
+  attack: RollResult;
+  critical: boolean;
+  /** undefined while no target AC is known; the DM compares the total then. */
+  hit?: boolean;
+  /** Rolled damage parts (empty on a known miss). Alternative and conditional parts are never rolled. */
+  damage: { part: MonsterDamage; result: RollResult }[];
+  total: number;
+}
+
+export function rollMonsterAttack(attack: MonsterAttack,
+  { mode = "normal", targetAc, rng = randomDie }: { mode?: RollMode; targetAc?: number; rng?: Die } = {}): MonsterAttackRoll {
+  const d20 = rollD20(attack.bonus, mode, rng);
+  // Both SRD 5.1 and 5.2.1: a natural 20 hits and is a Critical Hit, a natural 1 misses.
+  const critical = d20.nat20;
+  if (critical) d20.criticalHit = true;
+  const hit = critical ? true : d20.nat1 ? false : targetAc === undefined ? undefined : d20.total >= targetAc;
+  const damage = hit === false ? [] : attack.damage
+    .filter((part) => !part.when || (part.when === "advantage" && mode === "adv"))
+    .map((part) => ({ part, result: rollDamage(part, critical, rng) }));
+  return { attack: d20, critical, hit, damage, total: damage.reduce((sum, d) => sum + d.result.total, 0) };
+}
+
+/** A new initiative entry in exactly the existing Combatant shape, plus the initiative roll to emit. */
+export function toCombatant(monster: SrdMonster, id: string, rng: Die = randomDie): { combatant: Combatant; roll: RollResult } {
+  const stats = monsterCombatStats(monster);
+  const roll = rollD20(stats.initiativeBonus, "normal", rng);
+  return {
+    combatant: {
+      id, name: monster.name, initiative: roll.total,
+      ...(stats.hp !== undefined && { hp: stats.hp, maxHp: stats.hp }),
+      ...(stats.ac !== undefined && { ac: stats.ac }),
+      isPlayer: false, conditions: [],
+    },
+    roll,
+  };
+}
+
+/**
+ * solo: no campaign, automation on · loading: the campaign's settings are not loaded yet (or belong to a
+ * campaign we just switched away from) – never borrow them · on/off: the campaign's "monsters" area.
+ */
+export type MonsterAutomation = "solo" | "loading" | "on" | "off";
+
+export function monsterAutomation(campaignId: string | null | undefined, loadedId: string | undefined,
+  policy: Automation | undefined): MonsterAutomation {
+  if (!campaignId) return "solo";
+  if (campaignId !== loadedId) return "loading";
+  return enabled(policy, "monsters") ? "on" : "off";
+}

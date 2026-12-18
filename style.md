@@ -651,3 +651,13 @@ least 40px tall; the selected one gets the accent border, a 1px accent ring and 
 text, so the state does not rely on color alone. Slot and rider notes use 13px muted
 text. The apply button names the amount and the target and becomes "✓ Applied".
 No new colors, fonts or images.
+
+## Monster actions
+The encounter's monster panel is one standard card (12px padding, 10px gap). Search
+results are full-width 44px buttons; the head row wraps name and classification
+(17px heading font, 13px muted line) beside AC, HP and initiative. Each attack is a
+surface-2 row with 10px corners, its bonus and damage in 13px muted text, and a
+primary Roll button of at least 88px. The result box carries a 4px left border:
+ok for a hit or an unknown AC, gold for a Critical Hit, muted for a miss. When the
+campaign turns monster actions off, a gold-bordered note replaces the Roll buttons
+with the printed 1d20 bonus; the full stat block stays in a collapsed details row.
