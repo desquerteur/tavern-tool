@@ -644,7 +644,7 @@ function ManualRest({ ctx }: { ctx: Ctx }) {
   const party = api.manualRestParty(d.campaign, d.uid);
   const pick = (k: "short" | "long") => { setKind(k); setChecked({}); };
   return (
-    <div className="camp-rest">
+    <div className="camp-rest camp-rest-manual">
       <h3>{tr("Rast für Gruppe", "Party rest")}</h3>
       <p className="muted">{tr("Automatische Rast-Erholung ist ausgeschaltet. Hier wird nichts auf die Bögen geschrieben – prüfe jeden Charakter selbst.",
         "Automatic rest recovery is turned off. Nothing is written to the sheets from here. Check each character yourself.")}</p>
@@ -656,14 +656,14 @@ function ManualRest({ ctx }: { ctx: Ctx }) {
       <ul>{api.manualRestSteps(s, kind).map((step) => <li key={step}>{step}</li>)}</ul>
       <h4>{tr("Gruppe", "Party")}</h4>
       {party.length ? (
-        <ul>
+        <ul className="camp-rest-party">
           {party.map((p) => (
-            <li key={p.href}>
+            <li key={p.href} className="camp-rest-person">
               <label>
                 <input type="checkbox" checked={!!checked[p.href]} onChange={(e) => setChecked((c) => ({ ...c, [p.href]: e.target.checked }))} />
                 {" "}{p.name}
               </label>
-              {!d.demo && <>{" · "}<Link to={p.href}>{tr("Bogen öffnen", "Open sheet")}</Link></>}
+              {!d.demo && <Link to={p.href}>{tr("Bogen öffnen", "Open sheet")}</Link>}
             </li>
           ))}
         </ul>

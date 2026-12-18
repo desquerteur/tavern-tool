@@ -716,3 +716,10 @@ fallback when no sheet hosts it. The same muted hint style names each state
 honestly: potency unclear (healing potion family without a clear variant,
 manual only), settings loading (manual only until then), settings unreachable
 (offline, deleted or no access) and automation turned off by the DM.
+
+## Manual party rest
+Reuse the campaign rest card and paired short/long buttons; the selected rest
+uses the primary style and aria-pressed. Checklist entries wrap at 14px with
+1.5 line spacing and a 20px indent. Each party member gets a wrapping row
+separated by the existing line color. Both the label with a 20px checkbox
+and the sheet link have 44px tap targets. Ticks are local, not saved.
