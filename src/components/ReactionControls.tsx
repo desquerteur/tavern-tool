@@ -87,7 +87,7 @@ export function ReactionControls({ c, round, mode, ruleset, offerShield, caster,
 
   return (
     <div className={`reactions${state.used ? " used" : ""}`}>
-      <span className="reaction-state" title={tr("Eine Reaktion pro Runde", "One reaction per round")}>
+      <span className="reaction-state" title={tr("Eine Reaktion bis zum Beginn deines nächsten Zuges", "One reaction until the start of your next turn")}>
         {state.used ? tr("Reaktion verbraucht", "Reaction used") : tr("Reaktion bereit", "Reaction ready")}
       </span>
       {active && ac !== undefined && (

@@ -1,3 +1,8 @@
+import { SpellDamagePanel } from "../components/SpellDamagePanel";
+import MonsterActions from "../components/MonsterActions";
+import { ReactionControls } from "../components/ReactionControls";
+import { effectiveAc, reactionMode, startTurn, type ReactionMode } from "../rules/reactions";
+import { enabled } from "../lib/automation";
 import { useConfirm } from "../components/useConfirm";
 import { formatLocale, tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
@@ -46,12 +51,15 @@ function withList(s: State, list: Combatant[]): State {
 }
 
 /** automation and ruleset come from the loaded campaign's settings; without a campaign the tracker is solo. */
-export function InitiativeTracker({ campaignId, automation, ruleset = "5e-2024" }: {
+export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !campaignId }: {
   campaignId?: string;
   automation?: Automation;
+  isDm?: boolean;
   ruleset?: Ruleset;
 }) {
-  const auto = conditionsAuto(campaignId, automation);
+  const edition = ruleset ?? "5e-2024";
+  const auto = conditionsAuto(automation && !campaignId ? "demo" : campaignId, automation);
+  const reaction = automation && !enabled(automation, "reactions") ? "manual" : reactionMode(campaignId, campaignId, automation);
   // A notice belongs to the campaign it was raised in and disappears when switching campaigns.
   const [notice, setNotice] = useState<{ campaignId?: string; text: string }>();
   const noticeText = notice && notice.campaignId === campaignId ? notice.text : "";
@@ -110,10 +118,12 @@ export function InitiativeTracker({ campaignId, automation, ruleset = "5e-2024" 
         turn = n - 1;
         round--;
       }
-      return { ...s, turn, round };
+      const combatants = dir === 1 ? s.combatants.map((c, i) => i === turn ? startTurn(c, reaction) : c) : s.combatants;
+      return { ...s, combatants, turn, round };
     });
   };
 
+  const targets = state.combatants.map(c => ({ ...c, ac: effectiveAc(c) }));
   if (error && !ready) return <div className="tracker"><p className="error">{errorText}</p></div>;
   if (!ready) return <p className="muted">{tr("Lade Initiative…", "Loading initiative…")}</p>;
 
@@ -124,9 +134,18 @@ export function InitiativeTracker({ campaignId, automation, ruleset = "5e-2024" 
       {noticeText && <p className="condition-notice" role="status">{noticeText}</p>}
       <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
+      {isDm && <details className="card add-card">
+        <summary>{tr("Monsteraktionen", "Monster actions")}</summary>
+        <MonsterActions edition={edition} automation={enabled(automation, "monsters")} targets={targets}
+          campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
+      </details>}
+      {isDm && enabled(automation, "damage") && state.combatants.length > 0 &&
+        <SpellDamagePanel combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
+          onApply={(id, amount) => patch(id, c => c.hp === undefined ? c :
+            afterHpChange(c, Math.max(0, c.hp - amount), edition, auto).combatant)} />}
       {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (
-        <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={ruleset} onNotice={(text) => setNotice({ campaignId, text })}
+        <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={edition} reaction={reaction} round={state.round} onNotice={(text) => setNotice({ campaignId, text })}
           onPatch={(fn) => patch(c.id, fn)}
           onRemove={() => update((s) => withList(s, s.combatants.filter((x) => x.id !== c.id)))} />
       ))}
@@ -213,9 +232,11 @@ function AddForm({ startOpen, onAdd, campaignId }: { startOpen: boolean; onAdd: 
   );
 }
 
-function Row({ c, active, auto, ruleset, onNotice, onPatch, onRemove }: {
+function Row({ c, active, auto, reaction, round, ruleset, onNotice, onPatch, onRemove }: {
   c: Combatant;
   active: boolean;
+  reaction: ReactionMode;
+  round: number;
   auto: boolean;
   ruleset: Ruleset;
   onNotice: (text: string) => void;
@@ -256,7 +277,7 @@ function Row({ c, active, auto, ruleset, onNotice, onPatch, onRemove }: {
           <strong>{c.name}</strong>
           <small>{c.isPlayer ? tr("Spieler", "Player") : tr("Monster", "Monster")}{c.hp === 0 && tr(" · 0 TP", " · 0 HP")}</small>
         </div>
-        {c.ac !== undefined && <span className="ac-shield" title={tr("Rüstungsklasse", "Armor Class")}><small>{tr("RK", "AC")}</small>{c.ac.toLocaleString(formatLocale())}</span>}
+        {c.ac !== undefined && <span className="ac-shield" title={tr("Rüstungsklasse", "Armor Class")}><small>{tr("RK", "AC")}</small>{effectiveAc(c)?.toLocaleString(formatLocale())}</span>}
         <button className="remove" onClick={onRemove} aria-label={tr(`${c.name} entfernen`, `Remove ${c.name}`)}>✕</button>
       </div>
       {c.hp !== undefined && (
@@ -275,6 +296,7 @@ function Row({ c, active, auto, ruleset, onNotice, onPatch, onRemove }: {
           </div>
         </div>
       )}
+      <ReactionControls c={c} round={round} ruleset={ruleset} mode={reaction} offerShield={c.isPlayer} onPatch={onPatch} />
       <div className="conditions">
         {c.conditions.map((cond) => (
           <button key={cond} className="chip" title={tr("Entfernen", "Remove")}

@@ -523,7 +523,8 @@ function Detail({ data, actions }: { data: DetailData; actions: Actions }) {
       {tab === "karten" && <Maps ctx={ctx} />}
       {tab === "initiative" && (
         <section className="camp-section">
-          <InitiativeTracker campaignId={data.demo ? undefined : campaign.id} />
+          <InitiativeTracker key={campaign.id} campaignId={data.demo ? undefined : campaign.id}
+            isDm={isDm} automation={settingsOf(campaign).automation} ruleset={settingsOf(campaign).ruleset ?? "5e-2024"} />
         </section>
       )}
       {tab === "wuerfe" && <CampaignRolls campaign={campaign} uid={uid} demo={data.demo} />}

@@ -54,11 +54,28 @@ try {
   await page.goto(settings);
   await page.getByText("Automation party", { exact: true }).first().waitFor();
   assert.equal(await page.locator(".wiz").count(), 0, "members must not get DM setup via a deep link");
+  const encounter = path(a) + "/state/initiative";
+  const tracker = base + "/campaigns/" + a + "?tab=initiative";
+  const fighter = dmPage.locator(".combatant.player").first();
+  const panel = dmPage.locator(".spell-damage");
+  const setupFight = async () => {
+    await request(encounter, dm, { turn: 0, round: 1, combatants: [
+      { id: "p", name: "Scout", hp: 1, maxHp: 10, initiative: 19, isPlayer: true, conditions: [], ac: 15 },
+      { id: "m", name: "Owl", hp: 5, maxHp: 5, initiative: 10, isPlayer: false, conditions: [], ac: 12 },
+    ] });
+    await dmPage.goto(tracker);
+    await fighter.waitFor();
+  };
   await open(a);
   await automatic.waitFor();
   await change("All off", true);
   await manual.waitFor();
   assert.equal(await manual.isChecked(), false);
+  await setupFight();
+  assert.equal(await panel.count(), 0);
+  await fighter.locator(".dmg").click();
+  await fighter.locator(".hp-info").getByText(/0 \/ 10/).waitFor();
+  assert.equal(await fighter.locator(".conditions .chip").count(), 0);
   await manual.check();
   await page.locator(".sh-saves button.sh-row").filter({ hasText: "WIS" }).click();
   assert.equal(await manual.isChecked(), false);
@@ -73,6 +90,27 @@ try {
   assert.equal(await manual.isChecked(), false);
   await change("All on", false);
   await automatic.waitFor();
+  await setupFight();
+  await fighter.locator(".reaction-shield").click();
+  await fighter.locator(".reaction-prompt button.primary").click();
+  await fighter.locator(".ac-shield").getByText(/20/).waitFor();
+  for (const active of ["Owl", "Scout"]) {
+    await dmPage.locator(".turn-bar .primary").click();
+    await dmPage.locator(".combatant.active").getByText(active, { exact: true }).waitFor();
+  }
+  await fighter.locator(".ac-shield").getByText(/15/).waitFor();
+  await panel.locator("summary").click();
+  await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
+  await panel.getByLabel("Character level").fill("5");
+  await panel.getByLabel("Spell attack bonus").fill("6");
+  await panel.getByLabel("Target", { exact: true }).selectOption("p");
+  await panel.getByRole("button", { name: /Roll Fire Bolt/ }).click();
+  await panel.getByRole("radio", { name: "Hit", exact: true }).click();
+  await panel.getByRole("button", { name: /Apply .* damage to Scout/ }).click();
+  await fighter.locator(".conditions .chip").filter({ hasText: "Unconscious" }).waitFor();
+  await fighter.locator(".heal").click();
+  await fighter.locator(".conditions .chip").filter({ hasText: "Unconscious" }).waitFor({ state: "hidden" });
+  assert(await fighter.locator(".conditions .chip").filter({ hasText: "Prone" }).isVisible());
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {
