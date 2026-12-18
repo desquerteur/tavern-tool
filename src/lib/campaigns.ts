@@ -1,3 +1,4 @@
+import { automationOf, setAll, type Automation } from "./automation";
 import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { validCustomSheet } from "../rules/customBackground";
@@ -55,6 +56,7 @@ export type HpMethod = "average" | "roll" | "max";
 
 /** Campaign rules set by the DM in the setup wizard (campaign doc field `settings`, DM-only writes). */
 export interface CampaignSettings {
+  automation?: Automation;
   ruleset?: "5e-2014" | "5e-2024";
   startLevel: number;
   startGold: { mode: "fixed" | "class" | "rolled"; gp: number };
@@ -90,6 +92,7 @@ export interface CampaignSettings {
 }
 
 export const DEFAULT_SETTINGS: CampaignSettings = {
+  automation: setAll(true),
   ruleset: "5e-2024",
   startLevel: 1,
   startGold: { mode: "class", gp: 0 },
@@ -122,6 +125,7 @@ export const settingsOf = (c: Pick<CampaignDoc, "settings" | "allowHomebrew" | "
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    automation: automationOf(s.automation),
     startGold: { ...DEFAULT_SETTINGS.startGold, ...(s.startGold ?? {}) },
     rest: { ...DEFAULT_SETTINGS.rest, ...(s.rest ?? {}) },
     maps: { ...DEFAULT_SETTINGS.maps, ...(s.maps ?? {}) },

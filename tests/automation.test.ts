@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AREAS, automationOf, setArea, setAll, enabled } from "../src/lib/automation.ts";
+
+test("new and legacy campaigns default to maximum without mutating saved settings", () => {
+  const old = Object.freeze({});
+  assert.equal(AREAS.length, 6);
+  for (const area of AREAS) {
+    assert.equal(enabled(undefined, area), true);
+    assert.equal(enabled(old, area), true);
+  }
+  assert.deepEqual(old, {});
+});
+
+test("one campaign can allow only reactions and another can disable only rests", () => {
+  const manual = setAll(false);
+  const a = setArea(manual, "reactions", true);
+  const b = setArea(undefined, "resources", false);
+  for (const area of AREAS) {
+    assert.equal(enabled(manual, area), false);
+    assert.equal(enabled(a, area), area === "reactions");
+    assert.equal(enabled(b, area), area !== "resources");
+  }
+  assert.deepEqual(setArea(a, "reactions", false), manual);
+  assert.deepEqual(setArea(b, "resources", true), setAll(true));
+});
+
+test("all off also covers future areas; invalid overrides fall back to the campaign default", () => {
+  const loaded = automationOf({ defaultOn: false, overrides: { damage: "on", monsters: true } });
+  assert.equal(loaded.defaultOn, false);
+  assert.equal(enabled(loaded, "damage"), false);
+  assert.equal(enabled(loaded, "monsters"), true);
+  assert.deepEqual(automationOf(null), setAll(true));
+  assert.deepEqual(automationOf({ defaultOn: "off" }), setAll(true));
+  assert.deepEqual(automationOf(JSON.parse(JSON.stringify(loaded))), loaded);
+});

@@ -1,3 +1,4 @@
+import { AREAS, enabled, setAll, setArea, type Automation, type AutomationArea } from "../lib/automation";
 import { formatLocale, tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { RULESETS, normalizeRuleset, useRules } from "../rules";
@@ -46,6 +47,29 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
       <span><b>{label}</b>{hint && <small>{hint}</small>}</span>
       <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </label>
+  );
+}
+
+function AutomationControls({ value, onChange }: { value?: Automation; onChange: (value: Automation) => void }) {
+  const labels: Record<AutomationArea, string> = {
+    damage: tr("Schaden und Ziele", "Damage and targeting"),
+    conditions: tr("Zustände", "Conditions"),
+    reactions: tr("Reaktionen", "Reactions"),
+    monsters: tr("Monsteraktionen", "Monster actions"),
+    resources: tr("Ressourcen und Rasten", "Resources and rests"),
+    movement: tr("Bewegung und Sicht", "Movement and visibility"),
+  };
+  const count = AREAS.filter(key => enabled(value, key)).length;
+  return (
+    <Field label={tr("Automatisierung", "Automation")}>
+      <small aria-live="polite">{count}/{AREAS.length} {tr("Bereiche aktiv. Gilt für künftige Aktionen der ganzen Gruppe.", "areas on. Applies to future actions for the entire party.")}</small>
+      <div className="wiz-choice">
+        <button type="button" onClick={() => onChange(setAll(true))}>{tr("Alle an", "All on")}</button>
+        <button type="button" onClick={() => onChange(setAll(false))}>{tr("Alle aus", "All off")}</button>
+      </div>
+      {AREAS.map(key => <Toggle key={key} label={labels[key]} checked={enabled(value, key)}
+        onChange={on => onChange(setArea(value, key, on))} />)}
+    </Field>
   );
 }
 
@@ -260,6 +284,7 @@ export default function CampaignWizard({ mode, uid, initial, inviteLink, onSubmi
 
           {step === 3 && (
             <>
+              <AutomationControls value={s.automation} onChange={(automation) => set({ automation })} />
               <Field label={tr("Rastregeln", "Rest rules")}>
                 <div className="wiz-cards">
                   {(Object.keys(REST_VARIANTS) as RestVariant[]).map((v) => (

@@ -18,6 +18,21 @@ redacted screenshots stay private to their author and the admin. See
 The existing MIT license remains unchanged. Third-party and SRD licenses and
 attribution continue to apply.
 
+## Campaign automation policy (18 December 2026)
+
+Design decision, rollout in progress: automate every supported rule that can be
+resolved from known information. Each campaign defaults to maximum automation.
+The DM can choose all on, all off, or individual areas: damage and targeting,
+conditions, reactions, monster actions, resources and rests, movement and
+visibility. All off includes future areas unless the DM opts back in.
+
+Store this policy in campaign settings, not on characters or devices. Existing
+campaigns need no migration. Consult the current policy before applying effects;
+do not replay past actions when settings change. Keep a manual path, player
+choices, DM rulings, permissions and rule validation independent of these switches.
+Every new automatic effect must use the shared policy. See RULESETS.md for actual
+coverage; a setting does not imply that every effect is implemented yet.
+
 ## Stack
 Vite + React + TypeScript, Firebase (Google sign-in, Firestore, Hosting – Spark plan).
 
