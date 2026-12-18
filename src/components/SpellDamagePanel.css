@@ -1,0 +1,11 @@
+/* Damage spell panel in the initiative tracker. Reuses .add-card / .add-form from Play.css. See style.md */
+.spell-damage .add-form > .wide, .spell-damage .add-form > .error { grid-column: span 6; margin: 0; }
+.spell-damage-note { color: var(--muted); font-size: 13px; }
+.spell-damage-result { display: flex; flex-direction: column; gap: 6px; margin: 0 16px 16px; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2); font-size: 14px; overflow-wrap: anywhere; }
+.spell-damage-result strong { font: 700 15px var(--font-head); }
+.spell-damage-result label { display: flex; flex-direction: column; gap: 4px; }
+.spell-damage-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.spell-damage-choices .chip { min-height: 40px; border: 1px solid var(--muted); }
+.spell-damage-choices .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 700; }
+.spell-damage-wait { margin: 0; }

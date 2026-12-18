@@ -640,3 +640,14 @@ The rest and progression step groups the available automation switches in a sing
 wizard fieldset (8px gap). Two wrapping, equal-width preset buttons use the
 existing choice row (6px gap, 120px basis). Each labelled switch uses the
 standard wizard toggle. The live count conveys mixed states without color.
+
+## Damage spell panel (initiative)
+
+A collapsible card above the combatants that reuses `.add-card` and the six-column
+`.add-form` grid (half/wide spans, native selects, primary roll button). The result
+sits in a `--surface-2` panel (10px corners, 10px/12px padding, 6px gap, 14px text)
+and lists d20, bonus, AC or DC and every damage die. Outcome choices are chips at
+least 40px tall; the selected one gets the accent border, a 1px accent ring and bold
+text, so the state does not rely on color alone. Slot and rider notes use 13px muted
+text. The apply button names the amount and the target and becomes "✓ Applied".
+No new colors, fonts or images.
