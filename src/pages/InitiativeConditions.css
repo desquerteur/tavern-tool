@@ -1,0 +1,8 @@
+/* Condition automation in the initiative tracker (see style.md "Initiative conditions"). */
+.conditions .chip.implied { display: inline-flex; align-items: center; min-height: 34px; padding: 0 10px;
+  border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 13px; }
+.condition-effects { margin: 8px 0 0; padding: 0 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.condition-effects li + li { margin-top: 2px; }
+.condition-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--gold); border-radius: 10px;
+  background: var(--bg-deep); color: var(--gold); font-size: 14px; }
+.condition-mode { margin: 0; font-size: 13px; }

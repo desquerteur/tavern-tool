@@ -661,3 +661,12 @@ primary Roll button of at least 88px. The result box carries a 4px left border:
 ok for a hit or an unknown AC, gold for a Critical Hit, muted for a miss. When the
 campaign turns monster actions off, a gold-bordered note replaces the Roll buttons
 with the printed 1d20 bonus; the full stat block stays in a collapsed details row.
+
+## Initiative conditions
+Implied conditions (e.g. Incapacitated from Stunned) appear after the removable
+chips as non-interactive 34px pills with a dashed line-color border and muted
+13px text. Active rule effects follow the chip row as a muted 13px bullet list
+(8px top margin, 18px indent, 1.4 line height). The automatic 0-HP notice is a
+role=status line above the list: gold 1px border and text, deep background,
+10px corners, 10px/12px padding, 14px. When the campaign turns condition
+automation off, a single muted 13px line explains the manual mode instead.

@@ -7,12 +7,10 @@ import { db } from "../lib/firebase";
 import { rollDie } from "../lib/dice";
 import { emitRoll } from "../lib/rollEvents";
 import { fmtMod, type Combatant } from "../lib/types";
+import type { Automation } from "../lib/automation";
+import { CONDITIONS, afterHpChange, conditionEffects, conditionsAuto, effectText, impliedConditions, type Ruleset } from "../lib/conditionPlay";
 import "./Play.css";
-
-const CONDITIONS = [
-  "Blinded", "Charmed", "Deafened", "Exhaustion", "Frightened", "Grappled", "Incapacitated", "Invisible",
-  "Paralyzed", "Petrified", "Poisoned", "Prone", "Restrained", "Stunned", "Unconscious",
-];
+import "./InitiativeConditions.css";
 
 interface State {
   combatants: Combatant[];
@@ -47,7 +45,16 @@ function withList(s: State, list: Combatant[]): State {
   return { ...s, combatants: sorted, turn };
 }
 
-export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
+/** automation and ruleset come from the loaded campaign's settings; without a campaign the tracker is solo. */
+export function InitiativeTracker({ campaignId, automation, ruleset = "5e-2024" }: {
+  campaignId?: string;
+  automation?: Automation;
+  ruleset?: Ruleset;
+}) {
+  const auto = conditionsAuto(campaignId, automation);
+  // A notice belongs to the campaign it was raised in and disappears when switching campaigns.
+  const [notice, setNotice] = useState<{ campaignId?: string; text: string }>();
+  const noticeText = notice && notice.campaignId === campaignId ? notice.text : "";
   const [state, setState] = useState<State>(() => (campaignId ? EMPTY : loadLocal()));
   const ask = useConfirm([campaignId, state]);
   const [ready, setReady] = useState(!campaignId);
@@ -113,11 +120,13 @@ export function InitiativeTracker({ campaignId }: { campaignId?: string }) {
   return (
     <div className="tracker" ref={root}>
       {error && <p className="error">{errorText}</p>}
+      {!auto && <p className="muted condition-mode">{tr("Zustandsautomatik ist in dieser Kampagne aus – Zustände und ihre Effekte werden manuell verwaltet.", "Condition automation is off in this campaign – manage conditions and their effects manually.")}</p>}
+      {noticeText && <p className="condition-notice" role="status">{noticeText}</p>}
       <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
       {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (
-        <Row key={c.id} c={c} active={i === state.turn}
+        <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={ruleset} onNotice={(text) => setNotice({ campaignId, text })}
           onPatch={(fn) => patch(c.id, fn)}
           onRemove={() => update((s) => withList(s, s.combatants.filter((x) => x.id !== c.id)))} />
       ))}
@@ -204,9 +213,12 @@ function AddForm({ startOpen, onAdd, campaignId }: { startOpen: boolean; onAdd: 
   );
 }
 
-function Row({ c, active, onPatch, onRemove }: {
+function Row({ c, active, auto, ruleset, onNotice, onPatch, onRemove }: {
   c: Combatant;
   active: boolean;
+  auto: boolean;
+  ruleset: Ruleset;
+  onNotice: (text: string) => void;
   onPatch: (fn: (c: Combatant) => Combatant) => void;
   onRemove: () => void;
 }) {
@@ -216,9 +228,23 @@ function Row({ c, active, onPatch, onRemove }: {
   const changeHp = (sign: 1 | -1) => {
     const n = Math.abs(Number(amount || 1));
     if (!n) return;
-    onPatch((x) => ({ ...x, hp: Math.max(0, Math.min(x.maxHp ?? Infinity, (x.hp ?? 0) + sign * n)) }));
+    // The patch runs synchronously on the latest state; keep what the 0-HP rules changed for the notice.
+    let changed: { added: string[]; removed: string[] } = { added: [], removed: [] };
+    onPatch((x) => {
+      const r = afterHpChange(x, Math.max(0, Math.min(x.maxHp ?? Infinity, (x.hp ?? 0) + sign * n)), ruleset, auto);
+      changed = r;
+      return r.combatant;
+    });
     setAmount("");
+    const names = (list: string[]) => list.map((x) => term(x)).join(", ");
+    if (changed.added.length) onNotice(tr(`${c.name}: ${names(changed.added)} automatisch gesetzt (0 TP) – Chip entfernen, um zu überstimmen.`,
+      `${c.name}: ${names(changed.added)} added automatically (0 HP) – remove a chip to override.`));
+    else if (changed.removed.length) onNotice(tr(`${c.name}: ${names(changed.removed)} endet durch Heilung.`,
+      `${c.name}: ${names(changed.removed)} ended by healing.`));
   };
+
+  const implied = auto ? impliedConditions(c.conditions, ruleset) : [];
+  const effects = auto ? conditionEffects([...c.conditions, ...implied], ruleset) : [];
 
   const ratio = c.maxHp ? Math.max(0, Math.min(1, (c.hp ?? 0) / c.maxHp)) : 0;
 
@@ -256,6 +282,9 @@ function Row({ c, active, onPatch, onRemove }: {
             {CONDITIONS.includes(cond) ? term(cond) : cond} ×
           </button>
         ))}
+        {implied.map((cond) => (
+          <span key={cond} className="chip implied" title={tr("Durch einen anderen Zustand enthalten", "Included by another condition")}>{term(cond)}</span>
+        ))}
         <select aria-label={tr("Zustand hinzufügen", "Add condition")} value="" onChange={(e) => {
           const v = e.target.value;
           if (v) onPatch((x) => ({ ...x, conditions: [...x.conditions.filter((y) => y !== v), v] }));
@@ -264,6 +293,11 @@ function Row({ c, active, onPatch, onRemove }: {
           {CONDITIONS.filter((x) => !c.conditions.includes(x)).map((x) => <option key={x} value={x}>{term(x)}</option>)}
         </select>
       </div>
+      {effects.length > 0 && (
+        <ul className="condition-effects" aria-label={tr("Zustandseffekte", "Condition effects")}>
+          {effects.map((e) => <li key={e}>{effectText(e, ruleset)}</li>)}
+        </ul>
+      )}
     </div>
   );
 }
