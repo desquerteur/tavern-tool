@@ -652,6 +652,20 @@ text, so the state does not rely on color alone. Slot and rider notes use 13px m
 text. The apply button names the amount and the target and becomes "✓ Applied".
 No new colors, fonts or images.
 
+Attack spells add an "Attack roll" native select (normal / Advantage / Disadvantage,
+half span); the option suggested by conditions carries " · suggested". When the
+distance changes the result (Prone, Paralyzed, Unconscious target), a full-width
+"Distance to target" row shows three outcome-style chips (within 5 ft / farther /
+not set, 40px, accent ring when selected); "not set" is the default, distance is
+never assumed. Condition suggestions sit below as a full-width muted 13px bullet
+list (18px indent, 1.4 line height), including a "chosen manually" line when the
+DM overrides the suggested mode. In the result, Advantage/Disadvantage show both
+d20s as "4 / 17 → 17"; a preselected resistance is explained by a 13px muted line
+under the adjustment select. While the apply callback is pending the apply
+button reads "Applying…" (aria-busy, progress cursor) and the roll button, spell
+select, outcome chips and adjustment are disabled; a failed apply shows the
+standard `.error` alert and the button turns into "Retry: apply …".
+
 ## Monster actions
 The encounter's monster panel is one standard card (12px padding, 10px gap). Search
 results are full-width 44px buttons; the head row wraps name and classification

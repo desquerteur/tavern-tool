@@ -8,6 +8,8 @@
 // tests/spell-damage.test.ts.
 import type { Ruleset } from "../rules/types";
 import { enabled, type Automation } from "./automation";
+import { impliedConditions } from "./conditionPlay";
+import type { RollResult } from "./dice";
 
 export type SaveAbility = "Dexterity" | "Constitution";
 export interface DamageSpell {
@@ -95,6 +97,95 @@ export function damageDice(spell: DamageSpell, choice: CastChoice): number {
 
 export type Rng = (sides: number) => number;
 export type Modifier = "none" | "resistant" | "vulnerable" | "immune";
+export type AttackMode = "normal" | "advantage" | "disadvantage";
+/** Distance between caster and target as the DM states it. "unknown" never counts as either. */
+export type Distance = "unknown" | "within5" | "beyond5";
+
+// Condition rules of SRD 5.1 and SRD 5.2.1 (identical for these lists unless noted).
+/** Target conditions that give attack rolls against it Advantage, regardless of distance. */
+const TARGET_ADVANTAGE = ["Blinded", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"];
+/** Target conditions that make a hit a Critical Hit if the attacker is within 5 feet. */
+const CRIT_WITHIN_5 = ["Paralyzed", "Unconscious"];
+/** Caster conditions that give its own attack rolls Disadvantage without further circumstances.
+ *  Frightened (source in sight) and SRD 5.2.1 Grappled (other targets) stay with the DM. */
+const CASTER_DISADVANTAGE = ["Blinded", "Poisoned", "Prone", "Restrained"];
+/** Target conditions that make Strength and Dexterity saving throws fail automatically. */
+const AUTO_FAIL_STR_DEX = ["Paralyzed", "Petrified", "Stunned", "Unconscious"];
+
+export type SituationReason =
+  | { kind: "advantage"; condition: string }            // target condition
+  | { kind: "disadvantage"; condition: string; caster: boolean }
+  | { kind: "proneDistance" }                           // Prone target, distance not stated
+  | { kind: "proneNear" }                               // Prone target within 5 ft: Advantage
+  | { kind: "critWithin5"; condition: string }          // hits are critical (distance stated)
+  | { kind: "critDistance"; condition: string }         // would crit within 5 ft, distance not stated
+  | { kind: "resistance"; condition: string }
+  | { kind: "autoFail"; condition: string };
+
+export interface AttackSituation {
+  /** Suggested attack mode; Advantage and Disadvantage cancel each other (SRD). */
+  mode: AttackMode;
+  /** A hit is a Critical Hit: only with an explicit "within5" against Paralyzed/Unconscious. */
+  critOnHit: boolean;
+  /** Suggested damage adjustment (Petrified: resistance to all damage). */
+  modifier: Modifier;
+  /** Strength/Dexterity save of the target fails automatically. */
+  autoFailSave: boolean;
+  /** The distance changes the result (Prone, Paralyzed, Unconscious), so the panel asks for it. */
+  distanceMatters: boolean;
+  reasons: SituationReason[];
+}
+
+export interface SituationInput {
+  ruleset: Ruleset;
+  form: DamageSpell["form"];
+  save?: SaveAbility;
+  /** Conditions on the target and the caster as set in the tracker. */
+  target: readonly string[];
+  caster?: readonly string[];
+  distance: Distance;
+  /** Campaign condition automation; off means nothing is suggested. */
+  enabled: boolean;
+}
+
+/** What the target's and caster's conditions suggest for one cast. Only suggestions: the panel
+ *  preselects them and the DM can override every one. Distance is never assumed. */
+export function attackSituation(input: SituationInput): AttackSituation {
+  const none: AttackSituation = { mode: "normal", critOnHit: false, modifier: "none", autoFailSave: false,
+    distanceMatters: false, reasons: [] };
+  if (!input.enabled) return none;
+  const target = [...input.target, ...impliedConditions([...input.target], input.ruleset)];
+  const caster = input.caster ?? [];
+  const reasons: SituationReason[] = [];
+  const out = { ...none, reasons };
+  if (target.includes("Petrified")) {
+    out.modifier = "resistant";
+    reasons.push({ kind: "resistance", condition: "Petrified" });
+  }
+  if (input.form === "save") {
+    const fail = input.save === "Dexterity" ? AUTO_FAIL_STR_DEX.find(c => target.includes(c)) : undefined;
+    if (fail) { out.autoFailSave = true; reasons.push({ kind: "autoFail", condition: fail }); }
+    return out;
+  }
+  let adv = false;
+  let dis = false;
+  for (const c of TARGET_ADVANTAGE) if (target.includes(c)) { adv = true; reasons.push({ kind: "advantage", condition: c }); }
+  for (const c of CASTER_DISADVANTAGE) if (caster.includes(c)) { dis = true; reasons.push({ kind: "disadvantage", condition: c, caster: true }); }
+  if (target.includes("Prone")) {
+    out.distanceMatters = true;
+    if (input.distance === "within5") { adv = true; reasons.push({ kind: "proneNear" }); }
+    else if (input.distance === "beyond5") { dis = true; reasons.push({ kind: "disadvantage", condition: "Prone", caster: false }); }
+    else reasons.push({ kind: "proneDistance" });
+  }
+  const crit = CRIT_WITHIN_5.find(c => target.includes(c));
+  if (crit) {
+    out.distanceMatters = true;
+    if (input.distance === "within5") { out.critOnHit = true; reasons.push({ kind: "critWithin5", condition: crit }); }
+    else if (input.distance === "unknown") reasons.push({ kind: "critDistance", condition: crit });
+  }
+  out.mode = adv === dis ? "normal" : adv ? "advantage" : "disadvantage";
+  return out;
+}
 
 export interface CastInput extends CastChoice {
   spell: DamageSpell;
@@ -102,10 +193,16 @@ export interface CastInput extends CastChoice {
   attackBonus?: number;
   /** Target AC; without it the DM decides hit or miss. */
   targetAc?: number;
+  /** Attack spells: roll one d20 or two and keep the higher/lower. Default "normal". */
+  mode?: AttackMode;
+  /** Attack spells: a hit is a Critical Hit (explicit DM choice, e.g. Paralyzed within 5 ft). */
+  critOnHit?: boolean;
   /** Spell save DC (save spells). */
   saveDc?: number;
   /** Target's save bonus; without it the DM decides the save. */
   saveBonus?: number;
+  /** Save spells: the save fails automatically (e.g. Dexterity save of a Paralyzed target). */
+  autoFailSave?: boolean;
 }
 
 export interface D20 { value: number; bonus: number; total: number }
@@ -113,14 +210,18 @@ export interface CastResult {
   spell: DamageSpell;
   slotLevel?: number;
   casterLevel?: number;
-  attack?: D20 & { ac?: number; critical: boolean };
+  /** `value` is the kept d20; `rolls` all d20s in roll order. `critical` = natural 20 or `autoCrit`. */
+  attack?: D20 & { ac?: number; critical: boolean; autoCrit: boolean; mode: AttackMode; rolls: number[] };
   save?: D20 & { dc: number };
+  /** The save failed automatically; no d20 was rolled. */
+  autoFailSave?: boolean;
   /** Outcome computed from the dice; undefined when the DM has to decide (no AC / no save bonus). */
   rolledOutcome?: "hit" | "miss" | "success" | "fail";
   damage: { sides: number; values: number[]; total: number };
 }
 
-/** Rolls attack or save and damage once. Critical hits (natural 20) roll the damage dice twice. */
+/** Rolls attack or save and damage once. Critical hits (natural 20 on the kept die, or an explicit
+ *  crit on hit) roll the damage dice twice; the doubled dice only count when the attack hits. */
 export function castDamageSpell(input: CastInput, rng: Rng): CastResult {
   const { spell } = input;
   const count = damageDice(spell, input);
@@ -129,17 +230,23 @@ export function castDamageSpell(input: CastInput, rng: Rng): CastResult {
   let result: Omit<CastResult, "damage">;
   if (spell.form === "attack") {
     if (!whole(input.attackBonus, -10, 30)) throw new Error("attack-bonus");
-    const value = rng(20);
+    const mode = input.mode ?? "normal";
+    if (mode !== "normal" && mode !== "advantage" && mode !== "disadvantage") throw new Error("attack-mode");
+    const rolls = mode === "normal" ? [rng(20)] : [rng(20), rng(20)];
+    const value = mode === "advantage" ? Math.max(...rolls) : mode === "disadvantage" ? Math.min(...rolls) : rolls[0];
     const total = value + input.attackBonus;
     const ac = whole(input.targetAc, 0, 50) ? input.targetAc : undefined;
-    critical = value === 20;
+    const autoCrit = input.critOnHit === true;
+    critical = value === 20 || autoCrit;
     const rolledOutcome = value === 20 ? "hit" : value === 1 ? "miss"
       : ac === undefined ? undefined : total >= ac ? "hit" : "miss";
-    result = { ...base, attack: { value, bonus: input.attackBonus, total, ...(ac !== undefined && { ac }), critical },
-      ...(rolledOutcome && { rolledOutcome }) };
+    result = { ...base, attack: { value, bonus: input.attackBonus, total, ...(ac !== undefined && { ac }), critical,
+      autoCrit, mode, rolls }, ...(rolledOutcome && { rolledOutcome }) };
   } else {
     if (!whole(input.saveDc, 1, 40)) throw new Error("save-dc");
-    if (whole(input.saveBonus, -10, 30)) {
+    if (input.autoFailSave) {
+      result = { ...base, autoFailSave: true, rolledOutcome: "fail" };
+    } else if (whole(input.saveBonus, -10, 30)) {
       const value = rng(20);
       const total = value + input.saveBonus;
       // A saving throw has no automatic success or failure on a natural 20 or 1 (SRD 5.1 / 5.2.1).
@@ -183,3 +290,49 @@ export function damagedHp(hp: number | undefined, amount: number): number | unde
 
 /** Damage dice expression for display and the roll log, e.g. "2d10" or "8d6" on a crit. */
 export const diceText = (result: CastResult) => `${result.damage.values.length}d${result.damage.sides}`;
+
+const signed = (n: number) => (n ? (n > 0 ? `+${n}` : `${n}`) : "");
+
+/** The attack d20 for the roll bus and dice overlay: both dice with their kept flag on Advantage or
+ *  Disadvantage, like dice.roll(). Critical Hit is marked for a natural 20, or for an explicit crit
+ *  once the hit is known from the AC. Undefined for save spells. */
+export function attackRollResult(result: CastResult): RollResult | undefined {
+  const a = result.attack;
+  if (!a) return undefined;
+  const keptIndex = a.rolls.length === 1 ? 0 : a.rolls.indexOf(a.value);
+  const crit = a.value === 20 || (a.autoCrit && result.rolledOutcome === "hit");
+  return {
+    expression: `1d20${signed(a.bonus)}`, mode: a.mode === "advantage" ? "adv" : a.mode === "disadvantage" ? "dis" : "normal",
+    total: a.total, modifier: a.bonus, nat20: a.value === 20, nat1: a.value === 1,
+    rolls: a.rolls.map((value, i) => ({ sides: 20, value, kept: i === keptIndex })),
+    ...(crit && { criticalHit: true }),
+  };
+}
+
+/** The target's saving throw d20 for the roll bus. Undefined when no save was rolled. */
+export function saveRollResult(result: CastResult): RollResult | undefined {
+  const s = result.save;
+  if (!s) return undefined;
+  return { expression: `1d20${signed(s.bonus)}`, mode: "normal", total: s.total, modifier: s.bonus,
+    nat20: s.value === 20, nat1: s.value === 1, rolls: [{ sides: 20, value: s.value, kept: true }] };
+}
+
+/** Every damage die, doubled ones included, for the roll bus. */
+export const damageRollResult = (result: CastResult): RollResult => ({
+  expression: diceText(result), mode: "normal", total: result.damage.total, modifier: 0, nat20: false, nat1: false,
+  rolls: result.damage.values.map(value => ({ sides: result.damage.sides, value, kept: true })),
+});
+
+/** The caller's apply callback: void (synchronous patch) or a transactional Promise<boolean>. */
+export type ApplyDamage = (targetId: string, amount: number) => void | Promise<boolean>;
+
+/** Runs an apply callback and settles it to success. void and true succeed; false, a rejected
+ *  promise or a thrown error fail, so the panel keeps the cast open for a retry. */
+export async function settleApply(run: () => void | Promise<boolean>): Promise<boolean> {
+  try {
+    const out = await run();
+    return out === undefined || out === true;
+  } catch {
+    return false;
+  }
+}

@@ -9,3 +9,7 @@
 .spell-damage-choices .chip { min-height: 40px; border: 1px solid var(--muted); }
 .spell-damage-choices .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 700; }
 .spell-damage-wait { margin: 0; }
+.spell-damage .add-form > .spell-damage-distance, .spell-damage .add-form > .spell-damage-reasons { grid-column: span 6; }
+.spell-damage-distance { display: flex; flex-direction: column; gap: 4px; }
+.spell-damage-reasons { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.spell-damage-result button[aria-busy="true"] { cursor: progress; }
