@@ -171,7 +171,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
           campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
       </details>}
       {isDm && enabled(automation, "damage") && state.combatants.length > 0 &&
-        <SpellDamagePanel combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
+        <SpellDamagePanel conditionsEnabled={auto} combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
           onApply={(id, amount) => changeHp(id, -amount)} />}
       {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (

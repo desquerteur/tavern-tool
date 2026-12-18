@@ -1237,5 +1237,11 @@ does not change pre-existing class, inventory bonus or rest calculations.
 Shared initiative writes require a connection. Each transaction rechecks the
 current policy and applies its change to the latest encounter, not the last
 local snapshot. Tracker HP and character-sheet HP remain separate.
+When conditions are enabled, spell and monster attack panels suggest roll
+modes. Confirm distance before counting close-range critical hits against
+Paralyzed or Unconscious targets. Manually check sight ranges and any
+untracked sources of advantage. A failed spell damage write can be retried
+without rolling again. Moving back and forward does not restart a turn.
+Ambiguous healing potion variants require manual resolution.
 Tests: automation.test.ts, initiative-sync.test.ts, item-use.test.ts,
 rules.test.mjs and scripts/automation-e2e.mjs.
