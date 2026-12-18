@@ -6,11 +6,11 @@ try {
   const [page, player] = await account("automation-player", 1440);
   const [dmPage, dm] = await account("automation-dm", 390);
   await page.locator("select.locale-switch").selectOption("en");
-  await dmPage.close();
+  await dmPage.locator("select.locale-switch").selectOption("en");
   const a = "auto-a-" + player.localId;
   const b = "auto-b-" + player.localId;
   const campaign = {
-    ownerId: dm.localId, members: [dm.localId, player.localId], memberNames: {}, name: "Automation",
+    ownerId: dm.localId, members: [dm.localId, player.localId], memberNames: {}, name: "Automation party",
     level: 1, characterRefs: [], settings: { ruleset: "5e-2024" },
   };
   const path = id => "campaigns/" + id;
@@ -30,26 +30,46 @@ try {
   };
   const automatic = page.getByRole("checkbox", { name: /Reroll a natural 1 once/, checked: true });
   const manual = page.getByRole("checkbox", { name: /next roll only/ });
-  const change = overrides => request(path(a), dm, { ...campaign, settings: {
-    ...campaign.settings, automation: { defaultOn: false, overrides },
-  } });
+  const settings = base + "/campaigns/" + a + "?setup=1&step=3";
+  const wizard = dmPage.getByRole("dialog", { name: "Campaign settings" });
+  const switchRolls = wizard.getByRole("switch", { name: "Roll benefits and rerolls" });
+  const change = async (choice, previous) => {
+    await dmPage.goto(settings);
+    await switchRolls.waitFor();
+    assert.equal(await switchRolls.isChecked(), previous);
+    if (choice === "rolls") await switchRolls.check();
+    else await wizard.getByRole("button", { name: choice, exact: true }).click();
+    assert.equal(await switchRolls.isChecked(), choice !== "All off");
+    assert.equal(await wizard.getByRole("switch", { name: "Monster actions" }).isChecked(), choice === "All on");
+    await wizard.locator(".wiz-steps button").nth(5).click();
+    await wizard.getByRole("button", { name: "Save", exact: true }).click();
+    await wizard.getByRole("button", { name: "Done", exact: true }).waitFor();
+    const data = (await request(path(a), player)).settings.mapValue.fields.automation.mapValue.fields;
+    assert.equal(data.defaultOn.booleanValue, choice === "All on");
+    assert.equal(data.overrides.mapValue.fields?.rolls?.booleanValue, choice === "rolls" ? true : undefined);
+  };
+  await page.goto(settings);
+  await page.getByText("Automation party", { exact: true }).first().waitFor();
+  assert.equal(await page.locator(".wiz").count(), 0, "members must not get DM setup via a deep link");
   await open(a);
   await automatic.waitFor();
-  await change({});
+  await change("All off", true);
   await manual.waitFor();
   assert.equal(await manual.isChecked(), false);
   await manual.check();
   await page.locator(".sh-saves button.sh-row").filter({ hasText: "WIS" }).click();
   assert.equal(await manual.isChecked(), false);
-  await change({ rolls: true });
+  await change("rolls", false);
   await automatic.waitFor();
-  await change({});
+  await change("All off", true);
   await manual.waitFor();
   await open(b);
   await automatic.waitFor();
   await open(a);
   await manual.waitFor();
   assert.equal(await manual.isChecked(), false);
+  await change("All on", false);
+  await automatic.waitFor();
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {
