@@ -8,6 +8,9 @@ import { SpellPreparation, type PreparationClass } from "./SpellPreparation";
 import { checkedDivinePreparation } from "../rules/divinePreparation";
 import { checkedPreparation } from "../rules/wizardPreparation";
 import { WizardRest } from "./WizardRest";
+import { ManualRestChecklist } from "./ManualRest";
+import { manualRestItems, manualRestPatch, type ManualRestItem, type ManualRestItemId } from "../lib/manualRest";
+import { restRecovery } from "../lib/restPolicy";
 import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
 import { powerDescription, powerFor, powerTitle } from "../rules/classPower";
 import { potentEffect, strikeEffect } from "../rules/powerEffects";
@@ -250,6 +253,15 @@ export default function Sheet() {
   const [restSlots, setRestSlots] = useState<Record<string, number>>({});
   const [shortRestBusy, setShortRestBusy] = useState(false);
   const [shortRestError, setShortRestError] = useState("");
+  // Manual recovery (campaign "resources" area off): the player's explicit choice of rest effects.
+  const [manualChosen, setManualChosen] = useState<ManualRestItemId[]>([]);
+  const [manualLong, setManualLong] = useState(false);
+  const [manualBusy, setManualBusy] = useState(false);
+  const [manualError, setManualError] = useState("");
+  const [manualFor, setManualFor] = useState("");
+  // Mode a full-rest special dialog (Weapon Mastery, Wizard) was opened in; undefined = confirmed
+  // explicitly as the indivisible full rest from the manual dialog.
+  const fullRestShown = useRef<boolean | undefined>(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [prepDraft, setPrepDraft] = useState<{ expected: Sheet; track: PreparationClass }>();
@@ -636,6 +648,19 @@ export default function Sheet() {
     && (!hunterCanSwap || (canEditHunter && (!c.campaignId || settingsCampaign === c.campaignId)));
   const longRestHp = rest.longRestHp ?? "all";
   const longRestHitDice = settings ? rest.longRestHitDice ?? (R.id === "5e-2014" ? "half" : "all") : R.id === "5e-2014" ? "half" : "all";
+  // Campaign "resources" area: off (or not loaded yet) means rests only apply what the player ticks.
+  // Every rest transaction rechecks the live policy against this shown mode (restRecovery).
+  const resourcesAuto = activeArea("resources", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  const resourcesLoaded = isDemo || !c.campaignId || settingsCampaign === c.campaignId;
+  // A policy or character switch discards manual picks and closes the manual long rest
+  // (adjusting state during render, no effect); the short rest sheet re-renders in the new mode.
+  const manualScope = JSON.stringify([ownerUid ?? null, id, c.campaignId ?? null, resourcesAuto]);
+  if (manualFor !== manualScope) {
+    setManualFor(manualScope);
+    setManualChosen([]);
+    setManualLong(false);
+    setManualError("");
+  }
   const showXp = settings?.progression === "xp";
   const xp = c.xp ?? 0;
   // Player in a campaign without "freies Bearbeiten": class, spells, expertise … change only with a level-up
@@ -957,6 +982,8 @@ export default function Sheet() {
     if (hunterCanSwap) prepareHunterChoice();
     resetRecovery();
     setShortRestError("");
+    setManualChosen([]);
+    setManualError("");
     setSheet("short");
   };
   // Update individual counters so other abilities and short rests cannot erase a
@@ -968,6 +995,15 @@ export default function Sheet() {
     }
     patch({ ...extra, ...Object.fromEntries(Object.entries(next).map(([key, value]) => [`usesUsed.${key}`, value])) });
   };
+  /** The automatic Short Rest result; in manual mode only its ticked parts are written. */
+  const shortRestPatch = (current: Sheet, timing?: RestTiming): Partial<Sheet> => {
+    const next = rechargeShort(current, timing);
+    return {
+      ...tirelessRest(current),
+      ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 }, ...(!current.progression && { spellCasts: {} }) }),
+      ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
+    };
+  };
   const finishShortRest = async () => {
     if (!mayRest || shortRestBusy || hunterBusy) return;
     if (hunterCanSwap && !recovering) { await finishHunterChoice("short"); return; }
@@ -976,10 +1012,11 @@ export default function Sheet() {
       setShortRestBusy(true);
       setShortRestError("");
       try {
+        // Manual mode claims only the chosen feature (no short-rest uses, Pact Magic or Tireless).
         if (isDemo || !ownerUid) {
-          patch(recoveryRestPatch(c, restSlots, sheet => rechargeShort(sheet, rest), arcaneSlots, restorePoints));
+          patch(recoveryRestPatch(c, restSlots, sheet => rechargeShort(sheet, rest), arcaneSlots, restorePoints, resourcesAuto));
         } else if (user) {
-          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots, restorePoints);
+          await finishLandRecoveryRest(characterRef(ownerUid, id), user.uid, c.campaignId ?? null, restSlots, rechargeShort, arcaneSlots, restorePoints, resourcesAuto);
         } else {
           return;
         }
@@ -990,23 +1027,23 @@ export default function Sheet() {
       } finally {
         setShortRestBusy(false);
       }
-      setSheet("");
       const restored = recoveryChoices.filter(r => r.cost).map(r => noticeRule(r.title));
       if (restorePoints) restored.push(notice(`+${restorePoints} Zaubereipunkte`, `+${restorePoints} Sorcery Points`));
+      if (!resourcesAuto) {
+        // The rest stays open for the remaining manual choices.
+        resetRecovery();
+        showToast({ label: notice("Erholung beansprucht", "Recovery claimed"), detail: joinCopy(...restored) });
+        return;
+      }
+      setSheet("");
       showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: joinCopy(shortDuration, ...restored) });
       return;
     }
+    if (!resourcesAuto) return;
     setShortRestBusy(true);
     setShortRestError("");
     try {
-      await saveRest((current, timing) => {
-        const next = rechargeShort(current, timing);
-        return {
-          ...tirelessRest(current),
-          ...(hasPact(current) && { slotsUsed: { ...current.slotsUsed, pact: 0 }, ...(!current.progression && { spellCasts: {} }) }),
-          ...(Object.keys(next).length && { usesUsed: { ...current.usesUsed, ...next } }),
-        };
-      });
+      await saveRest(shortRestPatch, true);
     } catch (e) {
       setShortRestError((e as Error).message);
       return;
@@ -1057,6 +1094,11 @@ export default function Sheet() {
     `Dauer: ${longLabel}. Du erhältst ${longRestHp === "all" ? "alle Trefferpunkte" : "bis zur Hälfte deiner maximalen Trefferpunkte"}, ${longRestHitDice === "all" ? "alle Trefferwürfel" : "die Hälfte deiner Trefferwürfel"} und alle Zauberplätze zurück. Temporäre Trefferpunkte und Konzentration enden.`,
     `Duration: ${longLabel}. Recover ${longRestHp === "all" ? "all hit points" : "up to half your maximum hit points"}, ${longRestHitDice === "all" ? "all Hit Dice" : "half your Hit Dice"} and all spell slots. Temporary hit points and concentration end.`,
   );
+  // Weapon Mastery and Wizard swaps need at least cleared slots, casts and concentration in the same
+  // write (firestore.rules masteryWrite, wizardRestWrite); this route saves them with the full rest.
+  const fullRestText = resourcesAuto ? restText : tr(
+    "Manuelle Erholung ist aktiv. Diese Wahl wird trotzdem nur zusammen mit der vollständigen langen Rast gespeichert, weil die Regeln dafür mindestens leere Zauberplätze und das Ende der Konzentration verlangen. ",
+    "Manual recovery is on. This choice is still saved only together with the complete long rest, because the rules require at least empty spell slots and ended concentration for it. ") + restText;
   const longRestPatch = (current: Sheet = c): Partial<Sheet> => {
     const regain = longRestHitDice === "all" ? current.level : Math.max(1, Math.floor(current.level / 2));
     const fatigue = Math.max(0, Math.min(6, current.exhaustion ?? 0));
@@ -1070,7 +1112,9 @@ export default function Sheet() {
     };
   };
   // Read the latest counters before a whole-map reset so an unrelated concurrent edit survives.
-  const saveRest = async (makePatch: (current: Sheet, timing?: RestTiming) => Partial<Sheet>) => {
+  // `shownAuto` is the recovery mode the dialog showed; undefined only for a full rest the player
+  // confirmed explicitly as indivisible (Weapon Mastery, Wizard) from the manual dialog.
+  const saveRest = async (makePatch: (current: Sheet, timing?: RestTiming) => Partial<Sheet>, shownAuto?: boolean) => {
     if (isDemo || !ownerUid) { patch(makePatch(c, rest)); return; }
     const target = characterRef(ownerUid, id);
     await runTransaction(target.firestore, async tx => {
@@ -1086,6 +1130,7 @@ export default function Sheet() {
         if (!party || (party.ownerId !== user?.uid && party.settings?.rest?.playersMayRest === false)) {
           throw new Error(tr("In dieser Kampagne löst der Spielleiter Rasten aus.", "The DM starts rests in this campaign."));
         }
+        if (shownAuto !== undefined) restRecovery(current.campaignId, party.settings, shownAuto);
       }
       const changes = makePatch(current, timing);
       // The flexible secondary mastery rows share a separate atomic rules check.
@@ -1096,7 +1141,7 @@ export default function Sheet() {
       if (Object.keys(changes).length) tx.update(target, { ...changes, updatedAt: Date.now() });
     });
   };
-  const saveLongRest = () => saveRest(longRestPatch);
+  const saveLongRest = () => saveRest(longRestPatch, true);
   const restToast = () => showToast({ label: notice("Lange Rast beendet", "Long rest complete"),
     detail: joinCopy(longDuration, notice("Trefferpunkte, Zauberplätze und Fähigkeiten wiederhergestellt", "Hit points, spell slots and features restored")) });
   const openLand = (mode: typeof landDialog) => {
@@ -1113,7 +1158,13 @@ export default function Sheet() {
     setMasteryDraft(mode === "rest" ? Object.fromEntries(masteryTracks(c).map(t => [t.className, t.original]))
       : { [c.className]: masteries });
     setMasteryError("");
+    // In manual mode the dialog states the full rest; its confirmation is the explicit choice.
+    if (mode === "rest") fullRestShown.current = resourcesAuto || undefined;
     setMasteryDialog(mode);
+  };
+  const openWizardRest = () => {
+    fullRestShown.current = resourcesAuto || undefined;
+    setWizardRest(c);
   };
   // One write: the Long Rest with the changed choices (firestore.rules masteryWrite), or only the missing picks.
   const commitMastery = async () => {
@@ -1127,7 +1178,7 @@ export default function Sheet() {
       const changed = mode === "rest" ? restTracks.filter(t => t.original.some(id => !masteryDraft[t.className].includes(id)))
         .map(t => t.className) : [c.className];
       if (mode === "rest") {
-        await saveRest(current => ({ ...longRestPatch(current), ...masteryRestPatch(current, expected, masteryDraft) }));
+        await saveRest(current => ({ ...longRestPatch(current), ...masteryRestPatch(current, expected, masteryDraft) }), fullRestShown.current);
       } else if (isDemo || !ownerUid) patch({ weaponMasteries: fillDraft });
       else await patchCharacter(ownerUid, id, { weaponMasteries: fillDraft });
       if (ownerUid && !isDemo && user && changed.length) {
@@ -1142,17 +1193,54 @@ export default function Sheet() {
       setMasteryError((e as Error).message || tr("Speichern fehlgeschlagen.", "Save failed."));
     } finally { setMasteryBusy(false); }
   };
-  const restAlternative = hunterCanSwap
-    ? { label: tr("Jägeroptionen", "Hunter options"), open: () => { prepareHunterChoice(); setHunterDialog("long"); } }
-    : canChooseLand ? { label: rule("Circle of the Land"), open: () => openLand("rest") }
-    : activeMasteries.length > 0 && !isDm ? { label: rule("Weapon Mastery"), open: () => openMastery("rest") } : undefined;
+  // Manual mode: Hunter saves only the swap, a self-declared Land rest is impossible (landRestAt
+  // needs a full rest; the terrain follows the DM's party rest), Weapon Mastery stays a full rest.
+  // Plain label for render; the openers touch refs and run only on click.
+  const altLabel = hunterCanSwap
+    ? resourcesAuto ? tr("Jägeroptionen", "Hunter options") : tr("Jägeroptionen (nur die gewählte Fähigkeit)", "Hunter options (only the chosen feature)")
+    : canChooseLand && resourcesAuto ? rule("Circle of the Land")
+    : activeMasteries.length > 0 && !isDm ? rule("Weapon Mastery") : undefined;
+  const restAlternative = !altLabel ? undefined
+    : hunterCanSwap ? { label: altLabel, open: () => { prepareHunterChoice(); setHunterDialog("long"); } }
+    : canChooseLand && resourcesAuto ? { label: altLabel, open: () => openLand("rest") }
+    : { label: altLabel, open: () => openMastery("rest") };
+  const openManualLong = () => {
+    setManualChosen([]);
+    setManualError("");
+    setManualLong(true);
+  };
   const longRest = async () => {
     if (!mayRest) return;
     setMenuOpen(false);
-    if (wizardRestChoices(c)) { setWizardRest(c); return; }
+    if (!resourcesAuto) { openManualLong(); return; }
+    if (wizardRestChoices(c)) { openWizardRest(); return; }
     if (restAlternative) { restAlternative.open(); return; }
     if (!await ask(tr("Lange Rast", "Long rest"), restText)) return;
     void saveLongRest().then(restToast).catch((err: Error) => setError(err.message));
+  };
+  const openRestAlternative = () => restAlternative?.open();
+  const restCounterName = (key: string) => {
+    const use = uses.find(u => u.key === key);
+    return use ? resourceName(use.name) : rule(key);
+  };
+  const manualShortItems = sheet === "short" && !resourcesAuto ? manualRestItems(c, shortRestPatch(c, rest)) : [];
+  const manualLongItems = manualLong && !resourcesAuto ? manualRestItems(c, longRestPatch(c)) : [];
+  /** Write only the ticked effects, recomputed from the latest sheet and checked against what was shown. */
+  const applyManualRest = async (kind: "short" | "long", seen: ManualRestItem[]) => {
+    if (!mayRest || manualBusy || resourcesAuto || !manualChosen.length) return;
+    setManualBusy(true);
+    setManualError("");
+    try {
+      await saveRest((current, timing) => manualRestPatch(current,
+        kind === "long" ? longRestPatch(current) : shortRestPatch(current, timing), manualChosen, seen) as Partial<Sheet>, false);
+    } catch (e) {
+      setManualError((e as Error).message || tr("Speichern fehlgeschlagen.", "Save failed."));
+      return;
+    } finally { setManualBusy(false); }
+    setManualChosen([]);
+    if (kind === "long") setManualLong(false);
+    showToast({ label: notice("Erholung übernommen", "Recovery applied"),
+      detail: notice("Nur die ausgewählten Effekte wurden gespeichert", "Only the selected effects were saved") });
   };
   const finishHunterChoice = async (mode: "short" | "long" | "repair") => {
     const expected = hunterExpected.current;
@@ -1171,19 +1259,27 @@ export default function Sheet() {
     };
     try {
       if (isDemo || !ownerUid) {
-        patch({ ...restPatch(c, rest), ...hunterChoicePatch(c, hunterDraft, mode) });
+        patch({ ...(resourcesAuto && restPatch(c, rest)), ...hunterChoicePatch(c, hunterDraft, mode) });
       } else {
-        await commitHunterChoice(characterRef(ownerUid, id), expected, hunterDraft, mode, restPatch);
+        // Manual mode writes only the swap and its rest marker (commitHunterChoice autoRecovery).
+        await commitHunterChoice(characterRef(ownerUid, id), expected, hunterDraft, mode, restPatch, resourcesAuto);
         if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined, ["hunterChoices"], {
           summary: mode === "repair" ? "Hunter-Auswahl ergänzt" : mode === "long" ? "Hunter: Lange Rast" : "Hunter: Kurze Rast",
         }).catch(() => {});
       }
       setHunterDialog(undefined);
-      if (mode === "short") {
-        setSheet("");
-        showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: shortDuration });
+      if (mode !== "repair" && !resourcesAuto) {
+        showToast({ label: notice("Jägeroptionen gespeichert", "Hunter options saved"),
+          detail: notice("Keine Erholung angewendet", "No recovery applied") });
+        // Recovery stays the player's own choice: back to the manual long rest checklist.
+        if (mode === "long") openManualLong();
+      } else {
+        if (mode === "short") {
+          setSheet("");
+          showToast({ label: notice("Kurze Rast beendet", "Short rest complete"), detail: shortDuration });
+        }
+        if (mode === "long") restToast();
       }
-      if (mode === "long") restToast();
     } catch (e) {
       setHunterError((e as Error).message || tr("Speichern fehlgeschlagen.", "Save failed."));
     } finally { setHunterBusy(false); }
@@ -1205,7 +1301,7 @@ export default function Sheet() {
           patch({ ...landTerrainPatch(c, expected, terrainPick, mode === "rest"), ...(mode === "rest" && longRestPatch()) });
         } else {
           await commitLandTerrain(characterRef(ownerUid, id), expected, terrainPick,
-            mode === "rest" ? longRestPatch : undefined, { longRestHp, longRestHitDice });
+            mode === "rest" ? longRestPatch : undefined, { longRestHp, longRestHitDice }, resourcesAuto);
           if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined,
             [mode === "rest" ? "landRestAt" : "landTerrain"], { summary });
         }
@@ -3344,11 +3440,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       )}
 
       {sheet === "short" && canEdit && (
-        <div className="sh-sheet-backdrop" onClick={() => !shortRestBusy && !hunterBusy && setSheet("")}>
+        <div className="sh-sheet-backdrop" onClick={() => !shortRestBusy && !hunterBusy && !manualBusy && setSheet("")}>
           <div className="sh-sheet tall" role="dialog" aria-label={tr("Kurze Rast", "Short rest")} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{tr("Kurze Rast ·", "Short rest ·")} {shortLabel}</h3><button className="sh-x" aria-label={tr("Schließen", "Close")} disabled={shortRestBusy || hunterBusy} onClick={() => setSheet("")}>×</button></div>
             <div className="sh-sheet-hp"><strong>{c.currentHp}</strong> / {effectiveMaxHp} {tr("TP", "HP")}</div>
-            {fatigueAfterShort !== undefined && <p className="sh-center-text">{tr("Unermüdlichkeit · Erschöpfung:", "Tireless · Exhaustion:")} {exhaustion} → {fatigueAfterShort}</p>}
+            {fatigueAfterShort !== undefined && resourcesAuto && <p className="sh-center-text">{tr("Unermüdlichkeit · Erschöpfung:", "Tireless · Exhaustion:")} {exhaustion} → {fatigueAfterShort}</p>}
             <p className="muted sh-center-text">{tr("Verbleibende Trefferwürfel:", "Hit Dice left:")} <strong>{diceLabel ?? `${c.level - hitDiceUsed}/${c.level} · d${hitDie}`}</strong> {tr("(KON", "(CON")} {fmtMod(mod(abil.con))})</p>
             {dice && !!c.pendingHitDiceRecovery ? <p>{tr("Wähle zuerst im Charakterbogen aus, welche Trefferwürfel zurückkehren.", "First choose which Hit Dice to recover on your character sheet.")}</p>
               : Object.entries(dice?.pools ?? { [hitDie]: c.level }).map(([size, total]) =>
@@ -3412,9 +3508,49 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             {(hunterCanSwap && hunterError) && <p role="alert">{hunterError}</p>}
             {shortRestError && <p role="alert">{shortRestError}</p>}
             {!mayRest && <p role="alert">{tr("Rasten löst der Spielleiter aus.", "The DM starts rests.")}</p>}
-            <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete || (hunterChanged && recovering) || !!recoveryProblem}
-              onClick={finishShortRest}>{tr("Rast beenden", "Finish rest")}</button>
-            <small className="muted">{hasPact(c) ? tr("Paktplätze und ", "Pact Slots and ") : ""}{tr("Fähigkeiten werden gemäß ihrer Rastregel erneuert.", "features refresh according to their rest rules.")}</small>
+            {resourcesAuto ? <>
+              <button className="primary" disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete || (hunterChanged && recovering) || !!recoveryProblem}
+                onClick={finishShortRest}>{tr("Rast beenden", "Finish rest")}</button>
+              <small className="muted">{hasPact(c) ? tr("Paktplätze und ", "Pact Slots and ") : ""}{tr("Fähigkeiten werden gemäß ihrer Rastregel erneuert.", "features refresh according to their rest rules.")}</small>
+            </> : <>
+              {recovering && <button disabled={!mayRest || shortRestBusy || hunterBusy || hunterChanged || !!recoveryProblem}
+                onClick={finishShortRest}>{tr("Nur die gewählte Erholung beanspruchen", "Claim only the chosen recovery")}</button>}
+              {hunterChanged && !recovering && <button disabled={!mayRest || shortRestBusy || hunterBusy || hunterIncomplete}
+                onClick={() => void finishHunterChoice("short")}>{tr("Nur Jägeroptionen speichern", "Save only Hunter options")}</button>}
+              <ManualRestChecklist items={manualShortItems} chosen={manualChosen} onChange={setManualChosen}
+                disabled={!mayRest || manualBusy || shortRestBusy || hunterBusy} loaded={resourcesLoaded} counterName={restCounterName} />
+              {manualError && <p role="alert">{manualError}</p>}
+              <button className="primary" data-testid="manual-rest-apply" disabled={!mayRest || manualBusy || shortRestBusy || hunterBusy || !manualChosen.length}
+                onClick={() => void applyManualRest("short", manualShortItems)}>{tr("Ausgewählte übernehmen", "Apply selected")}</button>
+            </>}
+          </div>
+        </div>
+      )}
+
+      {manualLong && canEdit && !resourcesAuto && (
+        <div className="sh-sheet-backdrop" onClick={() => { if (!manualBusy) setManualLong(false); }}>
+          <div className="sh-sheet tall" role="dialog" aria-modal="true" aria-label={tr("Manuelle lange Rast", "Manual long rest")} data-testid="manual-long-rest"
+            onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === "Escape" && !manualBusy) setManualLong(false); }}>
+            <div className="sh-sheet-head"><h3>{tr("Lange Rast ·", "Long rest ·")} {longLabel}</h3>
+              <button className="sh-x" aria-label={tr("Schließen", "Close")} autoFocus disabled={manualBusy} onClick={() => setManualLong(false)}>×</button></div>
+            <ManualRestChecklist items={manualLongItems} chosen={manualChosen} onChange={setManualChosen}
+              disabled={!mayRest || manualBusy} loaded={resourcesLoaded} counterName={restCounterName} />
+            {wizardRestChoices(c) && <div>
+              <small className="muted">{tr("Magier: Ein Zaubertrick-Tausch wird nur zusammen mit der vollständigen langen Rast gespeichert.", "Wizard: a cantrip swap is saved only together with the complete long rest.")}</small>
+              <button disabled={!mayRest || manualBusy} onClick={() => { setManualLong(false); openWizardRest(); }}>{tr("Zaubertrick tauschen …", "Swap a cantrip …")}</button>
+            </div>}
+            {altLabel && <div>
+              <small className="muted">{!hunterCanSwap
+                ? tr("Wird nur zusammen mit der vollständigen langen Rast gespeichert.", "Saved only together with the complete long rest.")
+                : tr("Speichert nur die gewählte Fähigkeit, keine Erholung.", "Saves only the chosen feature, no recovery.")}</small>
+              <button disabled={!mayRest || manualBusy} onClick={() => { setManualLong(false); openRestAlternative(); }}>{altLabel} …</button>
+            </div>}
+            {canChooseLand && <small className="muted">{tr("Zirkel des Landes: Der Geländewechsel bei einer langen Rast ist bei manueller Erholung nicht verfügbar, weil er nur zusammen mit einer vollständigen langen Rast gespeichert werden kann.",
+              "Circle of the Land: changing your terrain at a long rest isn’t available with manual recovery, because it can only be saved together with a complete long rest.")}</small>}
+            {manualError && <p role="alert">{manualError}</p>}
+            {!mayRest && <p role="alert">{tr("Rasten löst der Spielleiter aus.", "The DM starts rests.")}</p>}
+            <button className="primary" data-testid="manual-rest-apply" disabled={!mayRest || manualBusy || !manualChosen.length}
+              onClick={() => void applyManualRest("long", manualLongItems)}>{tr("Ausgewählte übernehmen", "Apply selected")}</button>
           </div>
         </div>
       )}
@@ -3524,7 +3660,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           showToast({ label: noticeRule(prepDraft.track), detail: notice("Vorbereitung gespeichert", "Preparation saved") });
         }} />}
 
-      {wizardRest && <WizardRest expected={wizardRest} description={restText} mayRest={mayRest}
+      {wizardRest && <WizardRest expected={wizardRest} description={fullRestText} mayRest={mayRest}
         alternative={restAlternative} onClose={() => setWizardRest(undefined)}
         onSave={async (from, to) => {
           await saveRest(current => ({
@@ -3540,18 +3676,19 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             onKeyDown={e => { if (e.key === "Escape" && !hunterBusy) setHunterDialog(undefined); }}>
             <div className="sh-sheet-head"><h3 id="hunter-dialog-title">{hunterDialog === "long" ? tr("Lange Rast · Jäger", "Long rest · Hunter") : tr("Jägeroptionen", "Hunter options")}</h3>
               <button className="sh-x" aria-label={tr("Schließen", "Close")} autoFocus disabled={hunterBusy} onClick={() => setHunterDialog(undefined)}>×</button></div>
-            {hunterDialog === "long" && <p className="muted">{restText} {tr("Du kannst deine Jägeroptionen behalten oder wechseln.", "Keep or change your Hunter options.")}</p>}
+            {hunterDialog === "long" && <p className="muted">{resourcesAuto ? restText : tr("Manuelle Erholung: Gespeichert wird nur deine Jäger-Auswahl, keine Erholung. Danach wählst du die Erholung selbst aus.", "Manual recovery: only your Hunter choice is saved, no recovery. Afterwards you choose the recovery yourself.")} {tr("Du kannst deine Jägeroptionen behalten oder wechseln.", "Keep or change your Hunter options.")}</p>}
             <fieldset className="sh-hunter-options" disabled={hunterBusy || (hunterDialog === "long" && !mayRest)}>
               <legend>{hunterDialog === "long" ? tr("Jäger · Optionen behalten oder wechseln", "Hunter · Keep or change options") : tr("Fehlende Optionen wählen", "Choose missing options")}</legend>
               <HunterChoice groups={hunterDialog === "long" ? hunterOptions : hunterMissing} value={hunterDraft} edition={R.id} onChange={setHunterDraft} />
             </fieldset>
-            {hunterDialog === "long" && canChooseLand && <button disabled={hunterBusy || !mayRest}
+            {hunterDialog === "long" && canChooseLand && resourcesAuto && <button disabled={hunterBusy || !mayRest}
               onClick={() => { setHunterDialog(undefined); openLand("rest"); }}>{tr("Stattdessen: Zirkel des Landes", "Instead: Circle of the Land")}</button>}
             {hunterIncomplete && <p role="alert">{tr("Bitte wähle alle verfügbaren Jägeroptionen.", "Choose all available Hunter options.")}</p>}
             {hunterError && <p role="alert">{hunterError}</p>}
             <button className="primary" disabled={hunterBusy || (hunterDialog === "long" ? !mayRest || hunterIncomplete
               : hunterMissing.some(group => !hunterPick(group, hunterDraft)))} onClick={() => void finishHunterChoice(hunterDialog)}>
-              {hunterDialog === "long" ? tr("Lange Rast abschließen", "Finish long rest") : tr("Auswahl speichern", "Save choices")}
+              {hunterDialog !== "long" ? tr("Auswahl speichern", "Save choices")
+                : resourcesAuto ? tr("Lange Rast abschließen", "Finish long rest") : tr("Nur Jägeroptionen speichern", "Save only Hunter options")}
             </button>
           </div>
         </div>
@@ -3564,7 +3701,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             <div className="sh-sheet-head"><h3 id="mastery-dialog-title">{masteryDialog === "rest" ? tr("Lange Rast · Waffenbeherrschung", "Long rest · Weapon Mastery") : rule("Weapon Mastery")}</h3>
               <button className="sh-x" aria-label={tr("Schließen", "Close")} autoFocus disabled={masteryBusy} onClick={() => setMasteryDialog(undefined)}>×</button></div>
             {masteryDialog === "rest" ? <>
-              <p className="muted">{restText} {tr("Du kannst deine Auswahl für jede Klasse einzeln ändern oder alles behalten.", "Change each class separately or keep all your choices.")}</p>
+              <p className="muted">{fullRestText} {tr("Du kannst deine Auswahl für jede Klasse einzeln ändern oder alles behalten.", "Change each class separately or keep all your choices.")}</p>
               {restTracks.map(({ className, original }, index) => (
                 <details key={className} className="wm-track" data-testid={`mastery-track-${className}`} open={index === 0}>
                   <summary>{rule(className)} · {masteryDraft[className].length}/{original.length}</summary>
