@@ -7,7 +7,8 @@ import { useConfirm } from "../components/useConfirm";
 import { formatLocale, tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { reconcile, type Encounter as State } from "../lib/initiativeSync";
+import { doc, onSnapshot, runTransaction } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { rollDie } from "../lib/dice";
 import { emitRoll } from "../lib/rollEvents";
@@ -16,12 +17,6 @@ import type { Automation } from "../lib/automation";
 import { CONDITIONS, afterHpChange, conditionEffects, conditionsAuto, effectText, impliedConditions, type Ruleset } from "../lib/conditionPlay";
 import "./Play.css";
 import "./InitiativeConditions.css";
-
-interface State {
-  combatants: Combatant[];
-  round: number;
-  turn: number;
-}
 
 const EMPTY: State = { combatants: [], round: 1, turn: 0 };
 const KEY = "tavern.initiative";
@@ -80,27 +75,63 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
         current.current = normalize(snap.data());
         setState(current.current);
         setReady(true);
-        setError(null);
+        setError(e => e === "load" ? null : e);
       },
       () => setError("load"),
     );
   }, [campaignId]);
 
-  const update = (fn: (s: State) => State) => {
-    const next = fn(current.current);
-    current.current = next;
-    setState(next);
-    if (campaignId) {
-      // JSON round trip drops undefined fields, which Firestore rejects.
-      setDoc(doc(db, "campaigns", campaignId, "state", "initiative"), JSON.parse(JSON.stringify(next)))
-        .catch(() => setError("save"));
-    } else {
-      localStorage.setItem(KEY, JSON.stringify(next));
+  const update = async (fn: (s: State) => State, expectedTurn?: State): Promise<boolean> => {
+    try {
+      if (campaignId) {
+        const party = doc(db, "campaigns", campaignId);
+        const fight = doc(party, "state", "initiative");
+        await runTransaction(db, async tx => {
+          const campaign = await tx.get(party);
+          if (!campaign.exists()) throw new Error("Campaign unavailable");
+          const latest = normalize((await tx.get(fight)).data());
+          const next = reconcile(latest, campaign.data().settings ?? {}, { ruleset: edition, automation }, fn, expectedTurn);
+          if (next !== latest) tx.set(fight, JSON.parse(JSON.stringify(next)));
+        });
+        // The listener owns shared state, including any later changes by other players.
+      } else {
+        const next = fn(current.current);
+        localStorage.setItem(KEY, JSON.stringify(next));
+        current.current = next;
+        setState(next);
+      }
+      setError(null);
+      return true;
+    } catch {
+      setError("save");
+      return false;
     }
   };
 
-  const patch = (id: string, fn: (c: Combatant) => Combatant) =>
-    update((s) => ({ ...s, combatants: s.combatants.map((c) => (c.id === id ? fn(c) : c)) }));
+  const patch = (id: string, fn: (c: Combatant) => Combatant, expectedTurn?: State) =>
+    update(s => {
+      if (!s.combatants.some(c => c.id === id)) throw new Error("Combatant removed");
+      return { ...s, combatants: s.combatants.map(c => c.id === id ? fn(c) : c) };
+    }, expectedTurn);
+
+  const changeHp = async (id: string, delta: number) => {
+    let message = "";
+    const saved = await patch(id, c => {
+      if (c.hp === undefined) throw new Error("HP unavailable");
+      const hp = Math.max(0, Math.min(c.maxHp ?? Infinity, c.hp + delta));
+      const result = afterHpChange(c, hp, edition, auto);
+      const names = (list: string[]) => list.map(x => term(x)).join(", ");
+      message = result.added.length
+        ? tr(`${c.name}: ${names(result.added)} automatisch gesetzt (0 TP) – Chip entfernen, um zu überstimmen.`,
+          `${c.name}: ${names(result.added)} added automatically (0 HP) – remove a chip to override.`)
+        : result.removed.length
+          ? tr(`${c.name}: ${names(result.removed)} endet durch Heilung.`, `${c.name}: ${names(result.removed)} ended by healing.`)
+          : "";
+      return result.combatant;
+    });
+    if (saved) setNotice({ campaignId, text: message });
+    return saved;
+  };
 
   const root = useRef<HTMLDivElement>(null);
 
@@ -120,7 +151,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
       }
       const combatants = dir === 1 ? s.combatants.map((c, i) => i === turn ? startTurn(c, reaction) : c) : s.combatants;
       return { ...s, combatants, turn, round };
-    });
+    }, state);
   };
 
   const targets = state.combatants.map(c => ({ ...c, ac: effectiveAc(c) }));
@@ -129,7 +160,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
 
   return (
     <div className="tracker" ref={root}>
-      {error && <p className="error">{errorText}</p>}
+      {error && <p className="error" role="alert">{errorText}</p>}
       {!auto && <p className="muted condition-mode">{tr("Zustandsautomatik ist in dieser Kampagne aus – Zustände und ihre Effekte werden manuell verwaltet.", "Condition automation is off in this campaign – manage conditions and their effects manually.")}</p>}
       {noticeText && <p className="condition-notice" role="status">{noticeText}</p>}
       <AddForm campaignId={campaignId} startOpen={state.combatants.length === 0}
@@ -141,12 +172,11 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
       </details>}
       {isDm && enabled(automation, "damage") && state.combatants.length > 0 &&
         <SpellDamagePanel combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
-          onApply={(id, amount) => patch(id, c => c.hp === undefined ? c :
-            afterHpChange(c, Math.max(0, c.hp - amount), edition, auto).combatant)} />}
+          onApply={(id, amount) => changeHp(id, -amount)} />}
       {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (
-        <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={edition} reaction={reaction} round={state.round} onNotice={(text) => setNotice({ campaignId, text })}
-          onPatch={(fn) => patch(c.id, fn)}
+        <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={edition} reaction={reaction} round={state.round} onHp={delta => changeHp(c.id, delta)}
+          onPatch={(fn) => patch(c.id, fn, state)}
           onRemove={() => update((s) => withList(s, s.combatants.filter((x) => x.id !== c.id)))} />
       ))}
       {state.combatants.length > 0 && (
@@ -232,14 +262,14 @@ function AddForm({ startOpen, onAdd, campaignId }: { startOpen: boolean; onAdd: 
   );
 }
 
-function Row({ c, active, auto, reaction, round, ruleset, onNotice, onPatch, onRemove }: {
+function Row({ c, active, auto, reaction, round, ruleset, onHp, onPatch, onRemove }: {
   c: Combatant;
   active: boolean;
   reaction: ReactionMode;
   round: number;
   auto: boolean;
   ruleset: Ruleset;
-  onNotice: (text: string) => void;
+  onHp: (delta: number) => Promise<boolean>;
   onPatch: (fn: (c: Combatant) => Combatant) => void;
   onRemove: () => void;
 }) {
@@ -249,19 +279,7 @@ function Row({ c, active, auto, reaction, round, ruleset, onNotice, onPatch, onR
   const changeHp = (sign: 1 | -1) => {
     const n = Math.abs(Number(amount || 1));
     if (!n) return;
-    // The patch runs synchronously on the latest state; keep what the 0-HP rules changed for the notice.
-    let changed: { added: string[]; removed: string[] } = { added: [], removed: [] };
-    onPatch((x) => {
-      const r = afterHpChange(x, Math.max(0, Math.min(x.maxHp ?? Infinity, (x.hp ?? 0) + sign * n)), ruleset, auto);
-      changed = r;
-      return r.combatant;
-    });
-    setAmount("");
-    const names = (list: string[]) => list.map((x) => term(x)).join(", ");
-    if (changed.added.length) onNotice(tr(`${c.name}: ${names(changed.added)} automatisch gesetzt (0 TP) – Chip entfernen, um zu überstimmen.`,
-      `${c.name}: ${names(changed.added)} added automatically (0 HP) – remove a chip to override.`));
-    else if (changed.removed.length) onNotice(tr(`${c.name}: ${names(changed.removed)} endet durch Heilung.`,
-      `${c.name}: ${names(changed.removed)} ended by healing.`));
+    void onHp(sign * n).then(saved => { if (saved) setAmount(""); });
   };
 
   const implied = auto ? impliedConditions(c.conditions, ruleset) : [];

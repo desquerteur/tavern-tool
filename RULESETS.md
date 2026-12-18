@@ -1234,4 +1234,8 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 
 Resources/rests and movement/visibility are not yet switchable. This rollout
 does not change pre-existing class, inventory bonus or rest calculations.
-Tests: automation.test.ts, rules.test.mjs and scripts/automation-e2e.mjs.
+Shared initiative writes require a connection. Each transaction rechecks the
+current policy and applies its change to the latest encounter, not the last
+local snapshot. Tracker HP and character-sheet HP remain separate.
+Tests: automation.test.ts, initiative-sync.test.ts, item-use.test.ts,
+rules.test.mjs and scripts/automation-e2e.mjs.

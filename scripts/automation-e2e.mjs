@@ -135,12 +135,12 @@ try {
   await monster(true);
   await fighter.locator(".reaction-shield").click();
   await fighter.locator(".reaction-prompt button.primary").click();
-  await fighter.locator(".ac-shield").getByText(/20/).waitFor();
+  await fighter.locator(".ac-shield").filter({ hasText: /20/ }).waitFor();
   for (const active of ["Owl", "Scout"]) {
     await dmPage.locator(".turn-bar .primary").click();
     await dmPage.locator(".combatant.active").getByText(active, { exact: true }).waitFor();
   }
-  await fighter.locator(".ac-shield").getByText(/15/).waitFor();
+  await fighter.locator(".ac-shield").filter({ hasText: /15/ }).waitFor();
   await panel.locator("summary").click();
   await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
   await panel.getByLabel("Character level").fill("5");
@@ -158,6 +158,15 @@ try {
   await page.goto(tracker);
   await page.locator(".combatant.player").first().waitFor();
   assert.equal(await page.locator(".monster-actions, .spell-damage").count(), 0);
+  const playerRow = page.locator(".combatant.player").first();
+  await playerRow.locator(".hp-info").getByText(/1 \/ 10/).waitFor();
+  await Promise.all([playerRow.locator(".heal").click(), fighter.locator(".heal").click()]);
+  for (const row of [playerRow, fighter]) {
+    await row.locator(".hp-info").getByText(/3 \/ 10/).waitFor();
+    assert(await row.locator(".conditions .chip").filter({ hasText: "Prone" }).isVisible());
+  }
+  const savedFight = await request(encounter, player);
+  assert.equal(Number(savedFight.combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 3);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {
