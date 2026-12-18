@@ -1,4 +1,4 @@
-import { automationOf, setAll, type Automation } from "./automation";
+import { automationOf, enabled, setAll, type Automation } from "./automation";
 import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { validCustomSheet } from "../rules/customBackground";
@@ -18,7 +18,7 @@ import type { Campaign, Character, SavedMap } from "./types";
 import { getClass } from "../data/srd";
 import type { CoinLogEntry } from "./coins";
 
-type CampaignErrorCode = "campaign" | "class" | "progression" | "invite" | "attachment" | "request";
+type CampaignErrorCode = "campaign" | "class" | "progression" | "invite" | "attachment" | "request" | "rest";
 
 /** Keep Error.message for existing callers, but let open views re-render in the current locale. */
 export class CampaignError extends Error {
@@ -802,15 +802,83 @@ type RestSheet = Character & {
   usesUsed?: Record<string, number>;
 };
 
-/** Use the live sheet and campaign settings for each party member. No short-rest die is spent for a player. */
+/** Whether the DM's party rest writes recovery to the sheets (automation area "resources"). */
+export const restAutomatic = (c: Pick<CampaignDoc, "settings" | "allowHomebrew" | "level">) =>
+  enabled(settingsOf(c).automation, "resources");
+
+/** Manual party rest: every character with the sheet link the DM opens to adjust recovery by hand. */
+export const manualRestParty = (c: CampaignDoc, uid: string) => (c.characterRefs ?? []).map(r => ({
+  name: r.name,
+  href: r.uid === uid ? `/sheet/${r.characterId}` : `/sheet/${r.uid}/${r.characterId}`,
+}));
+
+function restDuration(hours: number) {
+  if (hours < 1) {
+    const m = Math.round(hours * 60);
+    return tr(`${m} ${m === 1 ? "Minute" : "Minuten"}`, `${m} ${m === 1 ? "minute" : "minutes"}`);
+  }
+  if (hours >= 24 && hours % 24 === 0) {
+    const d = hours / 24;
+    return tr(`${d} ${d === 1 ? "Tag" : "Tage"}`, `${d} ${d === 1 ? "day" : "days"}`);
+  }
+  return tr(`${hours} ${hours === 1 ? "Stunde" : "Stunden"}`, `${hours} ${hours === 1 ? "hour" : "hours"}`);
+}
+
+/** What the DM checks on each sheet when rest recovery is manual. Mirrors the automatic path, nothing more. */
+export function manualRestSteps(s: CampaignSettings, kind: "short" | "long"): string[] {
+  const old = s.ruleset === "5e-2014";
+  const dice = old ? "Hit Dice" : "Hit Point Dice";
+  if (kind === "short") return [
+    tr(`Dauer laut Kampagne: ${restDuration(s.rest.shortHours)}.`, `Duration in this campaign: ${restDuration(s.rest.shortHours)}.`),
+    tr("Trefferwürfel: Jeder Charakter darf verfügbare Trefferwürfel ausgeben; jeder Würfel heilt sein Ergebnis + Konstitutionsmodifikator. Die Spieler würfeln selbst.",
+      `${dice}: each character may spend available ${dice}; each die heals its roll + Constitution modifier. Players roll themselves.`),
+    tr("Paktmagie (Pact Magic): Verbrauchte Zauberplätze von Hexenmeistern zurücksetzen.",
+      "Pact Magic: reset a Warlock's expended Pact Magic slots."),
+    tr("Merkmale, die sich bei einer Kurzen Rast erholen, laut ihrem Text zurücksetzen (manche nur um einen Einsatz).",
+      "Reset features that recover on a Short Rest as their text says (some regain only one use)."),
+  ];
+  const fullHp = s.rest.longRestHp === "all";
+  const allDice = s.rest.longRestHitDice === "all";
+  return [
+    tr(`Dauer laut Kampagne: ${restDuration(s.rest.longHours)}.`, `Duration in this campaign: ${restDuration(s.rest.longHours)}.`),
+    fullHp
+      ? tr("Trefferpunkte auf das Maximum setzen.", "Set Hit Points to their maximum.")
+      : tr("Trefferpunkte um die Hälfte des Maximums erhöhen (Kampagnenregel), höchstens bis zum Maximum.",
+        "Raise Hit Points by half of their maximum (campaign rule), up to the maximum."),
+    ...(old ? [tr("Ab Erschöpfungsstufe 4 gilt das halbierte TP-Maximum.", "From Exhaustion level 4 the Hit Point maximum is halved.")] : []),
+    tr("Temporäre Trefferpunkte entfernen und Todesrettungswürfe zurücksetzen.", "Remove Temporary Hit Points and reset Death Saving Throws."),
+    allDice
+      ? tr("Alle verbrauchten Trefferwürfel zurückgeben (Kampagnenregel).", `Restore all spent ${dice} (campaign rule).`)
+      : tr("Verbrauchte Trefferwürfel bis zur Hälfte der Charakterstufe zurückgeben (mindestens 1).",
+        `Restore spent ${dice} up to half of the character's level (minimum 1).`),
+    tr("Alle verbrauchten Zauberplätze zurücksetzen, auch Paktmagie, und laufende Konzentration beenden.",
+      "Reset all expended spell slots, including Pact Magic, and end ongoing Concentration."),
+    tr("Merkmale, die sich bei einer Kurzen oder Langen Rast erholen, laut ihrem Text zurücksetzen.",
+      "Reset features that recover on a Short or Long Rest as their text says."),
+    old
+      ? tr("Erschöpfung (Exhaustion) um 1 Stufe senken, wenn der Charakter gegessen und getrunken hat.",
+        "Lower Exhaustion by 1 level if the character has had food and drink.")
+      : tr("Erschöpfung (Exhaustion) um 1 Stufe senken.", "Lower Exhaustion by 1 level."),
+  ];
+}
+
+const REST_OFF = "rest-off";
+
+/**
+ * Use the live sheet and campaign settings for each party member. No short-rest die is spent for a player.
+ * Each transaction rechecks the live resources switch, so a page opened before the DM switched it off never
+ * bulk-writes; a switch during the run stops before the next member.
+ */
 export async function restParty(c: CampaignDoc, kind: "short" | "long") {
   const failed: string[] = [];
+  const done: string[] = [];
   for (const r of c.characterRefs ?? []) {
     const cRef = doc(db, "users", r.uid, "characters", r.characterId);
     try {
       await runTransaction(db, async tx => {
         const ch = (await tx.get(cRef)).data() as RestSheet | undefined;
         const camp = (await tx.get(ref(c.id))).data() as CampaignDoc | undefined;
+        if (camp && !restAutomatic(camp)) throw new Error(REST_OFF);
         if (!ch || ch.campaignId !== c.id || !camp) throw new Error("not linked");
         const { rest } = settingsOf(camp);
         const patch: Record<string, unknown> = { updatedAt: Date.now() };
@@ -844,7 +912,16 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
         }
         tx.update(cRef, patch);
       });
-    } catch {
+      done.push(r.name);
+    } catch (error) {
+      if (error instanceof Error && error.message === REST_OFF) {
+        const names = done.join(", ");
+        throw new CampaignError("rest", () => names
+          ? tr(`Automatische Rast-Erholung ist ausgeschaltet. Bereits aktualisiert: ${names}. Alle anderen bitte manuell anpassen.`,
+            `Automatic rest recovery is turned off. Already updated: ${names}. Adjust everyone else manually.`)
+          : tr("Automatische Rast-Erholung ist ausgeschaltet. Es wurde nichts geändert – bitte die Bögen manuell anpassen.",
+            "Automatic rest recovery is turned off. Nothing was changed. Adjust the sheets manually."));
+      }
       failed.push(r.name);
     }
   }

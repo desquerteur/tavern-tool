@@ -615,6 +615,7 @@ function RestControls({ ctx }: { ctx: Ctx }) {
   const { d, a, run, toast } = ctx;
   const s = settingsOf(d.campaign);
   const v = REST_VARIANTS[s.rest.variant];
+  if (!api.restAutomatic(d.campaign)) return <ManualRest ctx={ctx} />;
   const rest = async (kind: "short" | "long") => {
     const label = kind === "short" ? tr("Kurze Rast", "Short rest") : tr("Lange Rast", "Long rest");
     if (!await ask(label, tr(`${label} für die ganze Gruppe ausführen?`, `Start a ${label.toLowerCase()} for the whole party?`))) return;
@@ -630,6 +631,45 @@ function RestControls({ ctx }: { ctx: Ctx }) {
         <button onClick={() => rest("short")}>{tr("Kurze Rast", "Short rest")}</button>
         <button onClick={() => rest("long")}>{tr("Lange Rast", "Long rest")}</button>
       </div>
+    </div>
+  );
+}
+
+/** Resources automation off: the DM gets a checklist per rest kind; nothing is written to any sheet from here. */
+function ManualRest({ ctx }: { ctx: Ctx }) {
+  const { d } = ctx;
+  const [kind, setKind] = useState<"short" | "long">("short");
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const s = settingsOf(d.campaign);
+  const party = api.manualRestParty(d.campaign, d.uid);
+  const pick = (k: "short" | "long") => { setKind(k); setChecked({}); };
+  return (
+    <div className="camp-rest">
+      <h3>{tr("Rast für Gruppe", "Party rest")}</h3>
+      <p className="muted">{tr("Automatische Rast-Erholung ist ausgeschaltet. Hier wird nichts auf die Bögen geschrieben – prüfe jeden Charakter selbst.",
+        "Automatic rest recovery is turned off. Nothing is written to the sheets from here. Check each character yourself.")}</p>
+      <div className="camp-rest-buttons" role="group" aria-label={tr("Art der Rast", "Rest type")}>
+        <button aria-pressed={kind === "short"} className={kind === "short" ? "primary" : undefined} onClick={() => pick("short")}>{tr("Kurze Rast", "Short rest")}</button>
+        <button aria-pressed={kind === "long"} className={kind === "long" ? "primary" : undefined} onClick={() => pick("long")}>{tr("Lange Rast", "Long rest")}</button>
+      </div>
+      <h4>{kind === "short" ? tr("Bei einer Kurzen Rast prüfen", "Check on a Short Rest") : tr("Bei einer Langen Rast prüfen", "Check on a Long Rest")}</h4>
+      <ul>{api.manualRestSteps(s, kind).map((step) => <li key={step}>{step}</li>)}</ul>
+      <h4>{tr("Gruppe", "Party")}</h4>
+      {party.length ? (
+        <ul>
+          {party.map((p) => (
+            <li key={p.href}>
+              <label>
+                <input type="checkbox" checked={!!checked[p.href]} onChange={(e) => setChecked((c) => ({ ...c, [p.href]: e.target.checked }))} />
+                {" "}{p.name}
+              </label>
+              {!d.demo && <>{" · "}<Link to={p.href}>{tr("Bogen öffnen", "Open sheet")}</Link></>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">{tr("Noch keine Charaktere in der Gruppe.", "No characters in the party yet.")}</p>}
+      <p className="muted">{tr("Die Haken sind nur eine Merkhilfe in dieser Ansicht und werden nicht gespeichert.",
+        "The ticks are only a reminder in this view and are not saved.")}</p>
     </div>
   );
 }
