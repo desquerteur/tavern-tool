@@ -68,13 +68,13 @@ export function landTerrainPatch(
 
 /**
  * An open dialog must never consume a newer release, even from the same campaign.
- * `autoRecovery` is the recovery mode the rest dialog showed (see restRecovery).
+ * The manual route requires a separate, explicit full-rest confirmation.
  */
 export function commitLandTerrain(
   target: DocumentReference, expected: ReturnType<typeof landChoiceSnapshot>, terrain: LandTerrain,
   restPatch?: (current: LandSheet) => Partial<LandSheet>,
   recovery?: Pick<CampaignSettings["rest"], "longRestHp" | "longRestHitDice">,
-  autoRecovery = true,
+  mode: "automatic" | "manual-full-rest" = "automatic",
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -95,13 +95,7 @@ export function commitLandTerrain(
         || (rest?.longRestHitDice ?? "half") !== recovery.longRestHitDice) {
         throw new Error(tr("Die Rastregeln haben sich geändert. Öffne die Rast erneut.", "The rest rules have changed. Reopen the rest dialog."));
       }
-      restRecovery(current.campaignId, campaign.settings, autoRecovery);
-    }
-    // The landRestAt marker is accepted only together with a full Long Rest, so without
-    // automated recovery the terrain is chosen through the DM's party-rest release instead.
-    if (restPatch && !autoRecovery) {
-      throw new Error(tr("Bei manueller Erholung wählst du das Gelände nach der langen Rast der Spielleitung.",
-        "With manual recovery, choose your terrain after the DM's Long Rest."));
+      restRecovery(current.campaignId, campaign.settings, mode === "automatic");
     }
     tx.update(target, {
       ...(restPatch && { ...restPatch(current), landRestAt: serverTimestamp() }),

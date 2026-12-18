@@ -1235,7 +1235,7 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 
 The manual checklist resets on reload or change of rest type. It does not issue
 party-rest credits. Hunter choices can be recorded separately; a Wizard cantrip
-swap or Weapon Mastery change that requires a whole rest still asks for explicit
+swap, Circle of the Land terrain change or Weapon Mastery change that requires a whole rest still asks for explicit
 confirmation of the full rest. Switching modes does not undo completed writes.
 Movement and visibility are not yet switchable. Rest recovery does not control
 resource spending outside rests or equipment bonuses.

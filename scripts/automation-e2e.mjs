@@ -264,6 +264,27 @@ try {
   await manualRecovery(a);
   assert.equal((await request(path(b), player)).settings.mapValue.fields.automation, undefined);
   await manualRecovery(b);
+  const landId = "land-" + a;
+  await request(sheet(landId), { idToken: "owner" }, {
+    ownerId: player.localId, campaignId: a, name: "Oak", ruleset: "5e-2024", species: "Halfling",
+    className: "Druid", subclass: "Circle of the Land", landTerrain: "Arid", level: 3,
+    abilities: { str: 10, dex: 14, con: 14, int: 10, wis: 16, cha: 10 },
+    background: "Sage", equipment: [], spells: [], features: [], skillProficiencies: [],
+    savingThrows: ["int", "wis"], speed: 30, ac: 12, currentHp: 2, maxHp: 20,
+  });
+  await open(landId);
+  await automatic.waitFor();
+  await page.locator("button.sh-rest").filter({ hasText: "Long rest" }).click();
+  await page.getByRole("button", { name: /Change terrain/ }).click();
+  const terrain = page.getByRole("dialog", { name: "Long rest", exact: true });
+  await terrain.getByText(/complete long rest/).waitFor();
+  await terrain.getByLabel("Land type").selectOption("Polar");
+  assert.equal(Number((await request(sheet(landId), player)).currentHp.integerValue), 2);
+  await terrain.getByRole("button", { name: "Finish long rest" }).click();
+  await terrain.waitFor({ state: "hidden" });
+  const result = await request(sheet(landId), player);
+  assert.equal(result.landTerrain.stringValue, "Polar");
+  assert.equal(Number(result.currentHp.integerValue), 20);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {

@@ -1142,6 +1142,7 @@ export default function Sheet() {
   const restToast = () => showToast({ label: notice("Lange Rast beendet", "Long rest complete"),
     detail: joinCopy(longDuration, notice("Trefferpunkte, Zauberplätze und Fähigkeiten wiederhergestellt", "Hit points, spell slots and features restored")) });
   const openLand = (mode: typeof landDialog) => {
+    if (mode === "rest") fullRestShown.current = resourcesAuto;
     cantripExpected.current = c;
     landSnapshot.current = landChoiceSnapshot(c, isDemo ? c.id : id);
     setLandError("");
@@ -1190,8 +1191,7 @@ export default function Sheet() {
       setMasteryError((e as Error).message || tr("Speichern fehlgeschlagen.", "Save failed."));
     } finally { setMasteryBusy(false); }
   };
-  // Manual mode: Hunter saves only the swap, a self-declared Land rest is impossible (landRestAt
-  // needs a full rest; the terrain follows the DM's party rest), Weapon Mastery stays a full rest.
+  // The manual checklist offers terrain separately so it does not displace mastery or Hunter.
   // Plain label for render; the openers touch refs and run only on click.
   const altLabel = hunterCanSwap
     ? resourcesAuto ? tr("Jägeroptionen", "Hunter options") : tr("Jägeroptionen (nur die gewählte Fähigkeit)", "Hunter options (only the chosen feature)")
@@ -1298,7 +1298,8 @@ export default function Sheet() {
           patch({ ...landTerrainPatch(c, expected, terrainPick, mode === "rest"), ...(mode === "rest" && longRestPatch()) });
         } else {
           await commitLandTerrain(characterRef(ownerUid, id), expected, terrainPick,
-            mode === "rest" ? longRestPatch : undefined, { longRestHp, longRestHitDice }, resourcesAuto);
+            mode === "rest" ? longRestPatch : undefined, { longRestHp, longRestHitDice },
+            fullRestShown.current ? "automatic" : "manual-full-rest");
           if (user) void logChange(ownerUid, id, user.uid, user.displayName ?? undefined,
             [mode === "rest" ? "landRestAt" : "landTerrain"], { summary });
         }
@@ -3542,8 +3543,13 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 : tr("Speichert nur die gewählte Fähigkeit, keine Erholung.", "Saves only the chosen feature, no recovery.")}</small>
               <button disabled={!mayRest || manualBusy} onClick={() => { setManualLong(false); openRestAlternative(); }}>{altLabel} …</button>
             </div>}
-            {canChooseLand && <small className="muted">{tr("Zirkel des Landes: Der Geländewechsel bei einer langen Rast ist bei manueller Erholung nicht verfügbar, weil er nur zusammen mit einer vollständigen langen Rast gespeichert werden kann.",
-              "Circle of the Land: changing your terrain at a long rest isn’t available with manual recovery, because it can only be saved together with a complete long rest.")}</small>}
+            {canChooseLand && <div>
+              <small className="muted">{tr("Zirkel des Landes: Ein Geländewechsel wird nur mit der vollständigen langen Rast gespeichert.",
+                "Circle of the Land: changing terrain requires the complete long rest.")}</small>
+              <button disabled={!mayRest || manualBusy} onClick={() => { setManualLong(false); openLand("rest"); }}>
+                {tr("Gelände wechseln …", "Change terrain …")}
+              </button>
+            </div>}
             {manualError && <p role="alert">{manualError}</p>}
             {!mayRest && <p role="alert">{tr("Rasten löst der Spielleiter aus.", "The DM starts rests.")}</p>}
             <button className="primary" data-testid="manual-rest-apply" disabled={!mayRest || manualBusy || !manualChosen.length}
@@ -3726,7 +3732,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             onKeyDown={e => { if (e.key === "Escape" && !landBusy) setLandDialog(undefined); }}>
             <div className="sh-sheet-head"><h3 id="land-dialog-title">{landDialog === "rest" ? tr("Lange Rast", "Long rest") : rule("Circle of the Land")}</h3>
               <button className="sh-x" aria-label={tr("Schließen", "Close")} autoFocus disabled={landBusy} onClick={() => setLandDialog(undefined)}>×</button></div>
-            {landDialog === "rest" && <p className="muted">{restText}</p>}
+            {landDialog === "rest" && <p className="muted">{fullRestText}</p>}
             {landDialog === "cantrip"
               ? <LandCantripChoice options={landCantripChoices(c.spells ?? [], cantripMax)} value={cantripPick} onChange={setCantripPick} />
               : <>

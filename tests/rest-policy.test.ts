@@ -138,10 +138,15 @@ test("a self-declared Land Long Rest never applies automated recovery when the D
   const db = { current: landDruid(), campaign: party(off), writes: 0 };
   const expected = landChoiceSnapshot(db.current);
   await assert.rejects(commitLandTerrain(target(db), expected, "Polar", longRest, recovery), /rest rules have changed/);
-  // Firestore only accepts this marker with a full Long Rest, so manual mode points to the DM's release.
-  await assert.rejects(commitLandTerrain(target(db), expected, "Polar", longRest, recovery, false), /DM's Long Rest/);
   assert.equal(db.writes, 0);
   assert.equal(calls, 0);
+  // Only an explicit whole-rest confirmation in manual mode can combine recovery and terrain.
+  await commitLandTerrain(target(db), expected, "Polar", longRest, recovery, "manual-full-rest");
+  assert.equal(db.writes, 1);
+  assert.equal(calls, 1);
+  assert.equal(db.current.landTerrain, "Polar");
+  assert.equal(db.current.currentHp, 20);
+  assert.equal(db.current.landRestAt, "server-time");
   // After the DM's party rest, the released terrain choice is not a recovery and stays available.
   const released = { current: landDruid({ landRestCampaign: "party" }), campaign: party(off), writes: 0 };
   await commitLandTerrain(target(released), landChoiceSnapshot(released.current), "Polar");
@@ -153,7 +158,7 @@ test("a self-declared Land Long Rest never applies automated recovery when the D
   assert.equal(on.current.currentHp, 20);
   assert.equal(on.current.landRestAt, "server-time");
   await assert.rejects(commitLandTerrain(target({ ...on, current: landDruid() }), landChoiceSnapshot(landDruid()),
-    "Polar", longRest, recovery, false), /rest rules have changed/);
+    "Polar", longRest, recovery, "manual-full-rest"), /rest rules have changed/);
 });
 
 function hunter(over: Record<string, unknown> = {}) {
