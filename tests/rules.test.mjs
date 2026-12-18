@@ -1269,6 +1269,12 @@ describe("2024 Human Versatile", () => {
     const seedSheet = data => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), ref), data));
     const reset = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "" };
     const sheet = build(origin, { campaignId: "c1", usesUsed: { [grant]: 1 }, spellCasts: { Entangle: 1 } });
+    for (const actor of ["p1", "dm"]) {
+      await seedSheet({ ...sheet, ruleset: "2024" });
+      await assertSucceeds(update(actor, ref, { ...reset, inspiration: true }));
+      await seedSheet({ ...sheet, ruleset: "2014" });
+      await assertFails(update(actor, ref, { ...reset, inspiration: true }));
+    }
     await seedSheet(sheet);
     for (const inspiration of [false, "yes"]) await assertFails(update("p1", ref, { ...reset, inspiration }));
     await assertFails(update("p1", ref, { ...reset, inspiration: true, name: "Z", spellCasts: { Entangle: 1 } }));
@@ -1531,7 +1537,7 @@ describe("2024 Human Resourceful on special Long Rests", () => {
     await assertSucceeds(update("dm", HUNT, long));
   });
 
-  test("locked Wizard cantrip rest grants inspiration for the owner and the DM, never clears it", async () => {
+  test("locked Wizard cantrip rest grants inspiration and preserves the separate DM edit permission", async () => {
     const spells = ["Fire Bolt", "Light", "Mage Hand", "Shield"];
     const wizard = character("p1", { ...human, campaignId: "c1", className: "Wizard", spells,
       slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, usesUsed: { "Arcane Recovery": 1, custom: 2 } });
@@ -1542,7 +1548,11 @@ describe("2024 Human Resourceful on special Long Rests", () => {
     await assertSucceeds(update("p1", CH1, { ...rest, inspiration: true }));
     for (const inspiration of clears) {
       await assertFails(update("p1", CH1, { ...rest, spells, inspiration }));
-      await assertFails(update("dm", CH1, { ...rest, spells, inspiration }));
+      // The DM also has ordinary spell editing rights, unlike a locked player.
+      // Reset a spent feat as well so the general path must enforce the same grant rule.
+      await seed(CH1, { ...wizard, inspiration: true, usesUsed: { "Magic Initiate": 1, custom: 2 } });
+      await assertFails(update("dm", CH1, { ...rest, inspiration }));
+      await seed(CH1, { ...wizard, spells: rest.spells, inspiration: true });
     }
     await seed(CH1, wizard);
     await assertSucceeds(update("dm", CH1, { ...rest, inspiration: true }));

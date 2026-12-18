@@ -151,7 +151,7 @@ service cloud.firestore {
     // may grant Heroic Inspiration in the same write, but never clear it.
     function resourcefulRest(keys, before, after) {
       return !('inspiration' in keys) || (after.get('inspiration', false) == true
-        && before.get('species', '') == 'Human' && edition(before) == '5e-2024');
+        && before.get('species', '') == 'Human' && edition(before) in ['5e-2024','2024']);
     }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
@@ -409,9 +409,9 @@ service cloud.firestore {
       // Ordinary spell preparation must not also evaluate the mastery catalog
       // or read its companion stamp, even when the character is fully rested.
       function masteryCandidate(keys, before, after) {
-        // A Hunter exchange changes progression but can never be a mastery write.
-        // Skip the mastery catalog before evaluating the Hunter's rest budget.
-        return 'weaponMasteries' in keys || ('progression' in keys && !('hunterRestAt' in keys)
+        // Hunter and Land exchanges change progression but cannot be mastery writes.
+        // Skip the catalog before evaluating either rest against the expression budget.
+        return 'weaponMasteries' in keys || ('progression' in keys && !keys.hasAny(['hunterRestAt','landRestAt'])
           && after.get('slotsUsed', null) == {} && after.get('spellCasts', null) == {}
           && before.progression.secondary.get('Wizard', {}) == after.progression.secondary.get('Wizard', {})
           && before.progression.secondary.get('Paladin', {}).get('spells', []) == after.progression.secondary.get('Paladin', {}).get('spells', [])
