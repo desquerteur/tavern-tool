@@ -147,6 +147,12 @@ service cloud.firestore {
         && (legacy ? rows.size() == 1 : edition(d) in ['5e-2024','2024']
           && rows.size() == 2 && fiendishMarker(d.features, rows[1].split('~')[0]));
     }
+    // 2024 Human Resourceful: a closed Long Rest route (special rests, Magic Initiate reset)
+    // may grant Heroic Inspiration in the same write, but never clear it.
+    function resourcefulRest(keys, before, after) {
+      return !('inspiration' in keys) || (after.get('inspiration', false) == true
+        && before.get('species', '') == 'Human' && edition(before) == '5e-2024');
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -270,7 +276,8 @@ service cloud.firestore {
         && maySelfRest(uid, before.get('campaignId', null))
         && changed().hasAny(['landRestAt']) && after.get('landRestAt', null) == request.time
         && changed().hasOnly(['landTerrain', 'landRestCampaign', 'landRestAt', 'currentHp', 'tempHp',
-          'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt'])
+          'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt', 'inspiration'])
+        && resourcefulRest(changed(), before, after)
         && after.get('slotsUsed', null) == {} && restedUses(before, after)
         && after.get('spellCasts', null) == {} && after.get('concentration', null) == '';
     }
@@ -389,8 +396,9 @@ service cloud.firestore {
           && ((keys.hasOnly(['weaponMasteries','updatedAt']) && next is list && old is list
               && next.size() > old.size() && next.hasAll(old) && validMasteries(after)
               && uniqueGains(all, next.removeAll(old)))
-            || (keys.hasOnly('weaponMasteries,progression,updatedAt,currentHp,tempHp,slotsUsed,usesUsed,spellCasts,concentration,hitDiceUsed,hitDiceSpent,pendingHitDiceRecovery,deathSaves,exhaustion'.split(','))
+            || (keys.hasOnly('weaponMasteries,progression,updatedAt,currentHp,tempHp,slotsUsed,usesUsed,spellCasts,concentration,hitDiceUsed,hitDiceSpent,pendingHitDiceRecovery,deathSaves,exhaustion,inspiration'.split(','))
               && after.slotsUsed == {} && after.spellCasts == {} && after.concentration == ''
+              && resourcefulRest(keys, before, after)
               && maySelfRest(uid, before.get('campaignId', null))
               && (!('weaponMasteries' in keys) || masteryExchange(before.className, starterLevel(before), old, next, all))
               && (!('progression' in keys) || (after.tempHp == 0 && after.deathSaves == {'success': 0, 'fail': 0}
@@ -441,9 +449,10 @@ service cloud.firestore {
         let level = starterLevel(before);
         return keys.hasOnly([primary ? 'spells' : 'progression', 'updatedAt', 'currentHp', 'tempHp',
             'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent',
-            'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
+            'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'inspiration'])
           && edition(before) == '5e-2024'
           && after.slotsUsed == {} && after.spellCasts == {} && after.concentration == ''
+          && resourcefulRest(keys, before, after)
           && after.tempHp == 0 && after.deathSaves == {'success': 0, 'fail': 0}
           && !('Arcane Recovery' in after.usesUsed)
           && ((isOwner(uid) && maySelfRest(uid, cid))
@@ -542,7 +551,8 @@ service cloud.firestore {
             || (cid is string && isCampaignDM(cid) && uid in campaign(cid).members))
           && (hunterShortRest(before, after, field)
             || (changed().hasOnly([field, 'hunterRestAt', 'updatedAt', 'currentHp', 'tempHp',
-                'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion'])
+                'slotsUsed', 'usesUsed', 'spellCasts', 'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'inspiration'])
+              && resourcefulRest(changed(), before, after)
               && after.get('slotsUsed', null) == {} && restedUses(before, after)
               && after.get('spellCasts', null) == {} && after.get('concentration', null) == ''))
           && (primary
@@ -747,7 +757,8 @@ service cloud.firestore {
       // Self-rest is a client-declared game action, not proof that real time elapsed.
       function initiateReset(before, after) {
         return changed().hasOnly(['currentHp', 'tempHp', 'slotsUsed', 'usesUsed', 'spellCasts',
-            'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign'])
+            'concentration', 'hitDiceUsed', 'hitDiceSpent', 'pendingHitDiceRecovery', 'deathSaves', 'exhaustion', 'updatedAt', 'landRestAt', 'landRestCampaign', 'inspiration'])
+          && resourcefulRest(changed(), before, after)
           && restedUses(before, after) && after.get('slotsUsed', null) == {}
           && after.get('spellCasts', null) == {} && after.get('concentration', '') == '';
       }
@@ -1250,7 +1261,8 @@ service cloud.firestore {
           && (!('landRestAt' in keys) || (d.landRestAt == request.time
             && keys.hasOnly(['progression','landRestCampaign','landRestAt','updatedAt','currentHp','tempHp',
               'slotsUsed','usesUsed','spellCasts','concentration','hitDiceUsed','hitDiceSpent',
-              'pendingHitDiceRecovery','deathSaves','exhaustion'])
+              'pendingHitDiceRecovery','deathSaves','exhaustion','inspiration'])
+            && resourcefulRest(keys, b, d)
             && d.slotsUsed == {} && d.spellCasts == {} && d.get('concentration', '') == ''
             && restedUses(b,d)));
       }

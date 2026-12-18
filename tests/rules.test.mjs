@@ -1264,6 +1264,39 @@ describe("2024 Human Versatile", () => {
     await assertSucceeds(update("dm", C, { settings: { rest: { playersMayRest: true } } }));
     await assertSucceeds(update("p1", ref, reset));
   });
+
+  test("Resourceful: a Long Rest that resets the Versatile cast may also grant, never clear, inspiration", async () => {
+    const seedSheet = data => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), ref), data));
+    const reset = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "" };
+    const sheet = build(origin, { campaignId: "c1", usesUsed: { [grant]: 1 }, spellCasts: { Entangle: 1 } });
+    await seedSheet(sheet);
+    for (const inspiration of [false, "yes"]) await assertFails(update("p1", ref, { ...reset, inspiration }));
+    await assertFails(update("p1", ref, { ...reset, inspiration: true, name: "Z", spellCasts: { Entangle: 1 } }));
+    await assertSucceeds(update("p1", ref, { ...reset, inspiration: true }));
+    await seedSheet({ ...sheet, inspiration: true });
+    for (const inspiration of [false, deleteField()]) {
+      await assertFails(update("p1", ref, { ...reset, inspiration }));
+      await assertFails(update("dm", ref, { ...reset, inspiration }));
+    }
+    await assertSucceeds(update("dm", ref, reset));
+    // DM party Long Rest shape (restParty): full play-state reset plus the Resourceful grant.
+    const party = { currentHp: 10, tempHp: 0, deathSaves: { success: 0, fail: 0 }, slotsUsed: {}, usesUsed: {},
+      spellCasts: {}, concentration: deleteField(), hitDiceUsed: 0, exhaustion: 0, updatedAt: 2, inspiration: true };
+    await seedSheet({ ...sheet, concentration: "Entangle", exhaustion: 1, hitDiceUsed: 2 });
+    await assertFails(update("dm", ref, { ...party, inspiration: false }));
+    await assertSucceeds(update("dm", ref, party));
+    // Background and Versatile casts spent together reset in one ordinary owner rest.
+    const both = build(origin, { background: "Acolyte", magicInitiate: cleric, campaignId: "c1",
+      usesUsed: { [grant]: 1, "Magic Initiate": 1 }, spellCasts: { Entangle: 1, Bless: 1 } });
+    await seedSheet(both);
+    await assertFails(update("p1", ref, { ...reset, usesUsed: { "Magic Initiate": 1 }, inspiration: true }));
+    await assertSucceeds(update("p1", ref, { ...reset, inspiration: true }));
+    await seedSheet({ ...both, inspiration: true });
+    await assertFails(update("p1", ref, { ...reset, inspiration: false }));
+    await seedSheet({ ...both, species: "Elf" });
+    await assertFails(update("dm", ref, { ...reset, inspiration: true }));
+    await assertSucceeds(update("dm", ref, reset));
+  });
 });
 
 describe("2024 background Magic Initiate", () => {
@@ -1435,6 +1468,107 @@ describe("SRD starting equipment and 2024 Weapon Mastery", () => {
   no("solo rebuild to Wizard keeps kinds", () => update("p1", SOLO, { className: "Wizard" }));
   ok("solo rebuild to Wizard removes kinds", () => update("p1", SOLO, { className: "Wizard", weaponMasteries: deleteField() }));
   no("solo: switching the edition keeps kinds", () => update("p1", SOLO, { ruleset: "5e-2014" }));
+});
+
+// 2024 Human Resourceful: every finished Long Rest grants Heroic Inspiration. The narrow
+// special rest routes may set it to true in the same write, but can never clear it.
+describe("2024 Human Resourceful on special Long Rests", () => {
+  const seed = (path, data) => env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), data));
+  const human = { ruleset: "5e-2024", species: "Human" };
+  const HUNT = "users/p1/characters/resourceful-hunter";
+  const WM = "users/p1/characters/resourceful-wm";
+  const reset = { currentHp: 10, tempHp: 0, slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "",
+    hitDiceUsed: 0, deathSaves: { success: 0, fail: 0 }, exhaustion: 0, updatedAt: 1 };
+  const clears = [false, deleteField()];
+  const malformed = [false, "yes", 1, null];
+
+  test("ordinary locked Long Rest keeps the existing inspiration toggle", async () => {
+    await seed(CH1, character("p1", { ...human, campaignId: "c1", className: "Fighter", slotsUsed: { 1: 1 } }));
+    await assertSucceeds(update("p1", CH1, { ...reset, inspiration: true }));
+    await assertSucceeds(update("p1", CH1, { inspiration: false }));
+  });
+
+  test("primary Land self-rest grants inspiration with the terrain, never clears it", async () => {
+    const druid = character("p1", { ...human, campaignId: "c1", className: "Druid", subclass: "Circle of the Land",
+      landTerrain: "Arid", slotsUsed: { 1: 1 } });
+    const long = terrain => ({ ...reset, landTerrain: terrain, landRestAt: serverTimestamp() });
+    await seed(CH1, druid);
+    for (const inspiration of malformed) await assertFails(update("p1", CH1, { ...long("Polar"), inspiration }));
+    await assertFails(update("p1", CH1, { ...long("Polar"), inspiration: true, name: "Z" }));
+    await assertSucceeds(update("p1", CH1, { ...long("Polar"), inspiration: true }));
+    for (const inspiration of clears) await assertFails(update("p1", CH1, { ...long("Arid"), inspiration }));
+    await assertSucceeds(update("p1", CH1, long("Arid"))); // an existing grant stays untouched
+    assert.equal((await read("p1", CH1)).data().inspiration, true);
+    await seed(CH1, { ...druid, species: "Elf" });
+    await assertFails(update("p1", CH1, { ...long("Polar"), inspiration: true }));
+    await assertSucceeds(update("p1", CH1, long("Polar")));
+    await seed(CH1, druid);
+    await update("dm", C, { "settings.rest.playersMayRest": false });
+    await assertFails(update("p1", CH1, { ...long("Polar"), inspiration: true }));
+  });
+
+  test("Hunter Long Rest grants inspiration for the owner and the DM; a Short Rest cannot", async () => {
+    const hunter = character("p1", { ...human, campaignId: "c1", className: "Ranger", subclass: "Hunter", level: 7,
+      hunterChoices: { prey: "Colossus Slayer", defense: "Escape the Horde" }, slotsUsed: { 1: 1 },
+      usesUsed: { "Second Wind": 1 } });
+    const long = { ...reset, hunterChoices: { prey: "Horde Breaker", defense: "Multiattack Defense" },
+      hunterRestAt: serverTimestamp() };
+    await seed(HUNT, hunter);
+    // A Short Rest (stamp without the full reset) never grants Resourceful.
+    await assertFails(update("p1", HUNT, { hunterRestAt: serverTimestamp(), inspiration: true }));
+    await assertSucceeds(update("p1", HUNT, { hunterRestAt: serverTimestamp() }));
+    for (const inspiration of malformed) await assertFails(update("p1", HUNT, { ...long, inspiration }));
+    await assertFails(update("p2", HUNT, { ...long, inspiration: true }));
+    await assertSucceeds(update("p1", HUNT, { ...long, inspiration: true }));
+    for (const inspiration of clears) await assertFails(update("p1", HUNT, { ...long, inspiration }));
+    for (const inspiration of clears) await assertFails(update("dm", HUNT, { ...long, inspiration }));
+    await seed(HUNT, hunter);
+    await update("dm", C, { "settings.rest.playersMayRest": false });
+    await assertFails(update("p1", HUNT, { ...long, inspiration: true }));
+    await assertSucceeds(update("dm", HUNT, { ...long, inspiration: true }));
+    await seed(HUNT, { ...hunter, species: "Orc" });
+    await assertFails(update("dm", HUNT, { ...long, inspiration: true }));
+    await assertSucceeds(update("dm", HUNT, long));
+  });
+
+  test("locked Wizard cantrip rest grants inspiration for the owner and the DM, never clears it", async () => {
+    const spells = ["Fire Bolt", "Light", "Mage Hand", "Shield"];
+    const wizard = character("p1", { ...human, campaignId: "c1", className: "Wizard", spells,
+      slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, usesUsed: { "Arcane Recovery": 1, custom: 2 } });
+    const rest = { ...reset, usesUsed: { custom: 2 }, spells: ["Ray of Frost", ...spells.slice(1)] };
+    await seed(CH1, wizard);
+    for (const inspiration of malformed) await assertFails(update("p1", CH1, { ...rest, inspiration }));
+    await assertFails(update("p1", CH1, { ...rest, inspiration: true, preparedSpells: ["Shield"] }));
+    await assertSucceeds(update("p1", CH1, { ...rest, inspiration: true }));
+    for (const inspiration of clears) {
+      await assertFails(update("p1", CH1, { ...rest, spells, inspiration }));
+      await assertFails(update("dm", CH1, { ...rest, spells, inspiration }));
+    }
+    await seed(CH1, wizard);
+    await assertSucceeds(update("dm", CH1, { ...rest, inspiration: true }));
+    await seed(CH1, { ...wizard, species: "Dwarf" });
+    await assertFails(update("p1", CH1, { ...rest, inspiration: true }));
+    await assertSucceeds(update("p1", CH1, rest));
+  });
+
+  test("locked mastery rest grants inspiration only on the rest branch", async () => {
+    const fighter = character("p1", { ...human, campaignId: "c1", className: "Fighter", level: 3,
+      weaponMasteries: ["greatsword", "flail", "javelin"] });
+    const swap = { ...reset, weaponMasteries: ["greatsword", "flail", "longbow"] };
+    await seed(WM, fighter);
+    for (const inspiration of malformed) await assertFails(update("p1", WM, { ...swap, inspiration }));
+    await assertSucceeds(update("p1", WM, { ...swap, inspiration: true }));
+    for (const inspiration of clears) {
+      await assertFails(update("p1", WM, { ...swap, weaponMasteries: ["greatsword", "flail", "javelin"], inspiration }));
+    }
+    await seed(WM, { ...fighter, level: 3, weaponMasteries: ["greatsword"] });
+    // Filling missing kinds outside a rest is not a Long Rest.
+    await assertFails(update("p1", WM, { weaponMasteries: ["greatsword", "flail", "javelin"], updatedAt: 1, inspiration: true }));
+    await assertSucceeds(update("p1", WM, { weaponMasteries: ["greatsword", "flail", "javelin"], updatedAt: 1 }));
+    await seed(WM, { ...fighter, species: "Halfling" });
+    await assertFails(update("p1", WM, { ...swap, inspiration: true }));
+    await assertSucceeds(update("p1", WM, swap));
+  });
 });
 
 describe("Custom background mechanics are campaign locked", () => {

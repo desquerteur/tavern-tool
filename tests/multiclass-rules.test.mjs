@@ -1153,3 +1153,117 @@ test("revised Ranger entry fits the budget with skill, masteries, spells and pri
     await allow(patch(entry));
   }
 });
+
+// 2024 Human Resourceful: a combined special Long Rest may also grant Heroic Inspiration.
+// It can only set it to true; clearing stays on the ordinary toggle.
+const resourceful = { species: "Human", ruleset: "5e-2024" };
+const clearInspiration = [false, deleteField()];
+
+test("Resourceful: ordinary mixed Hit Dice rests keep the inspiration toggle for owner and DM", async () => {
+  const rest = { slotsUsed: {}, usesUsed: {}, spellCasts: {}, concentration: "", pendingHitDiceRecovery: 1,
+    hitDiceSpent: { 6: 1, 10: 1 }, hitDiceUsed: 2, inspiration: true };
+  await seed({ ...multi, ...resourceful, usesUsed: { "Channel Divinity:Cleric": 1 } });
+  await allow(patch(rest));
+  await seed({ ...multi, ...resourceful, usesUsed: { "Channel Divinity:Cleric": 1 } });
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(patch(rest));
+  await allow(patch(rest, "dm"));
+});
+
+test("Resourceful: secondary Wizard rest with mixed Hit Dice grants, never clears, for owner, DM and solo", async () => {
+  const row = { ...wizard, spells: ["Light", "Message", "Fire Bolt", "Shield"], preparedSpells: ["Shield"] };
+  const progression = {
+    order: ["Fighter", "Wizard", "Cleric"], levels: { Fighter: 2, Wizard: 1, Cleric: 1 }, last: "Cleric",
+    secondary: { Wizard: row, Cleric: { features: [], spells: ["Guidance"] } },
+  };
+  const data = { ...multi, ...resourceful, progression, level: 4, maxHp: 25, currentHp: 15,
+    hitDiceSpent: { 10: 2, 6: 1, 8: 0 }, hitDiceUsed: 3, usesUsed: { "Arcane Recovery": 1, custom: 2 },
+    slotsUsed: { 1: 1 }, spellCasts: { Shield: 1 }, concentration: "Light" };
+  const key = "progression.secondary.Wizard.spells";
+  const rest = {
+    [key]: ["Light", "Mage Hand", "Fire Bolt", "Shield"], currentHp: 25, tempHp: 0, slotsUsed: {},
+    spellCasts: {}, concentration: "", usesUsed: { custom: 2 }, deathSaves: { success: 0, fail: 0 },
+    exhaustion: 0, hitDiceSpent: data.hitDiceSpent, hitDiceUsed: 3, pendingHitDiceRecovery: 2, updatedAt: 123,
+  };
+  await seed(data);
+  for (const inspiration of [false, "yes", null]) await deny(patch({ ...rest, inspiration }));
+  await deny(patch({ ...rest, inspiration: true, pendingHitDiceRecovery: 5 }));
+  await deny(patch({ ...rest, inspiration: true }, "other"));
+  await allow(patch({ ...rest, inspiration: true }));
+  await seed(data);
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(patch({ ...rest, inspiration: true }));
+  await allow(patch({ ...rest, inspiration: true }, "dm"));
+  for (const inspiration of clearInspiration) {
+    await deny(patch({ ...rest, [key]: row.spells, inspiration }, "dm"));
+  }
+  await seed({ ...data, species: "Elf" });
+  await deny(patch({ ...rest, inspiration: true }, "dm"));
+  await allow(patch(rest, "dm"));
+  await seed({ ...data, inspiration: true }, null);
+  for (const inspiration of clearInspiration) await deny(patch({ ...rest, inspiration }));
+  await allow(patch(rest));
+  await seed(data, null);
+  await allow(patch({ ...rest, inspiration: true }));
+});
+
+test("Resourceful: one owner Long Rest exchanges secondary masteries and grants inspiration", async () => {
+  const rest = { ...masteryRest, [rogueKinds]: ["dagger", "whip"] };
+  await seed({ ...masteryHero, ...resourceful });
+  for (const inspiration of [false, "yes"]) await deny(masteryPatch({ ...rest, inspiration }));
+  await deny(masteryPatch({ ...rest, inspiration: true }, "dm"));
+  await allow(masteryPatch({ ...rest, inspiration: true }));
+  await seed({ ...masteryHero, ...resourceful, inspiration: true });
+  for (const inspiration of clearInspiration) await deny(masteryPatch({ ...rest, inspiration }));
+  await seed({ ...masteryHero, species: "Orc" });
+  await deny(masteryPatch({ ...rest, inspiration: true }));
+  await allow(masteryPatch(rest));
+  await seed({ ...masteryHero, ...resourceful }, null);
+  await allow(masteryPatch({ ...rest, inspiration: true }));
+});
+
+test("Resourceful: secondary Hunter Long Rest grants inspiration for DM and owner; a Short Rest cannot", async () => {
+  const hero = { ...secondaryHunter(7), ...resourceful };
+  const rest = { [hunterKey]: hunterSwap, hunterRestAt: serverTimestamp(), slotsUsed: {},
+    currentHp: 10, tempHp: 0, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  const short = { [hunterKey]: hunterSwap, hunterRestAt: serverTimestamp() };
+  await seed(hero);
+  await deny(patch({ ...short, inspiration: true }));
+  await deny(patch({ ...short, inspiration: true, "usesUsed.Action Surge": 0 }, "dm"));
+  await allow(patch(short));
+  await seed(hero);
+  await settings({ settings: { multiclass: false, rest: { playersMayRest: false } } });
+  await deny(patch({ ...rest, inspiration: true }));
+  await deny(patch({ ...rest, inspiration: false }, "dm"));
+  await deny(patch({ ...rest, inspiration: true, "progression.secondary.Ranger.skill": "Nature" }, "dm"));
+  await allow(patch({ ...rest, inspiration: true }, "dm"));
+  for (const inspiration of clearInspiration) await deny(patch({ ...rest, inspiration }, "dm"));
+  await seed({ ...hero, species: "Dwarf" });
+  await deny(patch({ ...rest, inspiration: true }, "dm"));
+  await seed(hero, null);
+  await allow(patch({ ...rest, inspiration: true }));
+});
+
+test("Resourceful: secondary Land self-rest and DM release grant inspiration; spending the release cannot", async () => {
+  const hero = { ...secondaryLand(), ...resourceful };
+  await seed(hero);
+  for (const inspiration of [false, "yes"]) await deny(patch({ ...landSelf, inspiration }));
+  await deny(patch({ ...landSelf, inspiration: true }, "other"));
+  await allow(patch({ ...landSelf, pendingHitDiceRecovery: 1, inspiration: true }));
+  for (const inspiration of clearInspiration) await deny(patch({ ...landSelf, inspiration }));
+  await seed(hero);
+  await settings({ "settings.rest.playersMayRest": false });
+  await deny(patch({ ...landSelf, inspiration: true }));
+  await deny(patch({ ...landGrant, inspiration: false }, "dm"));
+  await allow(patch({ ...landGrant, inspiration: true }, "dm"));
+  for (const inspiration of clearInspiration) await deny(patch({ ...landGrant, inspiration }, "dm"));
+  await seed(hero);
+  await allow(patch(landGrant, "dm"));
+  await deny(patch({ ...landSpend, inspiration: true }));
+  await allow(patch(landSpend));
+  await seed({ ...hero, species: "Gnome" });
+  await deny(patch({ ...landGrant, inspiration: true }, "dm"));
+  await allow(patch(landGrant, "dm"));
+  await seed(hero, null);
+  await allow(patch({ ...landSelf, inspiration: true }));
+});
