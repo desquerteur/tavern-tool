@@ -17,7 +17,13 @@ try {
     await request(path(id), owner, {
       ownerId: player.localId, campaignId, name: "Oak", ruleset, species: "Human",
       className: "Monk", level: 1, abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 14, cha: 10 },
-      background: "Acolyte", equipment: [], spells: [], features: [], skillProficiencies: [],
+      ...(ruleset === "5e-2024" ? {
+        humanOriginFeat: { feat: "Magic Initiate", list: "Druid", picks: {
+          ability: "wis", cantrip1: "Druidcraft", cantrip2: "Guidance", spell: "Entangle",
+        } },
+        usesUsed: { "Versatile: Magic Initiate": 1 }, spellCasts: { Entangle: 1 }, concentration: "Entangle",
+      } : {}),
+      background: "Soldier", equipment: [], spells: [], features: [], skillProficiencies: [],
       savingThrows: ["str", "dex"], speed: 30, ac: 15, currentHp: 1, maxHp: 9, tempHp: 3, inspiration: false,
     });
     await page.goto(base + "/sheet/" + id);
@@ -32,6 +38,11 @@ try {
     await long.click();
     await page.getByText("Long rest complete", { exact: true }).first().waitFor();
     assert.deepEqual(await state(id), [9, 0, grant], ruleset);
+    if (grant) {
+      const recovered = await request(path(id), player);
+      assert.equal(recovered.usesUsed.mapValue.fields?.["Versatile: Magic Initiate"], undefined);
+      assert.equal(recovered.concentration.stringValue, "");
+    }
     await page.reload();
     await long.waitFor();
     if (grant) await page.locator(".sh-flag.insp").waitFor();
@@ -55,6 +66,9 @@ try {
   await apply.click();
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(await state("manual"), [9, 3, true]);
+  const kept = await request(path("manual"), player);
+  assert.equal(kept.concentration.stringValue, "Entangle");
+  assert.equal(Number(kept.usesUsed.mapValue.fields["Versatile: Magic Initiate"].integerValue), 1);
   await long.click();
   await dialog.waitFor();
   assert.equal(await inspiration.count(), 0, "Inspiration does not stack");
