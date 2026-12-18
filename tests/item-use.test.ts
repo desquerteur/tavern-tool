@@ -29,8 +29,9 @@ const hooks = registerHooks({
   },
 });
 const { loadRules } = await import("../src/rules/index.ts");
-const { itemUseRule, itemUsePatch, itemAutomation, healingRange } = await import("../src/rules/itemUse.ts");
+const { itemUseRule, itemUsePatch, itemAutomation, healingRange, unknownPotency, itemUseNotice } = await import("../src/rules/itemUse.ts");
 const { claimItemUse } = await import("../src/lib/itemUsePlay.ts");
+const { localeStore } = await import("../src/i18n/locale.ts");
 hooks.deregister();
 
 const revised = await loadRules("5e-2024");
@@ -58,7 +59,10 @@ test("SRD healing potions resolve their potency from id, variant, name or rarity
   assert.deepEqual(itemUseRule("5e-2024", { ...family2024, rarity: "Very Rare" })?.effect, { kind: "heal", dice: "10d4+20" });
   assert.deepEqual(itemUseRule("5e-2024", { ...family2024, variant: "greater" })?.effect, { kind: "heal", dice: "4d4+4" });
   assert.deepEqual(itemUseRule("5e-2024", { ...family2024, name: "Heiltrank (größerer)" })?.effect, { kind: "heal", dice: "4d4+4" });
-  assert.deepEqual(itemUseRule("5e-2024", family2024)?.effect, { kind: "heal", dice: "2d4+2" });
+  assert.deepEqual(itemUseRule("5e-2024", { ...family2024, rarity: "common" })?.effect, { kind: "heal", dice: "2d4+2" });
+  assert.deepEqual(itemUseRule("5e-2024", { ...family2024, rarity: "Selten" })?.effect, { kind: "heal", dice: "8d4+8" });
+  // Agreeing signals stay automatic.
+  assert.deepEqual(itemUseRule("5e-2014", { ...family2014, name: "Potion of Superior Healing", rarity: "rare" })?.effect, { kind: "heal", dice: "8d4+8" });
   assert.deepEqual(healingRange("10d4+20"), { min: 30, max: 60 });
   const heroism = itemUseRule("5e-2024", potion({ srd: "potion-of-heroism", category: "magic", name: "Potion of Heroism" }));
   assert.deepEqual(heroism?.effect, { kind: "temp", amount: 10 });
@@ -68,6 +72,73 @@ test("SRD healing potions resolve their potency from id, variant, name or rarity
   assert.equal(itemUseRule("5e-2024", potion({ srd: undefined })), undefined);
   // A 5.1 id that does not exist in the other edition's catalog is not borrowed.
   assert.equal(itemUseRule("5e-2024", family2014), undefined);
+});
+
+test("a healing potion of unclear potency is never guessed: manual use only", () => {
+  const family2014 = potion({ srd: "potion-of-healing-magic", category: "magic" });
+  const family2024 = potion({ srd: "potions-of-healing", category: "magic", name: "Potions of Healing" });
+  const unclear: [Parameters<typeof itemUseRule>[0], InventoryItem][] = [
+    // The family entry straight from the catalog says nothing about its potency.
+    ["5e-2014", family2014],
+    ["5e-2024", family2024],
+    ["5e-2024", { ...family2024, rarity: "rarity varies" }],
+    // Contradicting signals.
+    ["5e-2024", { ...family2024, name: "Potion of Healing (greater)", rarity: "rare" }],
+    ["5e-2024", { ...family2024, variant: "supreme", name: "Potion of Healing (superior)" }],
+    ["5e-2024", { ...family2024, name: "Greater or superior healing" }],
+    // A variant or rarity the table does not know.
+    ["5e-2024", { ...family2024, variant: "legendary" }],
+    ["5e-2024", { ...family2024, rarity: "legendary" }],
+    // The single SRD entry is the common potion; a name claiming more is a contradiction.
+    ["5e-2024", potion({ name: "Potion of Superior Healing" })],
+    ["5e-2014", potion({ rarity: "uncommon" })],
+  ];
+  for (const [edition, item] of unclear) {
+    assert.equal(itemUseRule(edition, item), undefined, `${edition} ${JSON.stringify(item)}`);
+    assert.equal(unknownPotency(edition, item), true, `${edition} ${item.name}`);
+    const R = edition === "5e-2014" ? classic : revised;
+    const sheet = sheetFor(R, { items: [item] });
+    assert.throws(() => itemUsePatch(sheet, R, "p1", { kind: "auto", rolled: 6 }), "no automatic roll for an unclear potency");
+    assert.deepEqual(itemUsePatch(sheet, R, "p1", { kind: "consume" }).patch, { items: [{ ...item, qty: 1 }] });
+  }
+  // Known potions, Heroism, other editions' ids and ordinary gear are not "unknown potency".
+  assert.equal(unknownPotency("5e-2024", potion()), false);
+  assert.equal(unknownPotency("5e-2024", { ...family2024, variant: "greater" }), false);
+  assert.equal(unknownPotency("5e-2024", potion({ srd: "potion-of-heroism", name: "Potion of Heroism" })), false);
+  assert.equal(unknownPotency("5e-2024", family2014), false);
+  assert.equal(unknownPotency("5e-2024", rope), false);
+  assert.equal(unknownPotency("5e-2024", potion({ srd: undefined })), false);
+});
+
+test("the use result is a sheet notice in both languages, also after the last potion is gone", () => {
+  const before = localeStore.get();
+  try {
+    const R = revised;
+    const last = potion({ qty: 1 });
+    const out = itemUsePatch(sheetFor(R, { items: [last, rope] }), R, "p1", { kind: "auto", rolled: 7 });
+    assert.deepEqual(out.patch.items, [rope], "the item and its own controls are gone");
+    const healed = itemUseNotice(last, out.rule, { kind: "auto", rolled: 7 }, out.gained);
+    assert.equal(healed.kind, "heal");
+    assert.equal(healed.total, 7);
+    localeStore.choose("en");
+    assert.equal(healed.label(), "Potion of Healing");
+    assert.equal(healed.detail(), "+7 HP (roll 7) · Last one used");
+    localeStore.choose("de");
+    assert.equal(healed.detail(), "+7 TP (Wurf 7) · Letztes Stück verbraucht");
+    const capped = itemUseNotice(potion(), out.rule, { kind: "auto", rolled: 7 }, 2);
+    assert.equal(capped.detail(), "+2 TP (Wurf 7)");
+    const hero = potion({ srd: "potion-of-heroism", name: "Potion of Heroism", qty: 1 });
+    const heroRule = itemUseRule("5e-2024", hero);
+    localeStore.choose("en");
+    assert.equal(itemUseNotice(hero, heroRule, { kind: "auto" }, 10).detail(), "Gained 10 temporary HP · Last one used");
+    assert.equal(itemUseNotice(hero, heroRule, { kind: "auto" }, 0).detail(), "Your temporary HP are already higher and stay. · Last one used");
+    assert.equal(itemUseNotice(hero, heroRule, { kind: "auto" }, 10).total, undefined);
+    const manual = itemUseNotice(potion(), undefined, { kind: "consume" }, 0);
+    assert.equal(manual.kind, undefined);
+    assert.equal(manual.detail(), "One used. Enter any effect yourself.");
+  } finally {
+    localeStore.choose(before);
+  }
 });
 
 test("drinking heals within the exhaustion-reduced maximum and consumes exactly one", () => {
@@ -134,6 +205,11 @@ test("campaign policy state separates solo, loading or switching, on and off", (
   assert.equal(itemAutomation("a", "b", true), "loading");
   assert.equal(itemAutomation("a", "a", true), "on");
   assert.equal(itemAutomation("a", "a", false), "off");
+  // Settings that cannot be read (deleted campaign, no access) are reported, not shown as loading forever.
+  assert.equal(itemAutomation("a", undefined, true, "a"), "unavailable");
+  assert.equal(itemAutomation("a", undefined, true, "b"), "loading", "a failure of another campaign is not borrowed");
+  assert.equal(itemAutomation("a", "a", true, "b"), "on");
+  assert.equal(itemAutomation(undefined, undefined, false, "a"), "on");
 });
 
 test("the transaction writes once against an unchanged sheet and refuses concurrent changes", async () => {

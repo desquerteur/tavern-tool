@@ -695,3 +695,10 @@ gold left edge, 8px/10px padding, 6px gap, gold 12px legend. Rows wrap with an
 8px gap; every button keeps the tap height. The own-roll number field is 96px
 wide with a 12px muted label. Hints are 13px muted text; the result line is
 13px gold in a polite live region; errors reuse the inventory error box.
+On the sheet the result of a use is shown as the ordinary sheet toast (heal
+variant with the roll as total, after the dice land), because using the last
+one removes the item and its fieldset; the local result line is only the
+fallback when no sheet hosts it. The same muted hint style names each state
+honestly: potency unclear (healing potion family without a clear variant,
+manual only), settings loading (manual only until then), settings unreachable
+(offline, deleted or no access) and automation turned off by the DM.

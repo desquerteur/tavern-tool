@@ -84,7 +84,7 @@ import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
 import ItemUse from "../components/ItemUse";
-import { itemUsePatch, itemUseRule } from "../rules/itemUse";
+import { itemAutomation, itemUsePatch, itemUseRule, unknownPotency } from "../rules/itemUse";
 import { claimItemUse } from "../lib/itemUsePlay";
 import { activeArea } from "../lib/automation";
 import { halflingTrait, luckyRoll } from "../rules/halfling";
@@ -337,6 +337,8 @@ export default function Sheet() {
   const cantripExpected = useRef<Sheet>(undefined);
   const [privateImports, setPrivateImports] = useState<{ uid: string; entries: ContentEntry[] }>();
   const [settingsCampaign, setSettingsCampaign] = useState<string>();
+  /** Campaign whose document is missing or unreadable (deleted, no access): its settings will not arrive. */
+  const [settingsFailed, setSettingsFailed] = useState<string>();
   const [campLevel, setCampLevel] = useState<number>();
   const [dmRolls, setDmRolls] = useState<RollRecord[]>([]);
   const ask = useConfirm([ownerUid, user?.uid, id, c, settings, campOwner, sheet, lvlDraft, dmRolls]);
@@ -388,11 +390,12 @@ export default function Sheet() {
     return watchCampaign(campaignId, (camp) => {
       setSettings(camp ? settingsOf(camp) : undefined);
       setSettingsCampaign(camp ? campaignId : undefined);
+      setSettingsFailed(camp ? undefined : campaignId);
       setCampOwner(camp?.ownerId);
       setCampMembers(camp?.members ?? []);
       setCampLevel(typeof camp?.level === "number" ? camp.level : undefined);
       if (paramUid) setPlayerName(camp?.memberNames?.[paramUid]);
-    }, () => { setSettings(undefined); setSettingsCampaign(undefined); });
+    }, () => { setSettings(undefined); setSettingsCampaign(undefined); setSettingsFailed(campaignId); });
   }, [campaignId, paramUid, isDemo]);
 
   // Roll context for the dice tray on this and later pages: this character's campaign (or none).
@@ -2842,16 +2845,17 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     </div>
   );
 
-  const itemPolicy = activeArea("items", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  const itemPolicy = itemAutomation(isDemo ? undefined : c.campaignId, settingsCampaign,
+    activeArea("items", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation), settingsFailed);
   const inventoryPanel = (
     <div className="sh-panel">
       <button className="sh-purse-link" onClick={() => setTab("purse")}>
         <span>{tr("🪙 Geldbeutel", "🪙 Coin purse")}</span><b>{fmtGp(totalGp(purse))} {tr("GM", "GP")}</b><span aria-hidden>›</span>
       </button>
       <Inventory edition={R.id} items={items} legacy={equipmentItems} catalog={itemCatalog} canEdit={canEdit}
-        useControls={item => itemUseRule(R.id, item) && <ItemUse key={item.id} item={item} edition={R.id}
-          enabled={itemPolicy} pending={!isDemo && !!c.campaignId && c.campaignId !== settingsCampaign}
-          canEdit={canEdit} announce={(result, label) => announce(result, label, "hp")}
+        useControls={item => (itemUseRule(R.id, item) || unknownPotency(R.id, item)) && <ItemUse key={item.id} item={item} edition={R.id}
+          automation={itemPolicy} canEdit={canEdit} announce={(result, label) => announce(result, label, "hp")}
+          onResult={(result, rolled) => (rolled ? rollToast : showToast)(result)}
           onUse={async outcome => {
             if (isDemo) {
               const result = itemUsePatch(c, R, item.id, outcome);

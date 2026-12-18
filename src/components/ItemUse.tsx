@@ -4,33 +4,43 @@ import { useState } from "react";
 import { tr } from "../i18n/locale";
 import { roll, type RollResult } from "../lib/dice";
 import type { InventoryItem } from "../rules/items";
-import { healingRange, itemUseRule, type UseOutcome } from "../rules/itemUse";
+import { healingRange, itemUseNotice, itemUseRule, unknownPotency, type ItemAutomation, type UseOutcome } from "../rules/itemUse";
 import type { Ruleset } from "../rules/types";
 import "./ItemUse.css";
+
+export type ItemUseNotice = ReturnType<typeof itemUseNotice>;
 
 interface Props {
   item: InventoryItem;
   edition: Ruleset;
-  /** Campaign policy for the "items" area (solo: true). Off keeps only the manual path. */
-  enabled: boolean;
-  /** Campaign settings are still loading or belong to another campaign: no automatic effect yet. */
-  pending?: boolean;
+  /**
+   * itemAutomation(): "on" (solo or allowed), "off" (the DM turned it off), "loading" (settings of
+   * this campaign not read yet) or "unavailable" (they cannot be read). Only "on" offers the effect.
+   */
+  automation: ItemAutomation;
   canEdit: boolean;
   /** Saves the outcome (demo: local itemUsePatch; live: claimItemUse) and returns HP gained. */
   onUse: (outcome: UseOutcome) => Promise<{ gained: number }>;
   /** Shares the healing roll (dice overlay, campaign log); the sheet passes its announce with kind "hp". */
   announce?: (result: RollResult, label: string) => void;
+  /**
+   * Shows the result on the sheet (toast). Needed because using the last one removes the item and
+   * this component with it; without it the result stays in the local status line.
+   */
+  onResult?: (notice: ItemUseNotice, rolled?: RollResult) => void;
 }
 
-export default function ItemUse({ item, edition, enabled, pending = false, canEdit, onUse, announce }: Props) {
+export default function ItemUse({ item, edition, automation, canEdit, onUse, announce, onResult }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [own, setOwn] = useState("");
   if (!canEdit || !(item.qty >= 1)) return null;
   const rule = itemUseRule(edition, item);
+  const unclear = unknownPotency(edition, item);
+  if (!rule && !unclear) return null;
   const effect = rule?.effect;
-  const auto = !!rule && enabled && !pending;
+  const auto = !!rule && automation === "on";
   const range = effect?.kind === "heal" ? healingRange(effect.dice) : undefined;
   const actionLabel = rule?.action === "bonus" ? tr("Bonusaktion", "Bonus Action") : tr("Aktion", "Action");
 
@@ -40,10 +50,9 @@ export default function ItemUse({ item, edition, enabled, pending = false, canEd
       const { gained } = await onUse(outcome);
       if (rolled && announce) announce(rolled, `${item.name}`);
       setOwn("");
-      setNotice(outcome.kind === "consume" ? tr("Ein Stück verbraucht. Wirkung bitte selbst eintragen.", "One used. Enter any effect yourself.")
-        : effect?.kind === "temp"
-          ? gained ? tr(`${gained} temporäre TP dazu.`, `Gained ${gained} temporary HP.`) : tr("Deine temporären TP sind bereits höher – sie bleiben.", "Your temporary HP are already higher and stay.")
-          : tr(`+${gained} TP${rolled ? ` (Wurf ${rolled.total})` : ""}.`, `+${gained} HP${rolled ? ` (roll ${rolled.total})` : ""}.`));
+      const result = itemUseNotice(item, rule, outcome, gained);
+      if (onResult) onResult(result, rolled);
+      else setNotice(result.detail());
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -65,6 +74,9 @@ export default function ItemUse({ item, edition, enabled, pending = false, canEd
       {effect?.kind === "heal" ? tr(`Heilt ${effect.dice} TP`, `Regain ${effect.dice} HP`) : tr(`${effect?.amount} temporäre TP`, `${effect?.amount} temporary HP`)}
       {" · "}{actionLabel}
     </p>}
+    {unclear && <p className="item-use-hint">{tr(
+      "Stärke des Heiltranks unklar (Variante, Name oder Seltenheit fehlen oder widersprechen sich) – keine automatische Heilung. Verbrauche ihn und trage die TP selbst ein.",
+      "This healing potion’s potency is unclear (variant, name or rarity missing or contradicting) – no automatic healing. Use it up and enter the HP yourself.")}</p>}
     {rule && auto && <div className="item-use-row">
       <button type="button" className="primary" onClick={drink}>
         {effect?.kind === "heal" ? tr("Trinken & würfeln", "Drink & roll") : tr("Trinken", "Drink")}
@@ -77,8 +89,13 @@ export default function ItemUse({ item, edition, enabled, pending = false, canEd
         {tr("Anwenden", "Apply")}
       </button>}
     </div>}
-    {rule && pending && <p className="item-use-hint">{tr("Kampagnen-Einstellungen werden geladen – die automatische Wirkung ist gleich verfügbar.", "Loading campaign settings – the automatic effect will be available shortly.")}</p>}
-    {rule && !enabled && !pending && <p className="item-use-hint">{tr("Die Spielleitung hat die Gegenstands-Automatik für diese Kampagne ausgeschaltet. Verbrauche den Gegenstand und trage die TP selbst ein.", "The DM turned off item automation for this campaign. Use the item and enter the HP yourself.")}</p>}
+    {rule && automation === "loading" && <p className="item-use-hint">{tr(
+      "Kampagnen-Einstellungen werden geladen – bis dahin keine automatische Wirkung, nur manuelles Verbrauchen.",
+      "Loading campaign settings – until then no automatic effect, only manual use.")}</p>}
+    {rule && automation === "unavailable" && <p className="item-use-hint">{tr(
+      "Kampagnen-Einstellungen nicht erreichbar (offline, Kampagne gelöscht oder kein Zugriff) – keine automatische Wirkung. Verbrauche den Gegenstand und trage die TP selbst ein.",
+      "Campaign settings can’t be read (offline, campaign deleted or no access) – no automatic effect. Use the item and enter the HP yourself.")}</p>}
+    {rule && automation === "off" && <p className="item-use-hint">{tr("Die Spielleitung hat die Gegenstands-Automatik für diese Kampagne ausgeschaltet. Verbrauche den Gegenstand und trage die TP selbst ein.", "The DM turned off item automation for this campaign. Use the item and enter the HP yourself.")}</p>}
     {rule?.manual && <p className="item-use-hint">{rule.manual}</p>}
     <div className="item-use-row">
       <button type="button" onClick={() => run({ kind: "consume" })}>

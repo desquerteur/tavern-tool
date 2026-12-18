@@ -31,10 +31,16 @@ export type UseOutcome = { kind: "auto"; rolled?: number } | { kind: "consume" }
 type UseSheet = SurvivalSheet & { items?: InventoryItem[] };
 type UsePatch = Partial<Pick<UseSheet, "currentHp" | "tempHp" | "deathSaves">> & { items: InventoryItem[] };
 
-const HEALING: Record<string, string> = { common: "2d4+2", greater: "4d4+4", superior: "8d4+8", supreme: "10d4+20" };
-const RARITY: Record<string, keyof typeof HEALING> = { common: "common", uncommon: "greater", rare: "superior", "very rare": "supreme" };
+type Potency = "common" | "greater" | "superior" | "supreme";
+const HEALING: Record<Potency, string> = { common: "2d4+2", greater: "4d4+4", superior: "8d4+8", supreme: "10d4+20" };
+// SRD rarities plus the German ones players commonly type; "rarity varies" is no information.
+const RARITY: Record<string, Potency> = {
+  common: "common", uncommon: "greater", rare: "superior", "very rare": "supreme",
+  "gewöhnlich": "common", "ungewöhnlich": "greater", selten: "superior", "sehr selten": "supreme",
+};
+const NO_RARITY = /^(rarity varies|seltenheit variiert|varies|variiert)$/;
 // English SRD names plus the German labels players commonly type.
-const NAMED: [RegExp, keyof typeof HEALING][] = [
+const NAMED: [RegExp, Potency][] = [
   [/supreme|höchst|vorzüglich/i, "supreme"], [/superior|überlegen/i, "superior"], [/greater|größer|groß/i, "greater"],
 ];
 
@@ -44,20 +50,51 @@ const POTION_IDS: Record<Ruleset, { single: string; family: string; heroism: str
   "5e-2024": { single: "potion-of-healing", family: "potions-of-healing", heroism: "potion-of-heroism" },
 };
 
-function potency(item: InventoryItem): keyof typeof HEALING {
-  const variant = item.variant?.toLowerCase();
-  if (variant && variant in HEALING) return variant as keyof typeof HEALING;
-  const named = NAMED.find(([re]) => re.test(item.name));
-  if (named) return named[1];
-  return RARITY[item.rarity?.toLowerCase() ?? ""] ?? "common";
+/**
+ * The potency every signal on the item agrees on, or undefined when it is unclear. Variant, name
+ * and rarity are each evidence; an unknown value or two that disagree make it unclear. The single
+ * SRD "Potion of Healing" entry is the common potion; the family entry has no potency of its own.
+ */
+function potency(item: InventoryItem, single: boolean): Potency | undefined {
+  const found = new Set<Potency>(single ? ["common"] : []);
+  const variant = item.variant?.trim().toLowerCase();
+  if (variant) {
+    if (!(variant in HEALING)) return undefined;
+    found.add(variant as Potency);
+  }
+  for (const [re, p] of NAMED) if (re.test(item.name ?? "")) found.add(p);
+  const rarity = item.rarity?.trim().toLowerCase();
+  if (rarity && !NO_RARITY.test(rarity)) {
+    if (!(rarity in RARITY)) return undefined;
+    found.add(RARITY[rarity]);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
 }
 
-/** The automatic effect of an SRD consumable, or undefined (custom or unsupported: manual only). */
+const healingKind = (edition: Ruleset, item: InventoryItem) => {
+  const ids = POTION_IDS[edition];
+  return !ids || !item.srd ? undefined : item.srd === ids.single ? "single" : item.srd === ids.family ? "family" : undefined;
+};
+
+/**
+ * An SRD healing potion whose potency cannot be told for sure (the family entry without a variant,
+ * or contradicting name, variant and rarity). It is offered for manual use only, never guessed.
+ */
+export function unknownPotency(edition: Ruleset, item: InventoryItem): boolean {
+  const kind = healingKind(edition, item);
+  return !!kind && !potency(item, kind === "single");
+}
+
+/** The automatic effect of an SRD consumable, or undefined (custom, unsupported or unclear: manual only). */
 export function itemUseRule(edition: Ruleset, item: InventoryItem): ItemUseRule | undefined {
   const ids = POTION_IDS[edition];
   const action = edition === "5e-2014" ? "action" : "bonus";
   if (!item.srd || !ids) return undefined;
-  if (item.srd === ids.single || item.srd === ids.family) return { effect: { kind: "heal", dice: HEALING[potency(item)] }, action };
+  const healing = healingKind(edition, item);
+  if (healing) {
+    const p = potency(item, healing === "single");
+    return p && { effect: { kind: "heal", dice: HEALING[p] }, action };
+  }
   if (item.srd === ids.heroism) {
     return {
       effect: { kind: "temp", amount: 10 }, action,
@@ -117,9 +154,39 @@ export function itemUsePatch(c: UseSheet, R: RulesEngine, itemId: string, outcom
  * Whether the automatic path is offered. Solo characters (no campaign) get maximum automation;
  * a campaign whose settings are still loading or belong to another campaign is "loading", never
  * borrowed. `policyOn` is enabled(settings.automation, "items") of the loaded campaign.
+ * `failedId` is the campaign whose settings could not be read (deleted, no access): "unavailable"
+ * says so instead of promising a load that will not come. Manual use stays possible in every state.
  */
-export function itemAutomation(campaignId: string | null | undefined, loadedId: string | undefined, policyOn: boolean): "on" | "off" | "loading" {
+export function itemAutomation(campaignId: string | null | undefined, loadedId: string | undefined, policyOn: boolean,
+  failedId?: string): ItemAutomation {
   if (!campaignId) return "on";
-  if (campaignId !== loadedId) return "loading";
-  return policyOn ? "on" : "off";
+  if (campaignId === loadedId) return policyOn ? "on" : "off";
+  return campaignId === failedId ? "unavailable" : "loading";
+}
+export type ItemAutomation = "on" | "off" | "loading" | "unavailable";
+
+/** Locale-lazy text, re-read when the language changes (the sheet's Copy). */
+type Text = () => string;
+
+/**
+ * The result of one use as a sheet notice. It lives outside the item's own controls, because using
+ * the last one removes the item and those controls with it. `total` is the healing roll, if any.
+ */
+export function itemUseNotice(item: InventoryItem, rule: ItemUseRule | undefined, outcome: UseOutcome, gained: number):
+  { label: Text; detail: Text; kind?: "heal"; total?: number } {
+  const name = item.name;
+  const last = item.qty <= 1;
+  const rolled = outcome.kind === "auto" ? outcome.rolled : undefined;
+  const effect = outcome.kind === "auto" ? rule?.effect : undefined;
+  const main = (): string => !effect
+    ? tr("Ein Stück verbraucht. Wirkung bitte selbst eintragen.", "One used. Enter any effect yourself.")
+    : effect.kind === "temp"
+      ? gained > 0 ? tr(`${gained} temporäre TP erhalten`, `Gained ${gained} temporary HP`)
+        : tr("Deine temporären TP sind bereits höher – sie bleiben.", "Your temporary HP are already higher and stay.")
+      : tr(`+${gained} TP${rolled !== undefined ? ` (Wurf ${rolled})` : ""}`, `+${gained} HP${rolled !== undefined ? ` (roll ${rolled})` : ""}`);
+  const detail = () => [main(), last && effect ? tr("Letztes Stück verbraucht", "Last one used") : ""].filter(Boolean).join(" · ");
+  return {
+    label: () => name, detail,
+    ...(effect?.kind === "heal" && { kind: "heal" as const, total: rolled }),
+  };
 }
