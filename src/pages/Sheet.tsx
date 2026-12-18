@@ -83,6 +83,7 @@ import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
+import { activeArea } from "../lib/automation";
 import { halflingTrait, luckyRoll } from "../rules/halfling";
 import { gnomeChoice, gnomeGrants, gnomeSaveAdvantage, gnomeSpells, isGnomeMarker } from "../rules/gnome";
 import { TIEFLING_LEGACIES, tieflingChoice, tieflingSpells, tieflingGrants, isTieflingMarker } from "../rules/tiefling";
@@ -661,8 +662,13 @@ export default function Sheet() {
     campaignId: isDemo ? null : c.campaignId ?? null,
   });
   const channelId = ownerUid + "/" + id;
+  const rollBenefits = activeArea("rolls", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
   const luck = halflingTrait(c);
-  const autoLuck = !!luck && luckFor === channelId;
+  // Solo play remains opt-in. The player can always decline the optional campaign reroll.
+  const luckKey = JSON.stringify([channelId, c.campaignId ?? null, rollBenefits]);
+  const manualLuck = !!c.campaignId && !isDemo && !rollBenefits;
+  const defaultLuck = !!c.campaignId && !isDemo && rollBenefits;
+  const autoLuck = !!luck && (luckFor === luckKey ? !defaultLuck : defaultLuck);
   const brave = !!luck && braveFor === channelId;
   const d20 = (label: string, bonus: number, kind: RollKind, options?: {
     advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
@@ -674,6 +680,7 @@ export default function Sheet() {
     const attackSource = options?.attackSource;
     const threshold = attackSource ? champion.criticalThreshold(attackSource) : undefined;
     const original = rollD20(bonus + effect.bonus, mode, threshold);
+    if (manualLuck && autoLuck) setLuckFor(undefined);
     const r = autoLuck ? luckyRoll(original, threshold) : original;
     announce(r, label, kind);
     rollToast({ label, rollTitle: true, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
@@ -1445,7 +1452,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     if (ability) {
       setSaveFor(undefined);
       // The shared d20 helper applies exhaustion once and logs the new save.
-      d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save", { advantage: gnomeSaveAdvantage(c, ability, againstMagic) });
+      d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save", { advantage: (rollBenefits || againstMagic) && gnomeSaveAdvantage(c, ability, againstMagic) });
     } else {
       showToast({ label: noticeRule(key), detail: pool.old ? notice("Eine zusätzliche Aktion in diesem Zug", "One extra action this turn") : notice("Eine zusätzliche Aktion · keine Magie-Aktion", "One extra action · no Magic action") });
     }
@@ -2110,15 +2117,18 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   );
 
   const cunning = (retry: boolean) => {
-    if (gnomeSaveAdvantage(c, "int")) return <p className="muted">{rule("Gnomish Cunning")} · {tr("Vorteil auf Rettungswürfe für INT, WEI und CHA.", "Advantage on INT, WIS and CHA saves.")}</p>;
+    const revised = gnomeSaveAdvantage(c, "int");
+    if (revised && rollBenefits) return <p className="muted">{rule("Gnomish Cunning")} · {tr("Vorteil auf Rettungswürfe für INT, WEI und CHA.", "Advantage on INT, WIS and CHA saves.")}</p>;
     if (!gnomeSaveAdvantage(c, "int", true)) return null;
     return (
       <>
-        <p className="muted">{rule("Gnome Cunning")} · {tr("Gegen Magie mit Vorteil würfeln:", "Roll against magic with Advantage:")}</p>
+        <p className="muted">{rule(revised ? "Gnomish Cunning" : "Gnome Cunning")} · {revised
+          ? tr("Mit Vorteil würfeln:", "Roll with Advantage:")
+          : tr("Gegen Magie mit Vorteil würfeln:", "Roll against magic with Advantage:")}</p>
         <div className="sh-slotpick sh-reroll">
           {(["int", "wis", "cha"] as const).map(a => <button key={a}
             disabled={retry && (claimingRecovery || !!castError || !reroll || reroll.used >= reroll.max)}
-            aria-label={rule(ABBR[a]) + tr(" gegen Magie", " against magic")}
+            aria-label={rule(ABBR[a]) + (revised ? tr(" mit Vorteil", " with Advantage") : tr(" gegen Magie", " against magic"))}
             onClick={() => retry ? void performFighterAction(a, true) : d20(rollLabel.save(a), saveBonus(a), "save", { advantage: true })}>
             {rule(ABBR[a])} <strong>{fmtMod(saveBonus(a) + (retry ? reroll?.bonus ?? 0 : 0) + saveEffect.bonus)}</strong>
           </button>)}
@@ -2135,7 +2145,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           const fromItems = itemBonus.save(a);
           const bonus = saveBonus(a);
           return (
-            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save", { advantage: gnomeSaveAdvantage(c, a) })}
+            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save", { advantage: rollBenefits && gnomeSaveAdvantage(c, a) })}
               title={fromItems.length ? fromItems.map((s) => `${gearName(s.label)} ${fmtMod(s.value)}`).join(" · ") : undefined}>
               <span className={`sh-dot ${on ? "on" : ""}`} aria-label={on ? tr("geübt", "proficient") : tr("nicht geübt", "not proficient")} />
               <span className="sh-row-name">{rule(ABBR[a])}</span>
@@ -2145,7 +2155,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         })}
       </div>
       {luck && <div className="sh-focus-check">
-        <label><input type="checkbox" checked={autoLuck} onChange={e => setLuckFor(e.target.checked ? channelId : undefined)} /> {rule(luck)} · {tr("Natürliche 1 einmal neu würfeln", "Reroll a natural 1 once")}</label>
+        <label><input type="checkbox" checked={autoLuck} onChange={e => setLuckFor(e.target.checked !== defaultLuck ? luckKey : undefined)} /> {rule(luck)} · {manualLuck
+          ? tr("Nur beim nächsten Wurf eine natürliche 1 neu würfeln", "Reroll a natural 1 on the next roll only")
+          : tr("Natürliche 1 einmal neu würfeln", "Reroll a natural 1 once")}</label>
         <small>{tr("Für Angriffe, Attributs-, Fertigkeits- und Rettungswürfe sowie Initiative auf diesem Bogen. Automatische Würfe und Todesrettungswürfe ausgenommen.", "Applies to sheet attacks, ability checks, skills, saves and initiative. Excludes automatic rolls and death saves.")}</small>
         <label><input type="checkbox" checked={brave} onChange={e => setBraveFor(e.target.checked ? channelId : undefined)} /> {rule("Brave")} · {tr("Nächster Rettungswurf gegen Furcht mit Vorteil", "Advantage on the next save against fear")}</label>
       </div>}

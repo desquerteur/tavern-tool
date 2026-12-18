@@ -52,6 +52,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint?: stri
 
 function AutomationControls({ value, onChange }: { value?: Automation; onChange: (value: Automation) => void }) {
   const labels: Record<AutomationArea, string> = {
+    rolls: tr("Wurfvorteile und Wiederholungen", "Roll benefits and rerolls"),
     damage: tr("Schaden und Ziele", "Damage and targeting"),
     conditions: tr("Zustände", "Conditions"),
     reactions: tr("Reaktionen", "Reactions"),

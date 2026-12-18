@@ -22,7 +22,7 @@ attribution continue to apply.
 
 Design decision, rollout in progress: automate every supported rule that can be
 resolved from known information. Each campaign defaults to maximum automation.
-The DM can choose all on, all off, or individual areas: damage and targeting,
+The DM can choose all on, all off, or individual areas: roll benefits and rerolls, damage and targeting,
 conditions, reactions, monster actions, resources and rests, movement and
 visibility. All off includes future areas unless the DM opts back in.
 

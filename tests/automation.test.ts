@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AREAS, automationOf, setArea, setAll, enabled } from "../src/lib/automation.ts";
+import { AREAS, automationOf, setArea, setAll, enabled, activeArea } from "../src/lib/automation.ts";
 
 test("new and legacy campaigns default to maximum without mutating saved settings", () => {
   const old = Object.freeze({});
-  assert.equal(AREAS.length, 6);
+  assert.equal(AREAS.length, 7);
   for (const area of AREAS) {
     assert.equal(enabled(undefined, area), true);
     assert.equal(enabled(old, area), true);
@@ -33,4 +33,13 @@ test("all off also covers future areas; invalid overrides fall back to the campa
   assert.deepEqual(automationOf(null), setAll(true));
   assert.deepEqual(automationOf({ defaultOn: "off" }), setAll(true));
   assert.deepEqual(automationOf(JSON.parse(JSON.stringify(loaded))), loaded);
+});
+
+test("sheet automation never leaks permissions across campaigns or uses pending settings", () => {
+  assert.equal(activeArea("rolls", undefined, undefined, undefined), true);
+  assert.equal(activeArea("rolls", "a", undefined, undefined), false);
+  assert.equal(activeArea("rolls", "a", "b", setAll(true)), false);
+  assert.equal(activeArea("rolls", "a", "a", undefined), true);
+  assert.equal(activeArea("rolls", "a", "a", setAll(false)), false);
+  assert.equal(activeArea("rolls", "b", "b", setArea(setAll(false), "rolls", true)), true);
 });

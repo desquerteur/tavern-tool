@@ -526,6 +526,20 @@ describe("in-app feedback", () => {
   ok("admin reads the screenshot", async () => { await seedFb(); await read(ADMIN, "feedback/f1/shot/0"); });
 });
 
+describe("campaign automation", () => {
+  const policy = { defaultOn: false, overrides: { rolls: true } };
+  no("player changes an automation override", () => update("p1", C, { "settings.automation.overrides.rolls": false }));
+  no("players with free character editing change automation", () => update("p1", "campaigns/free", { "settings.automation": policy }));
+  no("another campaign's DM changes automation", () => update("dm2", C, { "settings.automation": policy }));
+  test("DM policy reaches members only in the selected campaign", async () => {
+    await assertSucceeds(update("dm", C, { "settings.automation": policy }));
+    for (const uid of ["dm", "p1", "p2"]) assert.deepEqual((await read(uid, C)).data().settings.automation, policy);
+    assert.equal((await read("p1", "campaigns/c2")).data().settings?.automation, undefined);
+    await assertSucceeds(update("dm", C, { "settings.automation": { defaultOn: true, overrides: {} } }));
+    assert.deepEqual((await read("p1", C)).data().settings.automation, { defaultOn: true, overrides: {} });
+  });
+});
+
 describe("ruleset isolation", () => {
   no("owner changes legacy character edition", () => update("p1", CH1, { ruleset: "5e-2014" }));
   ok("owner explicitly tags legacy 2024 character", () => update("p1", CH1, { ruleset: "5e-2024" }));

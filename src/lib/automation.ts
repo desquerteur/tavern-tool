@@ -1,5 +1,5 @@
 /** A campaign-wide baseline plus explicit exceptions. All off also covers future areas. */
-export const AREAS = ["damage", "conditions", "reactions", "monsters", "resources", "movement"] as const;
+export const AREAS = ["rolls", "damage", "conditions", "reactions", "monsters", "resources", "movement"] as const;
 export type AutomationArea = typeof AREAS[number];
 export interface Automation {
   defaultOn: boolean;
@@ -28,4 +28,10 @@ export function setArea(policy: Automation | undefined, area: AutomationArea, on
   if (on === result.defaultOn) delete result.overrides[area];
   else result.overrides[area] = on;
   return result;
+}
+
+// A loaded legacy campaign has an id but no policy. While loading, never borrow another party's options.
+export function activeArea(area: AutomationArea, campaignId: string | null | undefined,
+  loadedId: string | undefined, policy: Automation | undefined): boolean {
+  return !campaignId || (campaignId === loadedId && enabled(policy, area));
 }
