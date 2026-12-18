@@ -1216,7 +1216,7 @@ Tireless reduction. No 2014 Ranger receives either benefit.
 Tests: `tireless`, `campaign-multiclass`, `sorcerous-restoration`,
 `multiclass-rules`, `scripts/tireless-e2e.mjs`.
 
-## Campaign automation (in development)
+## Campaign automation
 A DM policy is shared through the campaign settings snapshot. A missing policy
 defaults to all on. Pending snapshots never inherit a different campaign's
 benefits. The rolls area currently governs automatic Gnomish Cunning on revised
@@ -1231,9 +1231,14 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Reactions | Shield adds 5 AC. Advancing to the next turn refreshes that combatant's reaction and ends Shield. | Check eligibility, spend the slot separately, record other reactions. In manual mode use explicit reset and end buttons. |
 | Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. | Manual dice and add form when off. Damage application, saves, Multiattack, Recharge and rider decisions remain manual. See MONSTER-ACTIONS.md. |
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
+| Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
 
-Resources/rests and movement/visibility are not yet switchable. This rollout
-does not change pre-existing class, inventory bonus or rest calculations.
+The manual checklist resets on reload or change of rest type. It does not issue
+party-rest credits. Hunter choices can be recorded separately; a Wizard cantrip
+swap or Weapon Mastery change that requires a whole rest still asks for explicit
+confirmation of the full rest. Switching modes does not undo completed writes.
+Movement and visibility are not yet switchable. Rest recovery does not control
+resource spending outside rests or equipment bonuses.
 Shared initiative writes require a connection. Each transaction rechecks the
 current policy and applies its change to the latest encounter, not the last
 local snapshot. Tracker HP and character-sheet HP remain separate.
@@ -1244,4 +1249,5 @@ untracked sources of advantage. A failed spell damage write can be retried
 without rolling again. Moving back and forward does not restart a turn.
 Ambiguous healing potion variants require manual resolution.
 Tests: automation.test.ts, initiative-sync.test.ts, item-use.test.ts,
+manual-rest.test.ts, party-rest-manual.test.ts, rest-policy.test.ts,
 rules.test.mjs and scripts/automation-e2e.mjs.

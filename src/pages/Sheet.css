@@ -437,3 +437,10 @@ dialog.sh-breath::backdrop { background: rgba(0,0,0,.6); }
 .sh-breath legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
 .sh-breath .sh-sheet-btns button { white-space: normal; min-height: 44px; }
 @media (min-width: 700px) { dialog.sh-breath { margin: auto; } }
+
+.sh-manual-rest { overflow-wrap: anywhere; }
+.sh-manual-rest label { display: grid; grid-template-columns: 20px minmax(0, 1fr); min-height: 44px; gap: 4px 10px; }
+.sh-manual-rest input[type="checkbox"] { width: 20px; height: 20px; margin: 0; }
+.sh-manual-rest label small { grid-column: 2; }
+.sh-manual-rest > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh-manual-rest button { min-height: 44px; }

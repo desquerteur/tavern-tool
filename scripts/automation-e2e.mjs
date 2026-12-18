@@ -18,11 +18,14 @@ try {
   for (const id of [a, b]) {
     const ruleset = id === a ? "5e-2024" : "5e-2014";
     await request(path(id), dm, { ...campaign, settings: { ruleset } });
+    await request(path(id), { idToken: "owner" }, {
+      ...campaign, settings: { ruleset }, characterRefs: [{ uid: player.localId, characterId: id, name: "Luck" }],
+    });
     await request(sheet(id), { idToken: "owner" }, {
       ownerId: player.localId, campaignId: id, name: "Luck", ruleset, species: id === a ? "Halfling" : "Lightfoot Halfling",
       className: "Rogue", level: 1, abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 10 },
       background: "Acolyte", equipment: [], spells: [], features: [], skillProficiencies: [],
-      savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 1, maxHp: 9, tempHp: 0, exhaustion: 0,
+      savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 1, maxHp: 9, tempHp: 3, exhaustion: 0,
       items: [{ id: "p1", name: "Potion of Healing", qty: id === a ? 3 : 1, category: "gear", srd: "potion-of-healing" }],
     });
   }
@@ -44,7 +47,7 @@ try {
     assert.equal(await switchRolls.isChecked(), choice !== "All off");
     const areaSwitches = wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch");
     const states = await areaSwitches.evaluateAll(nodes => nodes.map(node => node.checked));
-    assert.equal(states.length, 6);
+    assert.equal(states.length, 7);
     if (choice === "rolls") await shot(dmPage, "automation", wizard.getByRole("group", { name: "Automation", exact: true }));
     assert.equal(states.filter(Boolean).length, choice === "rolls" ? 1 : choice === "All on" ? states.length : 0);
     await wizard.locator(".wiz-steps button").nth(5).click();
@@ -110,6 +113,21 @@ try {
   await change("All off", true);
   await manual.waitFor();
   assert.equal(await manual.isChecked(), false);
+  const overview = base + "/campaigns/" + a;
+  const partyRest = dmPage.locator(".camp-rest");
+  await dmPage.goto(overview);
+  const check = partyRest.getByRole("checkbox", { name: "Luck" });
+  await check.check();
+  const link = partyRest.getByRole("link", { name: "Open sheet" });
+  assert.equal(await link.getAttribute("href"), "/sheet/" + player.localId + "/" + a);
+  await partyRest.getByRole("button", { name: "Long rest" }).click();
+  assert.equal(await check.isChecked(), false);
+  await check.check();
+  await shot(dmPage, "manual-party-rest", partyRest);
+  await dmPage.reload();
+  await check.waitFor();
+  assert.equal(await check.isChecked(), false);
+  assert.equal(Number((await request(sheet(a), player)).currentHp.integerValue), 1);
   await setupFight();
   assert.equal(await panel.count(), 0);
   await fighter.locator(".dmg").click();
@@ -132,6 +150,9 @@ try {
   assert.equal(await manual.isChecked(), false);
   await change("All on", false);
   await automatic.waitFor();
+  await dmPage.goto(overview);
+  await partyRest.getByRole("button", { name: "Long rest" }).waitFor();
+  assert.equal(await partyRest.getByRole("checkbox").count(), 0);
   await setupFight();
   await monster(true);
   await fighter.locator(".reaction-shield").click();
@@ -187,6 +208,44 @@ try {
   }
   const savedFight = await request(encounter, player);
   assert.equal(Number(savedFight.combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 3);
+  // Turn off only recovery, not roll assists, and leave the other campaign alone.
+  const manualRecovery = async id => {
+    await dmPage.goto(base + "/campaigns/" + id + "?setup=1&step=3");
+    const recovery = wizard.getByRole("switch", { name: "Rest recovery" });
+    await recovery.waitFor();
+    assert(await recovery.isChecked());
+    await recovery.uncheck();
+    assert(await switchRolls.isChecked());
+    await wizard.locator(".wiz-steps button").nth(5).click();
+    await wizard.getByRole("button", { name: "Save", exact: true }).click();
+    await wizard.getByRole("button", { name: "Done", exact: true }).waitFor();
+    const policy = (await request(path(id), player)).settings.mapValue.fields.automation.mapValue.fields;
+    assert.equal(policy.defaultOn.booleanValue, true);
+    assert.equal(policy.overrides.mapValue.fields.resources.booleanValue, false);
+    await open(id);
+    await automatic.waitFor();
+    await page.locator("button.sh-rest").filter({ hasText: "Long rest" }).click();
+    const dialog = page.getByRole("dialog", { name: "Manual long rest" });
+    const choices = dialog.getByRole("group", { name: "Manual recovery" });
+    await choices.waitFor();
+    const apply = dialog.getByRole("button", { name: "Apply selected", exact: true });
+    assert(await apply.isDisabled());
+    assert.equal(await choices.locator("input:checked").count(), 0);
+    const before = await request(sheet(id), player);
+    assert.equal(Number(before.currentHp.integerValue), 6);
+    assert.equal(Number(before.tempHp.integerValue), 3);
+    await choices.getByRole("checkbox", { name: /Hit points 6 → 9/ }).check();
+    assert.equal(await choices.locator("input:checked").count(), 1);
+    await shot(page, id === a ? "manual-2024" : "manual-2014", choices);
+    await apply.click();
+    await dialog.waitFor({ state: "hidden" });
+    const after = await request(sheet(id), player);
+    assert.equal(Number(after.currentHp.integerValue), 9);
+    assert.equal(Number(after.tempHp.integerValue), 3, "unchecked temporary HP must remain");
+  };
+  await manualRecovery(a);
+  assert.equal((await request(path(b), player)).settings.mapValue.fields.automation, undefined);
+  await manualRecovery(b);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {

@@ -58,7 +58,7 @@ function AutomationControls({ value, onChange }: { value?: Automation; onChange:
     reactions: tr("Reaktionen", "Reactions"),
     monsters: tr("Monsteraktionen", "Monster actions"),
     items: tr("Gegenstandseffekte", "Item effects"),
-    resources: tr("Ressourcen und Rasten", "Resources and rests"),
+    resources: tr("Erholung bei Rasten", "Rest recovery"),
     movement: tr("Bewegung und Sicht", "Movement and visibility"),
   };
   const count = VISIBLE_AREAS.filter(key => enabled(value, key)).length;

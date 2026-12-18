@@ -47,6 +47,7 @@ test("sheet automation never leaks permissions across campaigns or uses pending 
 test("the wizard exposes only integrated areas and preserves hidden policy choices", () => {
   assert(VISIBLE_AREAS.includes("rolls"));
   assert.equal(new Set(VISIBLE_AREAS).size, VISIBLE_AREAS.length);
+  assert(VISIBLE_AREAS.includes("resources"));
   assert(!VISIBLE_AREAS.includes("movement"));
   const edited = setArea(setArea(undefined, "items", false), "rolls", false);
   assert.equal(enabled(edited, "items"), false);

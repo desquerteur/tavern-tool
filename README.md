@@ -23,8 +23,13 @@ attribution continue to apply.
 Design decision, rollout in progress: automate every supported rule that can be
 resolved from known information. Each campaign defaults to maximum automation.
 The DM can choose all on, all off, or individual areas: roll benefits and rerolls, damage and targeting,
-conditions, reactions, monster actions, item effects, resources and rests, movement and
-visibility. All off includes future areas unless the DM opts back in.
+conditions, reactions, monster actions, item effects and rest recovery.
+All off includes future areas unless the DM opts back in. Movement and visibility
+are planned, not selectable yet.
+
+Under **Rest & play**, turn off **Rest recovery** to replace group updates
+with a temporary DM checklist. On a sheet, select the effects to apply;
+none are checked by default. This does not grant permission to start rests.
 
 Store this policy in campaign settings, not on characters or devices. Existing
 campaigns need no migration. Consult the current policy before applying effects;

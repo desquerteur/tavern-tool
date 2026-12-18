@@ -2,7 +2,7 @@
 export const AREAS = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources", "movement"] as const;
 export type AutomationArea = typeof AREAS[number];
 // Expose an area only after its automatic and manual paths are connected.
-export const VISIBLE_AREAS: readonly AutomationArea[] = ["rolls", "damage", "conditions", "reactions", "monsters", "items"];
+export const VISIBLE_AREAS: readonly AutomationArea[] = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources"];
 
 export interface Automation {
   defaultOn: boolean;

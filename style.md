@@ -694,7 +694,7 @@ role=status line above the list: gold 1px border and text, deep background,
 automation off, a single muted 13px line explains the manual mode instead.
 
 ## Combat reactions
-Reaction controls sit in the tracker card below conditions as one wrapping row
+Reaction controls sit in the tracker card above conditions as one wrapping row
 (6px gap) of 34px pill buttons (13px). The state pill has an --ok border when the
 reaction is ready and a muted --line border once used. An active Shield shows a
 parchment pill with the effective AC. The Shield button is gold-outlined; its
@@ -723,3 +723,9 @@ uses the primary style and aria-pressed. Checklist entries wrap at 14px with
 1.5 line spacing and a 20px indent. Each party member gets a wrapping row
 separated by the existing line color. Both the label with a 20px checkbox
 and the sheet link have 44px tap targets. Ticks are local, not saved.
+
+## Manual sheet recovery
+Use the existing tall sheet and recovery fieldset. Each 44px label has a 20px
+checkbox, a 10px gap and a wrapping before/after description. Place muted
+dependency hints beneath the text with 4px spacing. Bulk selection buttons
+wrap with an 8px gap and keep 44px touch targets. No effects start selected.
