@@ -23,7 +23,7 @@ try {
       className: "Rogue", level: 1, abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 10 },
       background: "Acolyte", equipment: [], spells: [], features: [], skillProficiencies: [],
       savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 1, maxHp: 9, tempHp: 0, exhaustion: 0,
-      items: [{ id: "p1", name: "Potion of Healing", qty: 3, category: "gear", srd: "potion-of-healing" }],
+      items: [{ id: "p1", name: "Potion of Healing", qty: id === a ? 3 : 1, category: "gear", srd: "potion-of-healing" }],
     });
   }
   const open = async id => {
@@ -77,16 +77,17 @@ try {
     if (on) {
       await use.getByLabel("Own roll").fill("5");
       await use.getByRole("button", { name: "Apply", exact: true }).click();
-      await use.getByText("+5 HP.", { exact: true }).waitFor();
+      await page.locator(".sh-toast-detail").filter({ hasText: id === a ? "+5 HP (roll 5)" : "+5 HP (roll 5) · Last one used" }).waitFor();
     } else {
       await use.getByText(/DM turned off/).waitFor();
       assert.equal(await use.getByRole("button", { name: "Drink & roll" }).count(), 0);
       await use.getByRole("button", { name: "Use up one" }).click();
-      await use.getByText(/One used/).waitFor();
+      await page.locator(".sh-toast-detail").filter({ hasText: /One used/ }).waitFor();
     }
     const saved = await request(sheet(id), player);
     assert.equal(Number(saved.currentHp.integerValue), on ? 6 : 1);
-    assert.equal(Number(saved.items.arrayValue.values[0].mapValue.fields.qty.integerValue), id === a && on ? 1 : 2);
+    if (id === b) assert.equal(saved.items.arrayValue.values?.length ?? 0, 0);
+    else assert.equal(Number(saved.items.arrayValue.values[0].mapValue.fields.qty.integerValue), on ? 1 : 2);
   };
   const monster = async on => {
     const box = dmPage.locator(".monster-actions");
