@@ -47,7 +47,7 @@ function resources(c: Source & { level: number }, choice?: TieflingChoice) {
   if (!choice || !Number.isInteger(c.level) || c.level < 3 || c.level > 20) return [];
   const { third, fifth } = TIEFLING_LEGACIES[choice.lineage];
   const prefix = legacy(c) ? "Infernal Legacy" : "Fiendish Legacy";
-  const grants = [{ key: prefix + " 3", spell: third }];
+  const grants: { key: string; spell: typeof third | typeof fifth }[] = [{ key: prefix + " 3", spell: third }];
   if (c.level >= 5) grants.push({ key: prefix + " 5", spell: fifth });
   return grants;
 }
