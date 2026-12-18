@@ -40,7 +40,10 @@ try {
     if (choice === "rolls") await switchRolls.check();
     else await wizard.getByRole("button", { name: choice, exact: true }).click();
     assert.equal(await switchRolls.isChecked(), choice !== "All off");
-    assert.equal(await wizard.getByRole("switch", { name: "Monster actions" }).isChecked(), choice === "All on");
+    const areaSwitches = wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch");
+    const states = await areaSwitches.evaluateAll(nodes => nodes.map(node => node.checked));
+    assert(states.length > 0);
+    assert.equal(states.filter(Boolean).length, choice === "rolls" ? 1 : choice === "All on" ? states.length : 0);
     await wizard.locator(".wiz-steps button").nth(5).click();
     await wizard.getByRole("button", { name: "Save", exact: true }).click();
     await wizard.getByRole("button", { name: "Done", exact: true }).waitFor();

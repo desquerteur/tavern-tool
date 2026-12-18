@@ -636,7 +636,7 @@ deep-background helper panel with 10px corners, 10px/12px padding and a
 The result notice shows the replaced die and replacement, not a second roll.
 
 ## Campaign automation
-The rest and progression step groups the seven automation switches in a single
+The rest and progression step groups the available automation switches in a single
 wizard fieldset (8px gap). Two wrapping, equal-width preset buttons use the
 existing choice row (6px gap, 120px basis). Each labelled switch uses the
 standard wizard toggle. The live count conveys mixed states without color.

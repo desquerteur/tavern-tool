@@ -1,4 +1,4 @@
-import { AREAS, enabled, setAll, setArea, type Automation, type AutomationArea } from "../lib/automation";
+import { VISIBLE_AREAS, enabled, setAll, setArea, type Automation, type AutomationArea } from "../lib/automation";
 import { formatLocale, tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { RULESETS, normalizeRuleset, useRules } from "../rules";
@@ -57,18 +57,19 @@ function AutomationControls({ value, onChange }: { value?: Automation; onChange:
     conditions: tr("Zustände", "Conditions"),
     reactions: tr("Reaktionen", "Reactions"),
     monsters: tr("Monsteraktionen", "Monster actions"),
+    items: tr("Gegenstandseffekte", "Item effects"),
     resources: tr("Ressourcen und Rasten", "Resources and rests"),
     movement: tr("Bewegung und Sicht", "Movement and visibility"),
   };
-  const count = AREAS.filter(key => enabled(value, key)).length;
+  const count = VISIBLE_AREAS.filter(key => enabled(value, key)).length;
   return (
     <Field label={tr("Automatisierung", "Automation")}>
-      <small aria-live="polite">{count}/{AREAS.length} {tr("Bereiche aktiv. Gilt für künftige Aktionen der ganzen Gruppe.", "areas on. Applies to future actions for the entire party.")}</small>
+      <small aria-live="polite">{count}/{VISIBLE_AREAS.length} {tr("Bereiche aktiv. Gilt für künftige Aktionen der ganzen Gruppe.", "areas on. Applies to future actions for the entire party.")}</small>
       <div className="wiz-choice">
         <button type="button" onClick={() => onChange(setAll(true))}>{tr("Alle an", "All on")}</button>
         <button type="button" onClick={() => onChange(setAll(false))}>{tr("Alle aus", "All off")}</button>
       </div>
-      {AREAS.map(key => <Toggle key={key} label={labels[key]} checked={enabled(value, key)}
+      {VISIBLE_AREAS.map(key => <Toggle key={key} label={labels[key]} checked={enabled(value, key)}
         onChange={on => onChange(setArea(value, key, on))} />)}
     </Field>
   );

@@ -1222,6 +1222,5 @@ defaults to all on. Pending snapshots never inherit a different campaign's
 benefits. The rolls area currently governs automatic Gnomish Cunning on revised
 mental saves and Halfling Luck on supported sheet rolls. With automation off,
 the player may explicitly choose the Gnome save with advantage or opt into a
-single upcoming Halfling reroll. Solo Luck remains opt-in. The other categories
-are not yet connected; do not treat these controls as a complete manual mode.
+single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected categories are shown; do not treat these controls as a complete manual mode.
 Tests: automation.test.ts, rules.test.mjs and scripts/automation-e2e.mjs.
