@@ -1,3 +1,4 @@
+import { effectiveAc } from "../rules/reactions";
 import { tr } from "../i18n/locale";
 import { afterHpChange, type Ruleset } from "./conditionPlay";
 import type { Encounter } from "./initiativeSync";
@@ -11,6 +12,8 @@ import type { Combatant } from "./types";
 export interface GroupHit {
   id: string;
   amount: number;
+  /** Attack rolls only. An intervening Shield requires the DM to review the hit again. */
+  expectedAc?: number;
 }
 
 export interface GroupDamageChange {
@@ -55,10 +58,15 @@ export function groupDamageResult(latest: Encounter, hits: readonly GroupHit[], 
     amounts.set(hit.id, hit.amount);
   }
 
-  for (const id of amounts.keys()) {
+  for (const hit of hits) {
+    const id = hit.id;
     const matches = latest.combatants.filter(c => c?.id === id);
     if (matches.length === 0) throw new Error(tr("Ein Ziel ist nicht mehr in der Begegnung.", "A target is no longer in the encounter."));
     if (matches.length > 1) throw new Error(tr("Ziel ist mehrdeutig.", "Target is ambiguous."));
+    if ("expectedAc" in hit && effectiveAc(matches[0]) !== hit.expectedAc) {
+      throw new Error(tr("Die Rüstungsklasse hat sich geändert. Prüfe den Treffer erneut.",
+        "Armor Class changed. Review the hit again."));
+    }
     if (!validHp(matches[0].hp)) {
       throw new Error(tr(`${matches[0].name}: TP nicht verfügbar.`, `${matches[0].name}: HP unavailable.`));
     }

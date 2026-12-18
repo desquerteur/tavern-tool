@@ -729,3 +729,18 @@ Use the existing tall sheet and recovery fieldset. Each 44px label has a 20px
 checkbox, a 10px gap and a wrapping before/after description. Place muted
 dependency hints beneath the text with 4px spacing. Bulk selection buttons
 wrap with an 8px gap and keep 44px touch targets. No effects start selected.
+
+## Combat damage confirmation
+Keep the monster target and rolled hit together on a surface-2 panel with
+10px corners, 10px × 12px padding and 8px spacing. Hit choices wrap with a
+6px gap. Keep chips and the confirm button at least 44px tall. Show changed
+AC in gold and replace the button with an explicit success message in the
+existing ok color after the write. Never communicate hit/miss by color alone.
+
+## Area spells
+Use the tracker’s six-column add form, a full-width target list with 10px
+corners, and 20px checkboxes in 40px labels. Selected rows use surface-2.
+Wrap save inputs with 8px spacing. Display the shared damage roll once in
+a 14px result panel with 10px × 12px padding, then separate each target
+with a muted line. Use 40px choice chips with bold text and accent outline
+for the selected result; keep HP changes and the confirm action explicit.

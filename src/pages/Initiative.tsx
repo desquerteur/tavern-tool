@@ -1,3 +1,5 @@
+import { AreaDamagePanel } from "../components/AreaDamagePanel";
+import { groupDamageResult, type GroupHit } from "../lib/groupDamage";
 import { SpellDamagePanel } from "../components/SpellDamagePanel";
 import MonsterActions from "../components/MonsterActions";
 import { ReactionControls } from "../components/ReactionControls";
@@ -133,6 +135,20 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
     return saved;
   };
 
+  const damageEnabled = isDm && enabled(automation, "damage");
+  const applyHits = async (hits: GroupHit[]) => {
+    if (!damageEnabled) return false;
+    let message = "";
+    const saved = await update(latest => {
+      const result = groupDamageResult(latest, hits, edition, auto);
+      message = result.changes.map(({ name, before, after, added }) =>
+        `${name}: ${before} → ${after}` + (added.length ? " · " + added.map(x => term(x)).join(", ") : "")).join("; ");
+      return result.encounter;
+    });
+    if (saved) setNotice({ campaignId, text: message });
+    return saved;
+  };
+
   const root = useRef<HTMLDivElement>(null);
 
   const step = (dir: 1 | -1) => {
@@ -167,12 +183,19 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
       {isDm && <details className="card add-card">
         <summary>{tr("Monsteraktionen", "Monster actions")}</summary>
-        <MonsterActions conditionsEnabled={auto} edition={edition} automation={enabled(automation, "monsters")} targets={targets}
+        <MonsterActions key={JSON.stringify([campaignId, edition, auto, damageEnabled, enabled(automation, "monsters")])}
+          onApply={damageEnabled && enabled(automation, "monsters")
+            ? (id, amount) => applyHits([{ id, amount, expectedAc: targets.find(c => c.id === id)?.ac }])
+            : undefined}
+          conditionsEnabled={auto} edition={edition} automation={enabled(automation, "monsters")} targets={targets}
           campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
       </details>}
-      {isDm && enabled(automation, "damage") && state.combatants.length > 0 &&
+      {damageEnabled && state.combatants.length > 0 &&
         <SpellDamagePanel conditionsEnabled={auto} combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
           onApply={(id, amount) => changeHp(id, -amount)} />}
+      {damageEnabled && state.combatants.length > 0 &&
+        <AreaDamagePanel key={JSON.stringify([campaignId, edition, auto])} conditionsEnabled={auto}
+          combatants={targets} ruleset={edition} campaignId={campaignId} onApply={applyHits} />}
       {state.combatants.length === 0 && <p className="card empty">{tr("Noch keine Teilnehmer.", "No combatants yet.")}</p>}
       {state.combatants.map((c, i) => (
         <Row key={c.id} c={c} active={i === state.turn} auto={auto} ruleset={edition} reaction={reaction} round={state.round} onHp={delta => changeHp(c.id, delta)}

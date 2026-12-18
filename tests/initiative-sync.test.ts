@@ -46,3 +46,14 @@ test("group damage reconciles all targets on one snapshot or saves none", async 
   assert(next.combatants[0].conditions.includes("Unconscious"));
   assert.deepEqual(latest.combatants.map(c => c.hp), [4, 7]);
 });
+
+test("Shield cast during a monster damage write invalidates the displayed hit, not the next confirmation", async () => {
+  const { applyGroupDamage } = await import("../src/lib/groupDamage.ts");
+  const { castShield } = await import("../src/rules/reactions.ts");
+  const shielded = castShield({ ...player, ac: 14 }, { round: 1, mode: "auto" });
+  const latest = { ...shown, combatants: [shielded] };
+  const attack = (expectedAc: number) => applyGroupDamage(latest, [{ id: "p", amount: 4, expectedAc }], "5e-2024", true);
+  assert.throws(() => attack(14));
+  assert.equal(attack(19).combatants[0].hp, 4);
+  assert.equal(latest.combatants[0].hp, 8);
+});

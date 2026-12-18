@@ -1226,10 +1226,10 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 
 | Switch | Automatic path | Manual work |
 | --- | --- | --- |
-| Damage and targeting | DM resolves Fire Bolt, Ray of Frost, Chill Touch, Shocking Grasp, Sacred Flame, Guiding Bolt or Inflict Wounds against one tracker target, then confirms HP damage. | Supply level, bonuses and defenses, pay on sheet, handle riders and other spells. With the switch off use the dice and HP controls. |
+| Damage and targeting | DM resolves Fire Bolt, Ray of Frost, Chill Touch, Shocking Grasp, Sacred Flame, Guiding Bolt or Inflict Wounds against one tracker target, then confirms HP damage. Fireball and Lightning Bolt share one damage roll across explicitly selected targets. | Supply level, bonuses and defenses, pay on sheet, handle riders and other spells. With the switch off use the dice and HP controls. |
 | Conditions | A player falling to zero gains Unconscious and Prone. Healing removes Unconscious, not Prone. Derived conditions and reminders follow the edition. | Chips remain editable. Durations, immunities, source tracking, instant death and death saves are not resolved by the tracker. |
 | Reactions | Shield adds 5 AC. Advancing to the next turn refreshes that combatant's reaction and ends Shield. | Check eligibility, spend the slot separately, record other reactions. In manual mode use explicit reset and end buttons. |
-| Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. | Manual dice and add form when off. Damage application, saves, Multiattack, Recharge and rider decisions remain manual. See MONSTER-ACTIONS.md. |
+| Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. With damage enabled, confirm a hit and apply its rolled damage to one tracker target. | Manual dice and add form when off. Saves, Multiattack, Recharge and rider decisions remain manual. See MONSTER-ACTIONS.md. |
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
 
@@ -1247,7 +1247,12 @@ modes. Confirm distance before counting close-range critical hits against
 Paralyzed or Unconscious targets. Manually check sight ranges and any
 untracked sources of advantage. A failed spell damage write can be retried
 without rolling again. Moving back and forward does not restart a turn.
+Area targets are selected by the DM, not inferred from tokens. Resolve each
+Dexterity save separately and review adjustments before applying damage.
+The tracker writes the entire group together or none of it if a target is
+missing. Spell slots, cover, friendly fire decisions and sheet HP remain manual.
 Ambiguous healing potion variants require manual resolution.
 Tests: automation.test.ts, initiative-sync.test.ts, item-use.test.ts,
+area-damage.test.ts, group-damage.test.ts, monster-apply.test.ts,
 manual-rest.test.ts, party-rest-manual.test.ts, rest-policy.test.ts,
 rules.test.mjs and scripts/automation-e2e.mjs.

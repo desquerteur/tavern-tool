@@ -130,6 +130,7 @@ try {
   assert.equal(Number((await request(sheet(a), player)).currentHp.integerValue), 1);
   await setupFight();
   assert.equal(await panel.count(), 0);
+  assert.equal(await dmPage.getByTestId("area-damage").count(), 0);
   await fighter.locator(".dmg").click();
   await fighter.locator(".hp-info").getByText(/0 \/ 10/).waitFor();
   assert.equal(await fighter.locator(".conditions .chip").count(), 0);
@@ -198,7 +199,7 @@ try {
   await potion(b, true);
   await page.goto(tracker);
   await page.locator(".combatant.player").first().waitFor();
-  assert.equal(await page.locator(".monster-actions, .spell-damage").count(), 0);
+  assert.equal(await page.locator('.monster-actions, .spell-damage, [data-testid="area-damage"]').count(), 0);
   const playerRow = page.locator(".combatant.player").first();
   await playerRow.locator(".hp-info").getByText(/1 \/ 10/).waitFor();
   await Promise.all([playerRow.locator(".heal").click(), fighter.locator(".heal").click()]);
@@ -285,6 +286,67 @@ try {
   const result = await request(sheet(landId), player);
   assert.equal(result.landTerrain.stringValue, "Polar");
   assert.equal(Number(result.currentHp.integerValue), 20);
+  // One shared damage roll, two explicit targets and one atomic tracker update.
+  const areaFight = { turn: 0, round: 1, combatants: [
+    { id: "p", name: "Scout", hp: 100, maxHp: 100, initiative: 19, isPlayer: true, conditions: [], ac: 15 },
+    { id: "m", name: "Owl", hp: 100, maxHp: 100, initiative: 10, isPlayer: false, conditions: [], ac: 1 },
+  ] };
+  await request(encounter, dm, areaFight);
+  await dmPage.goto(tracker);
+  const area = dmPage.getByTestId("area-damage");
+  const field = name => area.getByTestId("area-" + name);
+  await area.locator("summary").click();
+  await field("spell").selectOption("Fireball");
+  await field("slot").selectOption("3");
+  await field("dc").fill("15");
+  for (const id of ["p", "m"]) await field("pick-" + id).check();
+  await field("bonus-p").fill("2");
+  await field("roll").click();
+  await field("result").waitFor();
+  const total = Number((await field("damage-total").innerText()).match(/=\s*(\d+)/)?.[1]);
+  assert(total >= 8 && total <= 48);
+  assert.match(await field("row-p").getAttribute("data-outcome"), /^(fail|success)$/);
+  await field("outcome-p-fail").click();
+  await field("outcome-m-success").click();
+  await field("modifier-m").selectOption("resistant");
+  assert.equal(Number(await field("row-p").getAttribute("data-amount")), total);
+  assert.equal(Number(await field("row-m").getAttribute("data-amount")), Math.floor(total / 4));
+  await shot(dmPage, "area-damage", field("result"));
+  await request(encounter, dm, { ...areaFight, combatants: areaFight.combatants.slice(0, 1) });
+  await field("blocked").waitFor();
+  assert(await field("apply").isDisabled());
+  assert.equal(Number((await request(encounter, player)).combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 100);
+  await request(encounter, dm, areaFight);
+  await field("blocked").waitFor({ state: "hidden" });
+  await field("apply").click();
+  await area.locator('[data-testid="area-apply"][data-state="applied"]').waitFor();
+  const trackerHp = async () => (await request(encounter, player)).combatants.arrayValue.values
+    .map(row => Number(row.mapValue.fields.hp.integerValue));
+  assert.deepEqual(await trackerHp(), [100 - total, 100 - Math.floor(total / 4)]);
+  // A low AC keeps this exercise short; a natural 1 is still a real miss, never free damage.
+  await area.locator("summary").click();
+  await monsterSummary.click();
+  const attacks = dmPage.locator(".monster-actions");
+  await attacks.getByRole("searchbox").fill("Wolf");
+  await attacks.locator(".monster-matches strong").getByText("Wolf", { exact: true }).click();
+  await options.locator("label").filter({ hasText: /^Target/ }).locator("select").selectOption("m");
+  const applyHit = attacks.locator(".monster-apply-button");
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await attacks.locator(".monster-attack button[data-attack]").first().click();
+    await attacks.locator(".monster-apply").waitFor();
+    if (await applyHit.count()) break;
+    assert.equal(await attacks.locator(".monster-apply-blocked").getAttribute("data-blocked"), "miss");
+  }
+  const amount = Number((await applyHit.innerText()).match(/apply (\d+) damage to Owl/i)?.[1]);
+  assert(amount > 0);
+  await attacks.locator('[data-decision="miss"]').click();
+  assert.equal(await applyHit.count(), 0);
+  await attacks.locator('[data-decision="hit"]').click();
+  await shot(dmPage, "monster-confirm", attacks.locator(".monster-apply"));
+  await applyHit.click();
+  await attacks.locator(".monster-apply-done").waitFor();
+  assert.equal(await applyHit.count(), 0);
+  assert.deepEqual(await trackerHp(), [100 - total, 100 - Math.floor(total / 4) - amount]);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {
