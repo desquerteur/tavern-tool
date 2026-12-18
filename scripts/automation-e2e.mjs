@@ -145,7 +145,7 @@ try {
   await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
   await panel.getByLabel("Character level").fill("5");
   await panel.getByLabel("Spell attack bonus").fill("6");
-  await panel.getByLabel("Target", { exact: true }).selectOption("p");
+  await panel.locator("label").filter({ hasText: /^Target/ }).locator("select").selectOption("p");
   await panel.getByRole("button", { name: /Roll Fire Bolt/ }).click();
   await panel.getByRole("radio", { name: "Hit", exact: true }).click();
   await panel.getByRole("button", { name: /Apply .* damage to Scout/ }).click();
