@@ -22,10 +22,11 @@ export interface RestState {
   concentration?: string;
   usesUsed?: Record<string, number>;
   exhaustion?: number;
+  inspiration?: boolean;
 }
 
 export type ManualRestItemId = "hp" | "tempHp" | "deathSaves" | "hitDice" | "slots" | "casts"
-  | "concentration" | "features" | "spellGrants" | "exhaustion";
+  | "concentration" | "features" | "spellGrants" | "exhaustion" | "inspiration";
 
 export interface CounterChange { key: string; from: number; to: number }
 
@@ -39,7 +40,7 @@ export interface ManualRestItem {
   counters?: CounterChange[];
 }
 
-const ORDER: ManualRestItemId[] = ["hp", "tempHp", "deathSaves", "hitDice", "slots", "casts", "concentration", "features", "spellGrants", "exhaustion"];
+const ORDER: ManualRestItemId[] = ["hp", "tempHp", "deathSaves", "hitDice", "slots", "casts", "concentration", "features", "spellGrants", "exhaustion", "inspiration"];
 const MAGIC: ManualRestItemId[] = ["slots", "casts", "concentration"];
 const GRANTS = ["Magic Initiate", "Versatile: Magic Initiate", "Magic Initiate: Cleric", "Magic Initiate: Druid", "Magic Initiate: Wizard"];
 const CIRCLE = ["lr:circle-slots", "lr:circle-spell"];
@@ -111,6 +112,10 @@ export function manualRestItems(current: RestState, auto: Partial<RestState>): M
   }
   if (auto.exhaustion !== undefined && auto.exhaustion !== (current.exhaustion ?? 0)) {
     items.push({ id: "exhaustion", patch: { exhaustion: auto.exhaustion }, requires: [], from: current.exhaustion ?? 0, to: auto.exhaustion });
+  }
+  // Human Resourceful (resourcefulRest): only ever a grant, offered as its own choice.
+  if (auto.inspiration === true && current.inspiration !== true) {
+    items.push({ id: "inspiration", patch: { inspiration: true }, requires: [] });
   }
   return items.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 }

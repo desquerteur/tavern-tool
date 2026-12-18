@@ -31,6 +31,8 @@ function itemLabel(item: ManualRestItem, name: (key: string) => string): string 
     case "features": return tr("Fähigkeiten erneuern: ", "Refresh features: ") + counterList(item, name);
     case "spellGrants": return tr("Zauber aus Talenten erneuern: ", "Refresh feat spells: ") + counterList(item, name);
     case "exhaustion": return tr(`Erschöpfung ${item.from} → ${item.to}`, `Exhaustion ${item.from} → ${item.to}`);
+    case "inspiration": return tr("Heldische Inspiration (Heroic Inspiration) erhalten · Einfallsreich (Resourceful)",
+      "Gain Heroic Inspiration · Resourceful");
   }
 }
 

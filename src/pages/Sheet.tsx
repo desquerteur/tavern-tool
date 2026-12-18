@@ -11,6 +11,7 @@ import { WizardRest } from "./WizardRest";
 import { ManualRestChecklist } from "./ManualRest";
 import { manualRestItems, manualRestPatch, type ManualRestItem, type ManualRestItemId } from "../lib/manualRest";
 import { restRecovery } from "../lib/restPolicy";
+import { resourcefulRest } from "../rules/resourceful";
 import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
 import { powerDescription, powerFor, powerTitle } from "../rules/classPower";
 import { potentEffect, strikeEffect } from "../rules/powerEffects";
@@ -1092,7 +1093,8 @@ export default function Sheet() {
   const restText = tr(
     `Dauer: ${longLabel}. Du erhältst ${longRestHp === "all" ? "alle Trefferpunkte" : "bis zur Hälfte deiner maximalen Trefferpunkte"}, ${longRestHitDice === "all" ? "alle Trefferwürfel" : "die Hälfte deiner Trefferwürfel"} und alle Zauberplätze zurück. Temporäre Trefferpunkte und Konzentration enden.`,
     `Duration: ${longLabel}. Recover ${longRestHp === "all" ? "all hit points" : "up to half your maximum hit points"}, ${longRestHitDice === "all" ? "all Hit Dice" : "half your Hit Dice"} and all spell slots. Temporary hit points and concentration end.`,
-  );
+  ) + (resourcefulRest(c).inspiration ? tr(" Einfallsreich (Resourceful): Du erhältst Heldische Inspiration (Heroic Inspiration).",
+    " Resourceful: you gain Heroic Inspiration.") : "");
   // Weapon Mastery and Wizard swaps need at least cleared slots, casts and concentration in the same
   // write (firestore.rules masteryWrite, wizardRestWrite); this route saves them with the full rest.
   const fullRestText = resourcesAuto ? restText : tr(
@@ -1108,6 +1110,8 @@ export default function Sheet() {
       ...(current.progression ? mixedDiceRest(current, R, longRestHitDice)
         : { hitDiceUsed: Math.max(0, Math.min(current.level, current.hitDiceUsed ?? 0) - regain) }), deathSaves: { success: 0, fail: 0 },
       exhaustion: Math.max(0, fatigue - 1),
+      // SRD 5.2.1 Human Resourceful; the key is omitted when already held (special rest writes too).
+      ...resourcefulRest(current),
     };
   };
   // Read the latest counters before a whole-map reset so an unrelated concurrent edit survives.

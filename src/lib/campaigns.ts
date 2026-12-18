@@ -3,6 +3,7 @@ import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import { validCustomSheet } from "../rules/customBackground";
 import { revisedLandTrack } from "../rules/druidLand";
+import { resourcefulRest } from "../rules/resourceful";
 import { getRules, getRuleset, loadRules, meetsMulticlass } from "../rules";
 import { BACKGROUNDS_2014, CLASSES_2014, RACES_2014 } from "../rules/2014/data";
 import { MULTICLASS_REQ } from "../rules/common";
@@ -859,6 +860,8 @@ export function manualRestSteps(s: CampaignSettings, kind: "short" | "long"): st
       ? tr("Erschöpfung (Exhaustion) um 1 Stufe senken, wenn der Charakter gegessen und getrunken hat.",
         "Lower Exhaustion by 1 level if the character has had food and drink.")
       : tr("Erschöpfung (Exhaustion) um 1 Stufe senken.", "Lower Exhaustion by 1 level."),
+    ...(old ? [] : [tr("Einfallsreich (Resourceful, Mensch): Heldische Inspiration (Heroic Inspiration) erhalten, falls noch nicht vorhanden.",
+      "Resourceful (Human): gain Heroic Inspiration if not already held.")]),
   ];
 }
 
@@ -909,6 +912,8 @@ export async function restParty(c: CampaignDoc, kind: "short" | "long") {
             patch.hitDiceUsed = rest.longRestHitDice === "all" ? 0 : Math.max(0, used - Math.max(1, Math.floor(ch.level / 2)));
           }
           if (fatigue > 0) patch.exhaustion = fatigue - 1;
+          // SRD 5.2.1 Human Resourceful; omitted when already held.
+          Object.assign(patch, resourcefulRest(ch));
         }
         tx.update(cRef, patch);
       });

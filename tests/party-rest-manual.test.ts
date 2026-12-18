@@ -150,3 +150,34 @@ test("manual rest checklists differ for short and long rests and follow the camp
     assert.match(de, /Zauberplätze/);
   } finally { localeStore.choose(previous); }
 });
+
+test("a DM long rest grants revised Humans Heroic Inspiration; short rests, 2014 and other species do not", async () => {
+  seed();
+  db.docs.set("users/u2/characters/2", { ...sheet("2", "Tamsin"), species: "Elf" });
+  assert.deepEqual(await api.restParty(camp(), "short"), []);
+  assert.equal("inspiration" in (db.writes.get("users/u1/characters/1") ?? {}), false);
+  db.writes.clear();
+  assert.deepEqual(await api.restParty(camp(), "long"), []);
+  assert.equal(db.writes.get("users/u1/characters/1")?.inspiration, true);
+  assert.equal("inspiration" in (db.writes.get("users/u2/characters/2") ?? {}), false);
+
+  // Already held: the key stays out of the write.
+  seed();
+  db.docs.set("users/u1/characters/1", { ...sheet("1", "Rin"), inspiration: true });
+  db.docs.set("users/u2/characters/2", { ...sheet("2", "Tamsin"), ruleset: "5e-2014" });
+  assert.deepEqual(await api.restParty(camp(), "long"), []);
+  assert.equal("inspiration" in (db.writes.get("users/u1/characters/1") ?? {}), false);
+  assert.equal("inspiration" in (db.writes.get("users/u2/characters/2") ?? {}), false);
+});
+
+test("the DM's manual long rest checklist mentions Resourceful", () => {
+  const previous = localeStore.get();
+  try {
+    localeStore.choose("en");
+    assert.match(api.manualRestSteps(on, "long").join("\n"), /Resourceful.*Heroic Inspiration/);
+    assert.doesNotMatch(api.manualRestSteps(on, "short").join("\n"), /Heroic Inspiration/);
+    assert.doesNotMatch(api.manualRestSteps({ ...on, ruleset: "5e-2014" }, "long").join("\n"), /Heroic Inspiration/);
+    localeStore.choose("de");
+    assert.match(api.manualRestSteps(on, "long").join("\n"), /Resourceful/);
+  } finally { localeStore.choose(previous); }
+});
