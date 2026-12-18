@@ -661,6 +661,14 @@ primary Roll button of at least 88px. The result box carries a 4px left border:
 ok for a hit or an unknown AC, gold for a Critical Hit, muted for a miss. When the
 campaign turns monster actions off, a gold-bordered note replaces the Roll buttons
 with the printed 1d20 bonus; the full stat block stays in a collapsed details row.
+With condition automation on, the Roll select starts on "Automatic: <mode>" taken
+from the target's conditions; Normal/Advantage/Disadvantage are manual overrides.
+A "Distance to target" select (not given / within 5 ft / beyond 5 ft) joins the
+option row only when a target condition depends on it (Prone, Paralyzed,
+Unconscious); it resets on a new target or monster and is never assumed. Below
+the option row a muted 13px bullet list (18px indent, 1.4 line height) names the
+conditions behind Advantage or Disadvantage; the "hits are Critical Hits" line is
+gold and bold. No new colors, fonts or images.
 
 ## Initiative conditions
 Implied conditions (e.g. Incapacitated from Stunned) appear after the removable

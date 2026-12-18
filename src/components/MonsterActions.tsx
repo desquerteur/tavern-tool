@@ -7,9 +7,11 @@ import type { RollMode } from "../lib/dice";
 import { emitRoll } from "../lib/rollEvents";
 import { srdSource, useSrdSnapshot } from "../lib/useSrdSnapshot";
 import { fmtMod, type Combatant } from "../lib/types";
+import { term } from "../i18n/terms";
 import {
-  monsterAttacks, monsterCombatStats, rollMonsterAttack, toCombatant,
-  type MonsterAttack, type MonsterAttackRoll, type MonsterAutomation, type MonsterSection, type SrdMonster,
+  monsterAttacks, monsterCombatStats, monsterSeesInvisible, rollMonsterAttack, targetAttackPlan, toCombatant,
+  type AttackModeChoice, type MonsterAttack, type MonsterAttackRoll, type MonsterAutomation, type MonsterSection,
+  type SrdMonster, type TargetDistance,
 } from "../lib/monsterActions";
 import type { Ruleset } from "../rules";
 import "./MonsterActions.css";
@@ -45,6 +47,12 @@ const damageText = (attack: MonsterAttack) => attack.damage.filter((d) => !d.whe
   .map((d) => `${d.dice || d.average} ${d.type}${d.when === "advantage" ? tr(" (bei Vorteil)", " (with Advantage)") : ""}`)
   .join(" + ");
 
+const MODE_LABELS: Record<RollMode, () => string> = {
+  normal: () => tr("Normal", "Normal"),
+  adv: () => tr("Vorteil", "Advantage"),
+  dis: () => tr("Nachteil", "Disadvantage"),
+};
+
 export interface MonsterActionsProps {
   edition: Ruleset;
   /**
@@ -53,21 +61,27 @@ export interface MonsterActionsProps {
    */
   automation: MonsterAutomation | boolean;
   campaignId?: string | null;
-  /** Possible targets with a known AC (e.g. the initiative list); without one the DM compares the total. */
-  targets?: Pick<Combatant, "id" | "name" | "ac">[];
+  /**
+   * Possible targets with a known AC (e.g. the initiative list); without one the DM compares the total.
+   * Their conditions drive Advantage, Disadvantage and within-5-ft Critical Hits while conditionsEnabled.
+   */
+  targets?: (Pick<Combatant, "id" | "name" | "ac"> & { conditions?: string[] })[];
+  /** The campaign's "conditions" automation area (conditionsAuto); default true. */
+  conditionsEnabled?: boolean;
   /** Adds the selected monster to the encounter; the button is hidden without it. */
   onAddCombatant?: (combatant: Combatant) => void;
 }
 
 interface LastRoll { attack: MonsterAttack; roll: MonsterAttackRoll; targetName?: string; targetAc?: number }
 
-export default function MonsterActions({ edition, automation, campaignId, targets = [], onAddCombatant }: MonsterActionsProps) {
+export default function MonsterActions({ edition, automation, campaignId, targets = [], conditionsEnabled = true, onAddCombatant }: MonsterActionsProps) {
   const locale = getLocale();
   const source = srdSource(edition, locale);
   const { data: monsters, error } = useSrdSnapshot(edition, locale, loadMonsters);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string>();
-  const [mode, setMode] = useState<RollMode>("normal");
+  const [choice, setChoice] = useState<AttackModeChoice>("auto");
+  const [distance, setDistance] = useState<TargetDistance | "">("");
   const [targetId, setTargetId] = useState("");
   const [hidden, setHidden] = useState(false);
   const [last, setLast] = useState<LastRoll>();
@@ -81,11 +95,25 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const target = withAc.find((t) => t.id === targetId);
   const fmt = (n: number) => n.toLocaleString(formatLocale());
 
-  const select = (m: SrdMonster) => { setSelectedId(m.id); setQuery(""); setLast(undefined); };
+  // The distance is never assumed and belongs to one attacker/target pair: reset it when either changes.
+  const select = (m: SrdMonster) => { setSelectedId(m.id); setQuery(""); setLast(undefined); setDistance(""); };
+  const pickTarget = (id: string) => { setTargetId(id); setDistance(""); };
+  const sees = monster ? monsterSeesInvisible(monster) : false;
+  const planFor = (c: AttackModeChoice) => targetAttackPlan({
+    choice: c, conditions: target?.conditions, ruleset: edition, distance: distance || undefined, conditionsEnabled, seesInvisible: sees,
+  });
+  const plan = planFor(choice);
+  const autoPlan = planFor("auto");
+  const distanceMatters = conditionsEnabled && !!target && (autoPlan.needsDistance || !!distance);
+  const invisibleSeen = conditionsEnabled && sees && !!target?.conditions?.includes("Invisible");
+  const conditionNotes = conditionsEnabled && !!target && (autoPlan.advantage.length > 0 || autoPlan.disadvantage.length > 0
+    || autoPlan.needsDistance || plan.critOnHit || invisibleSeen);
+  const mode = plan.mode;
+  const names = (list: string[]) => list.map((c) => term(c, edition)).join(", ");
 
   const rollAttack = (attack: MonsterAttack) => {
     if (!automatic || !monster) return;
-    const roll = rollMonsterAttack(attack, { mode, targetAc: target?.ac });
+    const roll = rollMonsterAttack(attack, { mode, targetAc: target?.ac, critOnHit: plan.critOnHit });
     const label = `${monster.name}: ${attack.name}`;
     const base = { characterName: monster.name, campaignId: campaignId ?? null, edition, hidden };
     emitRoll({ ...base, result: roll.attack, label, kind: "attack" });
@@ -145,21 +173,43 @@ export default function MonsterActions({ edition, automation, campaignId, target
           {automatic && attacks.length > 0 && (
             <div className="monster-options">
               <label>{tr("Wurf", "Roll")}
-                <select value={mode} onChange={(e) => setMode(e.target.value as RollMode)}>
-                  <option value="normal">{tr("Normal", "Normal")}</option>
-                  <option value="adv">{tr("Vorteil", "Advantage")}</option>
-                  <option value="dis">{tr("Nachteil", "Disadvantage")}</option>
+                <select value={choice} onChange={(e) => setChoice(e.target.value as AttackModeChoice)}>
+                  <option value="auto">{conditionsEnabled
+                    ? tr(`Automatisch: ${MODE_LABELS[autoPlan.mode]()}`, `Automatic: ${MODE_LABELS[autoPlan.mode]()}`)
+                    : MODE_LABELS.normal()}</option>
+                  {(conditionsEnabled ? (["normal", "adv", "dis"] as const) : (["adv", "dis"] as const))
+                    .map((m) => <option key={m} value={m}>{MODE_LABELS[m]()}</option>)}
                 </select>
               </label>
               <label>{tr("Ziel", "Target")}
-                <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                <select value={targetId} onChange={(e) => pickTarget(e.target.value)}>
                   <option value="">{tr("RK unbekannt", "AC unknown")}</option>
                   {withAc.map((t) => <option key={t.id} value={t.id}>{t.name} ({tr("RK", "AC")} {t.ac})</option>)}
                 </select>
               </label>
+              {distanceMatters && (
+                <label>{tr("Abstand zum Ziel", "Distance to target")}
+                  <select value={distance} onChange={(e) => setDistance(e.target.value as TargetDistance | "")}>
+                    <option value="">{tr("Nicht angegeben", "Not given")}</option>
+                    <option value="within5">{tr("Bis 1,5 m (5 ft)", "Within 5 ft")}</option>
+                    <option value="beyond5">{tr("Weiter als 1,5 m (5 ft)", "Beyond 5 ft")}</option>
+                  </select>
+                </label>
+              )}
               {campaignId && <label className="monster-hidden"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
                 {tr("Verdeckt würfeln", "Roll hidden")}</label>}
             </div>
+          )}
+          {automatic && attacks.length > 0 && conditionNotes && (
+            <ul className="monster-conditions" aria-label={tr("Zustände des Ziels", "Target conditions")}>
+              {autoPlan.advantage.length > 0 && <li>{tr("Vorteil durch", "Advantage from")} {names(autoPlan.advantage)}</li>}
+              {autoPlan.disadvantage.length > 0 && <li>{tr("Nachteil durch", "Disadvantage from")} {names(autoPlan.disadvantage)}</li>}
+              {autoPlan.advantage.length > 0 && autoPlan.disadvantage.length > 0 && <li>{tr("Vorteil und Nachteil heben sich auf.", "Advantage and Disadvantage cancel.")}</li>}
+              {!plan.automatic && <li>{tr(`Manuell gewählt: ${MODE_LABELS[plan.mode]()}`, `Manual choice: ${MODE_LABELS[plan.mode]()}`)}</li>}
+              {plan.critOnHit && <li className="monster-crit-note">{tr("Treffer sind Critical Hits (Ziel bis 1,5 m, gelähmt oder bewusstlos).", "Hits are Critical Hits (target within 5 ft, Paralyzed or Unconscious).")}</li>}
+              {autoPlan.needsDistance && <li>{tr("Abstand angeben: Er entscheidet über Liegend und über Critical Hits gegen gelähmte oder bewusstlose Ziele.", "Give the distance: it decides Prone and Critical Hits against Paralyzed or Unconscious targets.")}</li>}
+              {invisibleSeen && <li>{tr("Blindsicht oder Wahrer Blick: Unsichtbar wird nicht angerechnet – prüfe die Reichweite.", "Blindsight or Truesight: Invisible is not counted – check the range.")}</li>}
+            </ul>
           )}
 
           {sections.map((section) => (
@@ -185,6 +235,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
               <strong>{last.attack.name}: {fmt(last.roll.attack.total)}</strong>
               <span>
                 {last.roll.critical ? tr("Kritischer Treffer", "Critical Hit")
+                  : last.roll.criticalIfHit ? tr("Bei Treffer kritisch: Schadenswürfel verdoppeln", "Critical if it hits: double the damage dice")
                   : last.roll.hit === true ? tr(`Treffer gegen ${last.targetName} (RK ${last.targetAc})`, `Hit vs ${last.targetName} (AC ${last.targetAc})`)
                     : last.roll.hit === false ? tr("Verfehlt", "Miss") : tr("Mit der RK des Ziels vergleichen", "Compare with the target's AC")}
               </span>

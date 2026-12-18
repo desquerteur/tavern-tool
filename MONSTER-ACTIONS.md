@@ -25,6 +25,16 @@ initiative manually. An initiative entry is shared even if rolls are hidden.
   "if the attack roll had Advantage" rider only with Advantage. Natural 20 = Critical Hit (dice doubled),
   natural 1 = miss. Alternatives ("or … if used with two hands") and conditional riders (saves, target type)
   are flagged in the result, never rolled.
+- Target conditions (props `targets[].conditions`, `conditionsEnabled` = the campaign's `conditions` area,
+  default true): `targetAttackPlan({ choice, conditions, ruleset, distance, conditionsEnabled, seesInvisible })`
+  gives the roll mode, its sources and `critOnHit`. Advantage against Blinded, Paralyzed, Petrified,
+  Restrained, Stunned, Unconscious (plus implied conditions, e.g. 5.2.1 Unconscious → Prone); Prone needs the
+  DM's explicit distance (within 5 ft Advantage, beyond Disadvantage); Invisible imposes Disadvantage unless
+  the monster has Blindsight/Truesight (`monsterSeesInvisible`, range left to the DM). Advantage and
+  Disadvantage cancel. A hit on a Paralyzed/Unconscious target is a Critical Hit only when the DM chose
+  "within 5 ft" – distance is never assumed; a natural 1 still misses; with unknown AC the result says
+  "critical if it hits" (`criticalIfHit`). A manual Normal/Advantage/Disadvantage choice overrides the
+  automatic mode; with condition automation off only the manual choice counts.
 - Off: no automatic rolls; the panel shows `1d20+bonus` and damage per attack and the full stat block, so the
   DM rolls with the dice tray (manual path stays independent of the switch).
 - Not yet: saving-throw actions (DC/half damage), Multiattack sequencing, Recharge tracking, legendary action

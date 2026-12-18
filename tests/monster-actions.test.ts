@@ -6,7 +6,8 @@ import de2014 from "../src/data/officialSrd/de/monsters-5e-2014.json";
 import de2024 from "../src/data/officialSrd/de/monsters-5e-2024.json";
 import { setAll, setArea } from "../src/lib/automation.ts";
 import {
-  monsterAttacks, monsterCombatStats, monsterAutomation, rollMonsterAttack, toCombatant, type SrdMonster,
+  monsterAttacks, monsterCombatStats, monsterAutomation, monsterSeesInvisible, rollMonsterAttack, targetAttackPlan,
+  toCombatant, type SrdMonster,
 } from "../src/lib/monsterActions.ts";
 
 const find = (data: { monsters: SrdMonster[] }, id: string) => {
@@ -119,6 +120,68 @@ test("automation state distinguishes solo, loading, a switched campaign, on and 
   assert.equal(monsterAutomation("a", "a", setAll(false)), "off");
   assert.equal(monsterAutomation("a", "a", setArea(setAll(true), "monsters", false)), "off");
   assert.equal(monsterAutomation("a", "a", setArea(setAll(false), "monsters", true)), "on");
+});
+
+test("target conditions: Advantage from Paralyzed, distance-bound Prone and crits need an explicit distance", () => {
+  const paralyzed = targetAttackPlan({ conditions: ["Paralyzed"], ruleset: "5e-2014" });
+  assert.deepEqual([paralyzed.mode, paralyzed.advantage, paralyzed.disadvantage, paralyzed.critOnHit, paralyzed.needsDistance],
+    ["adv", ["Paralyzed"], [], false, true]);
+  // Only the DM's explicit "within 5 ft" turns a hit into a Critical Hit; nothing is assumed.
+  assert.equal(targetAttackPlan({ conditions: ["Paralyzed"], ruleset: "5e-2014", distance: "within5" }).critOnHit, true);
+  assert.equal(targetAttackPlan({ conditions: ["Unconscious"], ruleset: "5e-2024", distance: "beyond5" }).critOnHit, false);
+  const prone = targetAttackPlan({ conditions: ["Prone"], ruleset: "5e-2024" });
+  assert.deepEqual([prone.mode, prone.advantage, prone.disadvantage, prone.needsDistance], ["normal", [], [], true]);
+  assert.equal(targetAttackPlan({ conditions: ["Prone"], ruleset: "5e-2024", distance: "within5" }).mode, "adv");
+  assert.equal(targetAttackPlan({ conditions: ["Prone"], ruleset: "5e-2014", distance: "beyond5" }).mode, "dis");
+  // SRD 5.2.1 Unconscious includes Prone: beyond 5 ft Advantage and Disadvantage cancel.
+  const far = targetAttackPlan({ conditions: ["Unconscious"], ruleset: "5e-2024", distance: "beyond5" });
+  assert.deepEqual([far.mode, far.advantage, far.disadvantage], ["normal", ["Unconscious"], ["Prone"]]);
+  const near = targetAttackPlan({ conditions: ["Unconscious"], ruleset: "5e-2024", distance: "within5" });
+  assert.deepEqual([near.mode, near.advantage, near.critOnHit], ["adv", ["Unconscious", "Prone"], true]);
+  const plain = targetAttackPlan({ conditions: ["Poisoned"], ruleset: "5e-2014" });
+  assert.deepEqual([plain.mode, plain.needsDistance, plain.critOnHit], ["normal", false, false]);
+  assert.equal(targetAttackPlan({ ruleset: "5e-2014" }).mode, "normal");
+});
+
+test("Invisible targets impose Disadvantage unless the monster has Blindsight or Truesight", () => {
+  assert.equal(targetAttackPlan({ conditions: ["Invisible"], ruleset: "5e-2014" }).mode, "dis");
+  const sees = targetAttackPlan({ conditions: ["Invisible"], ruleset: "5e-2014", seesInvisible: true });
+  assert.deepEqual([sees.mode, sees.disadvantage], ["normal", []]);
+  assert.equal(targetAttackPlan({ conditions: ["Invisible", "Restrained"], ruleset: "5e-2024" }).mode, "normal");
+  for (const data of [en2014, en2024, de2014, de2024] as { edition: string; monsters: SrdMonster[] }[]) {
+    assert.equal(monsterSeesInvisible(find(data, "lich")), true, `${data.edition} lich`);
+    // Darkvision does not see Invisible creatures; spell names in a spell list are not senses.
+    assert.equal(monsterSeesInvisible(find(data, data.edition === "5e-2014" ? "goblin" : "goblinwarrior")), false);
+  }
+  assert.equal(monsterSeesInvisible({ statBlock: "Senses blindsight 30 ft., passive Perception 10" }), true);
+  assert.equal(monsterSeesInvisible({ statBlock: "Sinne Blindsicht 9 m, Passive Wahrnehmung 10" }), true);
+  assert.equal(monsterSeesInvisible({ statBlock: "Senses darkvision 60 ft.\nSpellcasting. see invisibility, truesight" }), false);
+});
+
+test("a manual roll choice overrides the condition mode, and condition automation off ignores conditions", () => {
+  const manual = targetAttackPlan({ choice: "dis", conditions: ["Paralyzed"], ruleset: "5e-2014", distance: "within5" });
+  assert.deepEqual([manual.mode, manual.automatic, manual.critOnHit], ["dis", false, true]);
+  assert.equal(targetAttackPlan({ choice: "adv", ruleset: "5e-2024" }).mode, "adv");
+  const off = targetAttackPlan({ choice: "auto", conditions: ["Paralyzed"], ruleset: "5e-2014", distance: "within5", conditionsEnabled: false });
+  assert.deepEqual([off.mode, off.critOnHit, off.advantage, off.needsDistance], ["normal", false, [], false]);
+  assert.equal(targetAttackPlan({ choice: "adv", conditions: ["Invisible"], ruleset: "5e-2014", conditionsEnabled: false }).mode, "adv");
+});
+
+test("critOnHit makes a hit critical, never a miss or a natural 1, and stays pending without an AC", () => {
+  const [scimitar] = monsterAttacks(find(en2014, "goblin"));
+  const hit = rollMonsterAttack(scimitar, { targetAc: 10, critOnHit: true, rng: faces(8, 6, 1) });
+  assert.deepEqual([hit.hit, hit.critical, hit.attack.criticalHit, hit.attack.nat20], [true, true, true, false]);
+  assert.equal(hit.damage[0].result.expression, "2d6+2");
+  assert.equal(hit.total, 9);
+  const miss = rollMonsterAttack(scimitar, { targetAc: 18, critOnHit: true, rng: faces(8) });
+  assert.deepEqual([miss.hit, miss.critical, miss.damage], [false, false, []]);
+  // A natural 1 misses even against AC 2 and a Paralyzed target.
+  const fumble = rollMonsterAttack(scimitar, { targetAc: 2, critOnHit: true, rng: faces(1) });
+  assert.deepEqual([fumble.hit, fumble.critical, fumble.attack.criticalHit, fumble.damage], [false, false, undefined, []]);
+  const pending = rollMonsterAttack(scimitar, { critOnHit: true, rng: faces(8, 4) });
+  assert.deepEqual([pending.hit, pending.critical, pending.criticalIfHit, pending.damage[0].result.expression],
+    [undefined, false, true, "1d6+2"]);
+  assert.equal(rollMonsterAttack(scimitar, { rng: faces(8, 4) }).criticalIfHit, undefined);
 });
 
 test("every SRD attack line in all four datasets parses to a rollable attack", () => {

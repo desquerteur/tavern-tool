@@ -2,6 +2,7 @@
 // (SRD 5.1 and SRD 5.2.1 by Wizards of the Coast LLC, CC-BY-4.0; German translations of the same).
 // Pure helpers: parse attacks and combat stats from a stat block, roll an attack with an injectable die.
 import { enabled, type Automation } from "./automation";
+import { impliedConditions, type Ruleset } from "./conditionPlay";
 import type { RollMode, RollResult, DieRoll } from "./dice";
 import type { Combatant } from "./types";
 
@@ -170,9 +171,66 @@ function rollD20(bonus: number, mode: RollMode, die: Die): RollResult {
   return { expression: withModifier("1d20", bonus), mode, total: kept + bonus, rolls, modifier: bonus, nat20: kept === 20, nat1: kept === 1 };
 }
 
+/** The DM's explicit distance between attacker and target; undefined means unknown and is never assumed. */
+export type TargetDistance = "within5" | "beyond5";
+/** "auto" follows the target's conditions; normal/adv/dis is the DM's manual choice and wins. */
+export type AttackModeChoice = RollMode | "auto";
+
+export interface TargetAttackPlan {
+  mode: RollMode;
+  /** true when mode comes from the conditions ("auto"), false for a manual choice. */
+  automatic: boolean;
+  /** Conditions (set or implied) granting Advantage / imposing Disadvantage on this attack. */
+  advantage: string[];
+  disadvantage: string[];
+  /** A hit is a Critical Hit: Paralyzed or Unconscious target and the DM said "within 5 ft". */
+  critOnHit: boolean;
+  /** The target has a condition whose effect depends on a distance the DM has not given. */
+  needsDistance: boolean;
+}
+
+/** Blindsight or Truesight in the Senses line (SRD 5.1 / 5.2.1, English or German). */
+export function monsterSeesInvisible(monster: Pick<SrdMonster, "statBlock">): boolean {
+  const senses = /\b(?:Senses|Sinne)\b([^\n]*)/.exec(monster.statBlock)?.[1].split(/passive/i)[0] ?? "";
+  return /blindsight|truesight|blindsicht|wahrer blick/i.test(senses);
+}
+
+/**
+ * Advantage, Disadvantage and automatic crits from the target's conditions, per SRD 5.1 / 5.2.1:
+ * attacks against Blinded, Paralyzed, Petrified, Restrained, Stunned or Unconscious creatures have
+ * Advantage; against Prone ones Advantage within 5 ft, else Disadvantage; against Invisible ones
+ * Disadvantage unless the attacker perceives it; a hit within 5 ft on Paralyzed or Unconscious is a
+ * Critical Hit. Advantage and Disadvantage cancel. Attacker conditions and other sources stay with the DM.
+ */
+export function targetAttackPlan({ choice = "auto", conditions = [], ruleset, distance, conditionsEnabled = true, seesInvisible = false }: {
+  choice?: AttackModeChoice; conditions?: string[]; ruleset: Ruleset; distance?: TargetDistance;
+  conditionsEnabled?: boolean; seesInvisible?: boolean;
+}): TargetAttackPlan {
+  const manual = choice === "auto" ? undefined : choice;
+  if (!conditionsEnabled) {
+    return { mode: manual ?? "normal", automatic: !manual, advantage: [], disadvantage: [], critOnHit: false, needsDistance: false };
+  }
+  const all = [...conditions, ...impliedConditions(conditions, ruleset)];
+  const has = (c: string) => all.includes(c);
+  const advantage = ["Blinded", "Paralyzed", "Petrified", "Restrained", "Stunned", "Unconscious"].filter(has);
+  const disadvantage: string[] = [];
+  if (has("Prone") && distance === "within5") advantage.push("Prone");
+  if (has("Prone") && distance === "beyond5") disadvantage.push("Prone");
+  if (has("Invisible") && !seesInvisible) disadvantage.push("Invisible");
+  const critCondition = has("Paralyzed") || has("Unconscious");
+  const auto: RollMode = advantage.length && !disadvantage.length ? "adv" : disadvantage.length && !advantage.length ? "dis" : "normal";
+  return {
+    mode: manual ?? auto, automatic: !manual, advantage, disadvantage,
+    critOnHit: critCondition && distance === "within5",
+    needsDistance: !distance && (critCondition || has("Prone")),
+  };
+}
+
 export interface MonsterAttackRoll {
   attack: RollResult;
   critical: boolean;
+  /** critOnHit was asked but no AC is known: the DM doubles the damage dice if it hits. */
+  criticalIfHit?: true;
   /** undefined while no target AC is known; the DM compares the total then. */
   hit?: boolean;
   /** Rolled damage parts (empty on a known miss). Alternative and conditional parts are never rolled. */
@@ -181,16 +239,20 @@ export interface MonsterAttackRoll {
 }
 
 export function rollMonsterAttack(attack: MonsterAttack,
-  { mode = "normal", targetAc, rng = randomDie }: { mode?: RollMode; targetAc?: number; rng?: Die } = {}): MonsterAttackRoll {
+  { mode = "normal", targetAc, critOnHit = false, rng = randomDie }:
+  { mode?: RollMode; targetAc?: number; /** from targetAttackPlan: any hit is a Critical Hit */ critOnHit?: boolean; rng?: Die } = {}): MonsterAttackRoll {
   const d20 = rollD20(attack.bonus, mode, rng);
   // Both SRD 5.1 and 5.2.1: a natural 20 hits and is a Critical Hit, a natural 1 misses.
-  const critical = d20.nat20;
+  const hit = d20.nat20 ? true : d20.nat1 ? false : targetAc === undefined ? undefined : d20.total >= targetAc;
+  const critical = d20.nat20 || (critOnHit && hit === true);
   if (critical) d20.criticalHit = true;
-  const hit = critical ? true : d20.nat1 ? false : targetAc === undefined ? undefined : d20.total >= targetAc;
   const damage = hit === false ? [] : attack.damage
     .filter((part) => !part.when || (part.when === "advantage" && mode === "adv"))
     .map((part) => ({ part, result: rollDamage(part, critical, rng) }));
-  return { attack: d20, critical, hit, damage, total: damage.reduce((sum, d) => sum + d.result.total, 0) };
+  return {
+    attack: d20, critical, ...(critOnHit && hit === undefined && { criticalIfHit: true as const }),
+    hit, damage, total: damage.reduce((sum, d) => sum + d.result.total, 0),
+  };
 }
 
 /** A new initiative entry in exactly the existing Combatant shape, plus the initiative roll to emit. */
