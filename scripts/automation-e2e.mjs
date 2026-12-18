@@ -157,6 +157,18 @@ try {
   await panel.getByRole("radio", { name: "Hit", exact: true }).click();
   await panel.getByRole("button", { name: /Apply .* damage to Scout/ }).click();
   await fighter.locator(".conditions .chip").filter({ hasText: "Unconscious" }).waitFor();
+  const monsterSummary = dmPage.locator("summary").filter({ hasText: "Monster actions" });
+  await monsterSummary.click();
+  const options = dmPage.locator(".monster-options");
+  await options.locator("label").filter({ hasText: /^Target/ }).locator("select").selectOption("p");
+  const distance = options.locator("label").filter({ hasText: /^Distance to target/ }).locator("select");
+  assert.equal(await distance.inputValue(), "", "the DM must confirm distance");
+  await distance.selectOption("within5");
+  await dmPage.locator(".monster-crit-note").waitFor();
+  await distance.selectOption("beyond5");
+  await dmPage.locator(".monster-conditions").getByText(/Advantage and Disadvantage cancel/).waitFor();
+  assert.equal(await dmPage.locator(".monster-crit-note").count(), 0);
+  await monsterSummary.click();
   await fighter.locator(".heal").click();
   await fighter.locator(".conditions .chip").filter({ hasText: "Unconscious" }).waitFor({ state: "hidden" });
   assert(await fighter.locator(".conditions .chip").filter({ hasText: "Prone" }).isVisible());

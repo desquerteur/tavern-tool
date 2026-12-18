@@ -167,7 +167,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
         onAdd={(c) => update((s) => withList(s, [...s.combatants, c]))} />
       {isDm && <details className="card add-card">
         <summary>{tr("Monsteraktionen", "Monster actions")}</summary>
-        <MonsterActions edition={edition} automation={enabled(automation, "monsters")} targets={targets}
+        <MonsterActions conditionsEnabled={auto} edition={edition} automation={enabled(automation, "monsters")} targets={targets}
           campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
       </details>}
       {isDm && enabled(automation, "damage") && state.combatants.length > 0 &&
