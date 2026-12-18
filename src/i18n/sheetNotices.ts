@@ -22,8 +22,12 @@ export function d20Detail(face: number | undefined, bonus: number, mode: RollMod
   const base = "d20 (" + face + ") " + fmtMod(bonus);
   // Only rule-engine exhaustion notes, never player-authored text.
   const penalty = notes.join("; ");
+  const cancelled = mode === "normal" && penalty.startsWith("Disadvantage (Exhaustion ");
+  const penaltyDe = penalty.replace("Exhaustion", "Erschöpfung").replace("Disadvantage",
+    cancelled ? "Vorteil und Nachteil heben sich auf" : "Nachteil");
+  const penaltyEn = cancelled ? penalty.replace("Disadvantage", "Advantage and Disadvantage cancel") : penalty;
   return joinCopy(base, mode === "adv" ? copy("Vorteil", "Advantage") : "",
-    copy(penalty.replace("Disadvantage", "Nachteil").replace("Exhaustion", "Erschöpfung"), penalty),
+    copy(penaltyDe, penaltyEn),
     movement === undefined ? "" : copy(
       "Bemerkenswerter Athlet: bis zu " + movement + " ft. ohne Gelegenheitsangriffe",
       "Remarkable Athlete: up to " + movement + " ft. without provoking opportunity attacks"));

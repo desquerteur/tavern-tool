@@ -36,3 +36,11 @@ test("channel copy formats the existing save and damage, not a new roll", () => 
   const copy = channelCopy("Divine Spark · Fire", "2d8+2 · KON SG 15 · Bei Erfolg: 6", "5e-2024");
   switches(copy.detail, "2d8+2 · KON SG 15 · Bei Erfolg: 6", "2d8+2 · CON save DC 15 · On success: 6");
 });
+
+test("Brave cancels legacy exhaustion disadvantage without hiding a revised penalty", () => {
+  switches(d20Detail(12, 3, "normal", ["Disadvantage (Exhaustion 3)"]),
+    "d20 (12) +3 · Vorteil und Nachteil heben sich auf (Erschöpfung 3)",
+    "d20 (12) +3 · Advantage and Disadvantage cancel (Exhaustion 3)");
+  switches(d20Detail(12, 3, "normal", ["−4 Exhaustion"]),
+    "d20 (12) +3 · −4 Erschöpfung", "d20 (12) +3 · −4 Exhaustion");
+});
