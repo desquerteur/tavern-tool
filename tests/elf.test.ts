@@ -93,14 +93,14 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { claimElfCast } = await import("../src/lib/elfPlay.ts");
+const { claimLineageCast } = await import("../src/lib/lineagePlay.ts");
 hooks.deregister();
 
 function transaction(current?: SheetCharacter) {
   const db = { current, writes: [] as unknown[][] };
   const target = { firestore: db } as unknown as DocumentReference;
   return { db, claim: (expected: SheetCharacter, spell = "Faerie Fire", concentration = true) =>
-    claimElfCast(target, expected, spell, concentration) };
+    claimLineageCast(target, expected, spell, concentration) };
 }
 
 test("a free cast atomically records the cast, its own use and only required concentration", async () => {
@@ -141,4 +141,23 @@ test("no write for stale sources, corrupt counters, invalid targets or forged ca
   await assert.rejects(claim(base, "Detect Magic"));
   await assert.rejects(claim(base, "Faerie Fire", false));
   assert.deepEqual(db.writes, []);
+});
+
+test("Forest Gnome's second and third cast spend exactly one each and do not touch concentration or slots", async () => {
+  const name = "Speak with Animals";
+  const key = "Gnomish Lineage";
+  const sheet = { ...base, species: "Gnome", features: ["Gnomish Lineage: Forest Gnome | wis (Gnome)"], concentration: "Hex" };
+  for (const used of [0, 1, 2]) {
+    const current = { ...sheet, usesUsed: { [key]: used } };
+    const { db, claim } = transaction(current);
+    assert.equal(await claim(current, name, false), "Hex");
+    assert.deepEqual(db.writes[0].slice(0, 5), [["usesUsed", key], used + 1, ["spellCasts", name], { increment: 1 }, "updatedAt"]);
+    assert.equal(db.writes[0].length, 6);
+    db.current = { ...sheet, usesUsed: { [key]: used + 1 } };
+    await assert.rejects(claim(current, name, false));
+    if (used === 2) await assert.rejects(claim(db.current, name, false));
+    db.current = { ...current, features: ["Gnomish Lineage: Rock Gnome | wis (Gnome)"] };
+    await assert.rejects(claim(current, name, false));
+    assert.equal(db.writes.length, 1);
+  }
 });

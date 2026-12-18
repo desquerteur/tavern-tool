@@ -539,6 +539,37 @@ test("locked Hunter Long Rests can clear only unlocked, chosen Elven Lineage cas
   await allow(patch({ ...primary, usesUsed: { custom: 2, [fifth]: 1 } })).catch(e => { throw new Error("Wood Elf: " + e.message); });
 });
 
+test("locked Hunter Long Rests clear only a revised Forest Gnome's valid Speak with Animals counter", async () => {
+  const key = "Gnomish Lineage";
+  const marker = "Gnomish Lineage: Forest Gnome | int (Gnome)";
+  const rock = "Gnomish Lineage: Rock Gnome | int (Gnome)";
+  const hero = { ...secondaryHunter(3, 1), species: "Gnome", features: ["Alert (Feat)", marker, "Other"],
+    usesUsed: { [key]: 3, custom: 2 } }; // Total level 5: proficiency bonus 3.
+  const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  for (const change of [
+    { species: "Rock Gnome" }, { ruleset: "5e-2014" }, { species: "Human" },
+    ...[[], [rock], [marker, marker], [marker, rock], [marker, " gnomish Lineage : broken"],
+      ["gnomish\u00a0lineage:", marker], [marker.replace("int", "dex")], [marker + " "], ["Other~" + marker]]
+      .map(features => ({ features })),
+    ...[-1, 0.5, 4, "1"].map(used => ({ usesUsed: { [key]: used, custom: 2 } })),
+    { usesUsed: { ...hero.usesUsed, "Elven Lineage 3": 1 } },
+  ]) {
+    await seed({ ...hero, ...change });
+    await deny(patch(long));
+  }
+  await seed(hero);
+  await deny(patch({ ...choice, ["usesUsed." + key]: deleteField() }));
+  await deny(patch({ ...long, usesUsed: { custom: 2, [key]: 0 } }));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await deny(patch(long, "other"));
+  await allow(patch(long));
+  await seed({ ...hero, features: [marker.replace("int", "wis")] });
+  await allow(patch(long, "dm"));
+  await seed({ ...hero, features: [marker.replace("int", "cha")] });
+  await allow(patch(long));
+});
+
 test("locked Hunter rests can only clear Stonecunning for a revised Dwarf on a Long Rest", async () => {
   const hero = { ...secondaryHunter(3, 1), species: "Dwarf", usesUsed: { Stonecunning: 3, custom: 2 } };
   const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };

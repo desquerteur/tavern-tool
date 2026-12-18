@@ -610,3 +610,12 @@ Keep lineage spells in their own section (`.sh-elf`) using the sheet’s
 standard subheading, spell rows and localized attack/DC line. Show each
 remaining free cast as text beside its spell. The slot chooser uses the
 existing accent action for free casts; no new colors, images or fonts.
+
+## Gnome choices and saves
+
+Use the existing stacked species card with two labelled native selects and
+muted spell previews. Reuse the lineage heading, spell rows and free-cast
+counter. Cunning sits below ordinary saving throws. Legacy magic-only rolls
+use three equal columns (8px gaps, 60px minimum button height, 18px modifiers)
+in the sheet and Indomitable. Revised saves need no extra buttons. Keep
+the existing typography, palette, contrast and focus styles in both locales.

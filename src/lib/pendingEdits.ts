@@ -9,6 +9,7 @@ import { checkPowers } from "../rules/classPower";
 import { giantChoice, isGiantMarker } from "../rules/giantAncestry";
 import { dragonChoice, isDragonMarker } from "../rules/dragonborn";
 import { ELF_LINEAGES, elfChoice, isElfMarker } from "../rules/elf";
+import { gnomeChoice, isGnomeMarker } from "../rules/gnome";
 import { getRuleset } from "../rules";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
@@ -86,6 +87,13 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
       if (!goliath(after) || !giantChoice(after.features)) throw invalidEdit();
     } else if (goliath(after) && (!goliath(current) || current.features.some(isGiantMarker))) {
       // Only a previously unchosen Goliath can defer this selection.
+      throw invalidEdit();
+    }
+    const gnome = (sheet: Character) => sheet.species === "Gnome" && getRuleset(sheet) === "5e-2024";
+    if (after.features.some(isGnomeMarker)) {
+      if (!gnomeChoice(after)) throw invalidEdit();
+    } else if (gnome(after) && (!gnome(current) || current.features.some(isGnomeMarker))) {
+      // Only a previously unchosen Gnome may defer both selections.
       throw invalidEdit();
     }
     if (after.features.some(isDragonMarker)) {

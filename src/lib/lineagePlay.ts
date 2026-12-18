@@ -3,12 +3,13 @@ import { getSpell } from "../data/spellDetails";
 import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import type { SheetCharacter } from "../pages/sheetData";
+import { gnomeGrants } from "../rules/gnome";
 import { elfGrants } from "../rules/elf";
 import { sameCastingSource } from "./advancement";
 
-export function claimElfCast(target: DocumentReference, expected: SheetCharacter, name: string,
+export function claimLineageCast(target: DocumentReference, expected: SheetCharacter, name: string,
   concentration: boolean): Promise<string | undefined> {
-  const grantFor = (sheet: SheetCharacter) => elfGrants(sheet).find(g => g.spell === name);
+  const grantFor = (sheet: SheetCharacter) => (sheet.species === "Gnome" ? gnomeGrants(sheet) : elfGrants(sheet)).find(g => g.spell === name);
   const shown = grantFor(expected);
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SheetCharacter | undefined;
@@ -18,11 +19,11 @@ export function claimElfCast(target: DocumentReference, expected: SheetCharacter
     }
     const grant = grantFor(current);
     if (!grant || !shown || getSpell(name)?.concentration !== concentration) {
-      throw new Error(tr("Dieser Zauber ist über die elfische Abstammung nicht verfügbar.", "Elven Lineage doesn’t grant this spell."));
+      throw new Error(tr("Dieser Zauber ist über diese Abstammung nicht verfügbar.", "This lineage doesn’t grant this spell."));
     }
     if (shown.used !== grant.used) throw new Error(tr("Nutzungen geändert. Bitte erneut versuchen.", "The number of uses has changed. Please try again."));
     if (!grant.remaining) throw new Error(term(grant.name) + tr(" wurde bereits verbraucht.", " has already been used."));
-    tx.update(target, new FieldPath("usesUsed", grant.key), 1,
+    tx.update(target, new FieldPath("usesUsed", grant.key), grant.used + 1,
       new FieldPath("spellCasts", name), increment(1), "updatedAt", Date.now(),
       ...(concentration ? ["concentration", name] : []));
     return current.concentration;

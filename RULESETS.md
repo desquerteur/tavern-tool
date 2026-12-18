@@ -15,11 +15,11 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Keen Senses, Elven Lineage, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
+| Character creation | Keen Senses, Elven and Gnomish Lineage, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Draconic Flight, Stonecunning, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, draconic-flight, stonecunning, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
-| Spells | Elf cantrips and lineage spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
+| Spells | Elf and Gnome lineage spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -968,6 +968,24 @@ are not recalculated on load.
 Tests: `stonecunning`, `dwarven-toughness`, `roll-text`, `class-resources`,
 `campaign-multiclass`, `multiclass-rules`, `scripts/stonecunning-e2e.mjs`,
 `scripts/dwarven-toughness-e2e.mjs`.
+
+## Gnome choices and spellcasting
+
+- **2014 Rock Gnome (SRD 5.1, Gnome):** Use the separate INT, WIS or CHA
+  buttons for advantage against magic only, including Indomitable. Ordinary
+  saves do not assume magic. Tinker and Artificer's Lore remain manual.
+- **2024 Gnome (SRD 5.2.1, p. 85):** INT, WIS and CHA saves get advantage
+  automatically, even on sheets without a lineage choice. Both editions
+  have 60-foot Darkvision. Select Forest or Rock and Intelligence, Wisdom or
+  Charisma for spellcasting. Existing unchosen Gnomes may defer both.
+- **Forest:** Minor Illusion and always-prepared Speak with Animals. Free casts
+  use the character's total Proficiency Bonus per Long Rest. Slot and ritual
+  casts are separate from that pool. Class and feat spells stay independent.
+- **Rock:** Mending and Prestidigitation. Track clockwork devices, their
+  selected effects and duration manually. No spells are added to 2014 Tinker.
+
+Tests: `gnome*.test.ts`, `elf.test.ts` (shared casting transaction),
+`multiclass-rules.test.mjs`, and `scripts/gnome-e2e.mjs`.
 
 ## Elf choices and spellcasting
 

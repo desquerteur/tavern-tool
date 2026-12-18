@@ -83,7 +83,8 @@ import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
-import { claimElfCast } from "../lib/elfPlay";
+import { gnomeChoice, gnomeGrants, gnomeSaveAdvantage, gnomeSpells, isGnomeMarker } from "../rules/gnome";
+import { claimLineageCast } from "../lib/lineagePlay";
 import { claimGrantedCast } from "../lib/grantedCastPlay";
 import { claimContactPatron } from "../lib/contactPatronPlay";
 import { CONTACT_PATRON, PATRON_SPELL, subclassSpellBenefits, subclassSpellChoices } from "../rules/subclassSpells";
@@ -174,8 +175,8 @@ interface Toast {
   key: number; label: Copy; rollTitle?: boolean; total?: number; detail: Copy; nat20?: boolean; nat1?: boolean;
   criticalHit?: boolean; criticalDamage?: CriticalDamage[]; kind?: "heal" | "cast";
 }
-type SpellSource = "elf" | "class" | InitiateSource | "arcanum";
-const isInitiate = (source: SpellSource): source is InitiateSource => source !== "elf" && source !== "class" && source !== "arcanum";
+type SpellSource = "lineage" | "class" | InitiateSource | "arcanum";
+const isInitiate = (source: SpellSource): source is InitiateSource => source !== "lineage" && source !== "class" && source !== "arcanum";
 
 /** Normalised spell info for SRD and homebrew spells. */
 interface SpellInfo {
@@ -289,9 +290,9 @@ export default function Sheet() {
   const [initiateBusy, setInitiateBusy] = useState(false);
   const [initiateError, setInitiateError] = useState("");
   const [detailSource, setDetailSource] = useState<SpellSource>("class");
-  const detailFeat = isInitiate(detailSource) || detailSource === "elf";
+  const detailFeat = isInitiate(detailSource) || detailSource === "lineage";
   const [castSource, setCastSource] = useState<SpellSource>("class");
-  const castFeat = isInitiate(castSource) || castSource === "elf";
+  const castFeat = isInitiate(castSource) || castSource === "lineage";
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
   const [saveFor, setSaveFor] = useState<{ id: string; sheet: Sheet }>();
@@ -593,12 +594,15 @@ export default function Sheet() {
     return { ...g, spells: [cantrip1, cantrip2, spell], atk, dc: 8 + atk };
   });
   const elf = elfChoice(c);
-  const lineageAtk = elf ? mod(abil[elf.ability]) + prof : 0;
-  const lineage = elf && {
-    source: "elf" as const, key: legacyRules ? "High Elf" : "Elven Lineage",
-    spells: elfSpells(c), atk: lineageAtk, dc: 8 + lineageAtk,
+  const gnome = gnomeChoice(c);
+  const ancestry = elf ?? gnome;
+  const lineageSpells = gnome ? gnomeSpells : elfSpells;
+  const lineageAtk = ancestry ? mod(abil[ancestry.ability]) + prof : 0;
+  const lineage = ancestry && {
+    source: "lineage" as const, key: gnome ? "Gnomish Lineage" : legacyRules ? "High Elf" : "Elven Lineage",
+    spells: lineageSpells(c), atk: lineageAtk, dc: 8 + lineageAtk,
   };
-  const grantFor = (source: SpellSource) => source === "elf" ? lineage : origins.find(g => g.source === source);
+  const grantFor = (source: SpellSource) => source === "lineage" ? lineage : origins.find(g => g.source === source);
   const detailGrant = grantFor(detailSource);
   const uses = c.progression ? multiclassResources(ce, tracks).uses : limitedUses(ce);
   const usesUsed = c.usesUsed ?? {};
@@ -1396,7 +1400,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const reroll = saveFor?.id === channelId ? fighterAction(saveFor.sheet, "Indomitable") : undefined;
   const saveEffect = R.exhaustionD20("save", exhaustion);
   const saveBonus = (a: Ability) => mod(abil[a]) + (saves.includes(a) ? prof : 0) + sum(itemBonus.save(a));
-  const performFighterAction = async (ability?: Ability) => {
+  const performFighterAction = async (ability?: Ability, againstMagic = false) => {
     const key: FighterAction = ability ? "Indomitable" : "Action Surge";
     const source = ability ? saveFor?.sheet : c;
     const pool = ability ? reroll : surge;
@@ -1420,7 +1424,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     if (ability) {
       setSaveFor(undefined);
       // The shared d20 helper applies exhaustion once and logs the new save.
-      d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save");
+      d20("Indomitable · " + rollLabel.save(ability), saveBonus(ability) + pool.bonus, "save", { advantage: gnomeSaveAdvantage(c, ability, againstMagic) });
     } else {
       showToast({ label: noticeRule(key), detail: pool.old ? notice("Eine zusätzliche Aktion in diesem Zug", "One extra action this turn") : notice("Eine zusätzliche Aktion · keine Magie-Aktion", "One extra action · no Magic action") });
     }
@@ -1906,8 +1910,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const mayRecoverCast = (name: string) => hasCircleCast && gains.temporary.has(name)
     && levelOf(name) > 0 && !usesUsed[LAND_RECOVERY];
   const classGrants = grantedCasts(c);
-  const lineageGrants = elfGrants(c).map(g => ({ ...g, className: null }));
-  const grantForSpell = (name: string, source: SpellSource) => source === "elf"
+  const lineageGrants = (gnome ? gnomeGrants(c) : elfGrants(c)).map(g => ({ ...g, className: null }));
+  const grantForSpell = (name: string, source: SpellSource) => source === "lineage"
     ? lineageGrants.find(g => g.spell === name) : source === "class" && gains.fixed.has(name)
     ? classGrants.find(g => g.className === sourceClass.className && g.spell === name) : undefined;
   const patronGrant = (name: string, source: SpellSource) => source === "class" && name === PATRON_SPELL
@@ -1922,7 +1926,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     && (usesUsed[arcanumKey(levelOf(name))] ?? 0) === 0;
   /** Spends the selected resource, counts the cast and handles Concentration. */
   const castWith = async (name: string, row?: SlotRow, source: SpellSource = "class", spend?: "recovery" | "initiate" | "patron" | "grant") => {
-    const feat = isInitiate(source) || source === "elf";
+    const feat = isInitiate(source) || source === "lineage";
     const mystic = source === "arcanum";
     if (!canEdit || recoveryBusy.current) return;
     const grant = spend === "grant" ? grantForSpell(name, source) : undefined;
@@ -1933,7 +1937,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       || (spend === "recovery" && (feat || !mayRecoverCast(name)))
       || (spend === "initiate" && (!feat || !mayInitiateCast(name, source)))) return;
     if (row && ((!feat && pactOnly(name)) || free(row) <= 0)) return;
-    if (source === "elf" && !row && !grant && levelOf(name) > 0 && !info(name)?.ritual) return;
+    if (source === "lineage" && !row && !grant && levelOf(name) > 0 && !info(name)?.ritual) return;
     // Roll once per action, outside the retryable transaction. Match the
     // expended slot, not the spell's base grade (also when upcasting).
     const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
@@ -1950,7 +1954,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       if (grant) p.usesUsed = { ...usesUsed, [grant.key]: grant.used + 1 };
       else if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : freeCast]: 1 };
       patch(p);
-    } else if (row && (source === "elf" || recall || hasPact(c) || companion)) {
+    } else if (row && (source === "lineage" || recall || hasPact(c) || companion)) {
       // A regular spell must not overwrite a concurrent Wild Companion or Pact slot payment.
       recoveryBusy.current = true;
       setClaimingRecovery(true);
@@ -1959,7 +1963,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         const ref = characterRef(ownerUid, id);
         previousConcentration = await runTransaction(ref.firestore, async tx => {
           const current = (await tx.get(ref)).data() as Sheet | undefined;
-          if (!current || !sameCastingSource(c, current) || (source === "elf" && !elfSpells(current).includes(name)) || (recall && !canRecall(R, current, row.spellLevel))) throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "Character changed. Please try again."));
+          if (!current || !sameCastingSource(c, current) || (source === "lineage" && !lineageSpells(current).includes(name)) || (recall && !canRecall(R, current, row.spellLevel))) throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "Character changed. Please try again."));
           const slot = sheetClasses(current, R).slots.find(slot => slot.key === row.key && slot.spellLevel === row.spellLevel);
           const used = current.slotsUsed?.[row.key] ?? 0;
           if (!slot || used >= slot.total || used < 0 || !Number.isInteger(used)) throw new Error(tr("Dieser Zauberplatz ist nicht mehr verfügbar.", "This slot is no longer available."));
@@ -1983,7 +1987,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setCastError("");
       try {
         const ref = characterRef(ownerUid, id);
-        previousConcentration = (grant?.className === null ? await claimElfCast(ref, c, name, !!s?.concentration)
+        previousConcentration = (grant?.className === null ? await claimLineageCast(ref, c, name, !!s?.concentration)
           : grant ? await claimGrantedCast(ref, c, grant.className, name)
           : mystic ? await claimArcanum(ref, c, R, name) : spend === "patron"
           ? await claimContactPatron(ref, c) : spend === "recovery"
@@ -2022,7 +2026,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const cast = (name: string, source: SpellSource = "class") => {
     if (!canEdit) return;
     const s = info(name);
-    const feat = isInitiate(source) || source === "elf";
+    const feat = isInitiate(source) || source === "lineage";
     if ((s?.level ?? 1) === 0 || (!feat && chainCast(name))) { void castWith(name, undefined, source); return; }
     const opts = slotOptions(name);
     const freeCast = isInitiate(source) ? mayInitiateCast(name, source) : (source === "class" && mayRecoverCast(name)) || mayContactPatron(name, source) || !!grantForSpell(name, source)?.remaining;
@@ -2083,6 +2087,23 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     </section>
   );
 
+  const cunning = (retry: boolean) => {
+    if (gnomeSaveAdvantage(c, "int")) return <p className="muted">{rule("Gnomish Cunning")} · {tr("Vorteil auf Rettungswürfe für INT, WEI und CHA.", "Advantage on INT, WIS and CHA saves.")}</p>;
+    if (!gnomeSaveAdvantage(c, "int", true)) return null;
+    return (
+      <>
+        <p className="muted">{rule("Gnome Cunning")} · {tr("Gegen Magie mit Vorteil würfeln:", "Roll against magic with Advantage:")}</p>
+        <div className="sh-slotpick sh-reroll">
+          {(["int", "wis", "cha"] as const).map(a => <button key={a}
+            disabled={retry && (claimingRecovery || !!castError || !reroll || reroll.used >= reroll.max)}
+            aria-label={rule(ABBR[a]) + tr(" gegen Magie", " against magic")}
+            onClick={() => retry ? void performFighterAction(a, true) : d20(rollLabel.save(a), saveBonus(a), "save", { advantage: true })}>
+            {rule(ABBR[a])} <strong>{fmtMod(saveBonus(a) + (retry ? reroll?.bonus ?? 0 : 0) + saveEffect.bonus)}</strong>
+          </button>)}
+        </div>
+      </>
+    );
+  };
   const savesSenses = (
     <section className="card sh-block">
       <h3 className="sh-block-title">{tr("Rettungswürfe", "Saving Throws")}</h3>
@@ -2092,7 +2113,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           const fromItems = itemBonus.save(a);
           const bonus = saveBonus(a);
           return (
-            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save")}
+            <button key={a} className="sh-row" onClick={() => d20(rollLabel.save(a), bonus, "save", { advantage: gnomeSaveAdvantage(c, a) })}
               title={fromItems.length ? fromItems.map((s) => `${gearName(s.label)} ${fmtMod(s.value)}`).join(" · ") : undefined}>
               <span className={`sh-dot ${on ? "on" : ""}`} aria-label={on ? tr("geübt", "proficient") : tr("nicht geübt", "not proficient")} />
               <span className="sh-row-name">{rule(ABBR[a])}</span>
@@ -2101,6 +2122,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           );
         })}
       </div>
+      {cunning(false)}
       <h3 className="sh-block-title">{tr("Sinne", "Senses")}</h3>
       <div className="sh-senses">
         <span>{tr("Passive Wahrnehmung", "Passive Perception")}</span><strong>{10 + skillMod("Perception")}</strong>
@@ -2355,7 +2377,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         </div>
         {[...(spellClass?.caster ? castable.map(name => ({ name, source: "class" as const })) : []),
           ...(lineage ? [...origins, lineage] : origins).flatMap(g => g.spells.map(name => ({ name, source: g.source })))].filter(({ name }) => (info(name)?.attack || info(name)?.save) && levelOf(name) === 0).map(({ name: s, source }) => {
-          const feat = isInitiate(source) || source === "elf";
+          const feat = isInitiate(source) || source === "lineage";
           const si = info(s)!;
           const copy = displaySpell(si);
           const atk = grantFor(source)?.atk ?? spellAtk;
@@ -2473,10 +2495,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   disabled={pactBusy || recovery.used || !recovery.amount} onClick={() => void performRite()}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && (grant || u.key === CONTACT_PATRON) && <button className="sh-mini" disabled={used >= u.max || claimingRecovery}
                   onClick={() => {
-                    const fromElf = grant?.className === null;
-                    if (!fromElf) setCastingClass(grant?.className ?? "Warlock");
+                    const fromLineage = grant?.className === null;
+                    if (!fromLineage) setCastingClass(grant?.className ?? "Warlock");
                     setCastError("");
-                    setCastSource(fromElf ? "elf" : "class");
+                    setCastSource(fromLineage ? "lineage" : "class");
                     setCastFor(grant?.spell ?? PATRON_SPELL);
                   }}>{tr("Zum Zauber", "Go to spell")}</button>}
                 {canEdit && isStone && <button className="sh-mini" aria-label={stoneAction}
@@ -2606,7 +2628,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const pact = slots.find((r) => r.key === "pact");
 
   const spellRow = (s: string, source: SpellSource = "class") => {
-    const feat = isInitiate(source) || source === "elf";
+    const feat = isInitiate(source) || source === "lineage";
     const mystic = source === "arcanum";
     const grant = grantForSpell(s, source);
     const warrior = source === "class" && styleCantrips.includes(s);
@@ -2617,7 +2639,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const dmg = si ? damageExpr(si, feat) : undefined;
     const n = spellCasts[s] ?? 0;
     return (
-      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={source === "elf" ? "elf" : mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : source === "feat" ? "magic-initiate" : feat ? "initiate-" + source : warrior ? "warrior-style" : undefined}>
+      <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={source === "lineage" ? (gnome ? "gnome" : "elf") : mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : source === "feat" ? "magic-initiate" : feat ? "initiate-" + source : warrior ? "warrior-style" : undefined}>
         <button className="sh-cast" aria-label={mystic ? tr(`Mystisches Arkanum: ${spellLabel(s)} wirken`, `Mystic Arcanum: cast ${spellLabel(s)}`) : undefined}
           disabled={mystic ? !mayCastArcanum(s) : !canCast(s, source)}
           onClick={() => mystic ? void castWith(s, undefined, "arcanum") : cast(s, source)}>
@@ -2712,12 +2734,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             : <small className="muted">{tr("Auswahl beim Aufstieg dieser Klasse.", "Choose spells when leveling up this class.")}</small>}
         </div>
       )}
-      {lineage && elf && (
-        <section className="sh-elf" aria-label={rule(lineage.key)}>
-          <h4 className="sh-sub">{rule(lineage.key)}{!legacyRules && " · " + rule(elf.lineage)}</h4>
-          <p className="muted">{rule(ABILITY_NAMES[elf.ability])} {tr("· Zauberangriff", "· Spell Attack")} {fmtMod(lineage.atk)} {tr("· Rettungswurf-SG", "· Save DC")} {lineage.dc}</p>
-          {lineage.spells.length > 1 && <p className="muted">{tr("Zauber ab Grad 1 sind immer vorbereitet und je einmal pro langer Rast ohne Zauberplatz verfügbar.", "Leveled spells are always prepared. Cast each once per Long Rest without a slot.")}</p>}
-          {lineage.spells.map(s => spellRow(s, "elf"))}
+      {lineage && ancestry && (
+        <section className={gnome ? "sh-gnome" : "sh-elf"} aria-label={rule(lineage.key)}>
+          <h4 className="sh-sub">{rule(lineage.key)}{!legacyRules && " · " + rule(ancestry.lineage)}</h4>
+          <p className="muted">{rule(ABILITY_NAMES[ancestry.ability])} {tr("· Zauberangriff", "· Spell Attack")} {fmtMod(lineage.atk)} {tr("· Rettungswurf-SG", "· Save DC")} {lineage.dc}</p>
+          {gnome?.lineage === "Forest Gnome" && <p className="muted">{spellLabel("Speak with Animals")} · {tr("Immer vorbereitet. Ohne Zauberplatz pro langer Rast:", "Always prepared. Free casts per Long Rest:")} {prof}</p>}
+          {gnome?.lineage === "Rock Gnome" && <p className="muted">{tr("Uhrwerk: Wirke Taschenspielerei 10 Minuten lang für ein Gerät mit einem Effekt. Verwalte bis zu drei Geräte selbst (je 8 Stunden).", "Clockwork: Cast Prestidigitation for 10 minutes to make a device with one effect. Track up to three devices manually (8 hours each).")}</p>}
+          {elf && lineage.spells.length > 1 && <p className="muted">{tr("Zauber ab Grad 1 sind immer vorbereitet und je einmal pro langer Rast ohne Zauberplatz verfügbar.", "Leveled spells are always prepared. Cast each once per Long Rest without a slot.")}</p>}
+          {lineage.spells.map(s => spellRow(s, "lineage"))}
         </section>
       )}
       {origins.map(g => (
@@ -2815,7 +2839,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const role = orders.find(o => o && label === orderTitle(o) + ": " + o);
     return role ? <><strong>{featureTerms(label)}</strong> · {orderDescription(role)}</> : featureTerms(label);
   };
-  const speciesOnly = otherFeatures.filter(f => (!elf || !isElfMarker(f)) && (!ancestor || f !== dragonFeature(ancestor.id)) && !species?.traits.some(t => f === t || f === t + " (" + species.name + ")"));
+  const speciesOnly = otherFeatures.filter(f => (!gnome || !isGnomeMarker(f)) && (!elf || !isElfMarker(f)) && (!ancestor || f !== dragonFeature(ancestor.id)) && !species?.traits.some(t => f === t || f === t + " (" + species.name + ")"));
   const featuresPanel = (
     <div className="sh-panel">
       <h4 className="sh-sub">{characterText(R, "className", c.className)}{c.subclass ? ` · ${characterText(R, "subclass", c.subclass, c.className)}` : ""}</h4>
@@ -2871,6 +2895,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             {t === STONE_KEY && (legacyRules
               ? tr(": Unter Fertigkeiten für die Herkunft von Steinarbeiten würfeln.", ": Roll under Skills for the origin of stonework.")
               : tr(": Unter Aktionen Erschütterungssinn einsetzen.", ": Use Tremorsense under Actions."))}
+            {t === "Darkvision" && (species.name === "Rock Gnome" || species.name === "Gnome") && ": 60 ft"}
+            {gnome && t === "Gnomish Lineage" && ": " + rule(gnome.lineage) + " · " + rule(ABILITY_NAMES[gnome.ability])}
             {elf && t === "Keen Senses" && ": " + rule(elf.skill)}
             {elf && t === "Darkvision" && (elf.lineage === "Drow" ? ": 120 ft" : ": 60 ft")}
             {elf && t === "Elven Lineage" && ": " + rule(elf.lineage) + " · " + rule(ABILITY_NAMES[elf.ability]) + " · " + spellLabel(elf.cantrip)}
@@ -3536,6 +3562,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {rule(ABBR[a])} <strong>{fmtMod(saveBonus(a) + reroll.bonus + saveEffect.bonus)}</strong>
               </button>)}
             </div>
+            {cunning(true)}
             {castError && <p className="sh-error" role="alert">{castError} {tr("Öffne Unbeugsamkeit erneut.", "Reopen Indomitable.")}</p>}
           </div>
         </div>
@@ -3830,7 +3857,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
                 </button>
               ))}
-              {castGrant && castGrant.remaining > 0 && <button className="sh-patron" data-elf-free={castSource === "elf" ? castFor : undefined} aria-label={resourceAction(rule(castGrant.name))} disabled={claimingRecovery}
+              {castGrant && castGrant.remaining > 0 && <button className="sh-patron" data-elf-free={elf && castSource === "lineage" ? castFor : undefined} data-gnome-free={gnome && castSource === "lineage" ? castFor : undefined} aria-label={resourceAction(rule(castGrant.name))} disabled={claimingRecovery}
                 onClick={() => castWith(castFor, undefined, castSource, "grant")}>
                 <strong>{rule(castGrant.name)}</strong><small>{tr("Ohne Platz ·", "No slot ·")} {castGrant.remaining}/{castGrant.max} {tr("übrig · Lange Rast", "remaining · Long rest")}</small>
               </button>}

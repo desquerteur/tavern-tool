@@ -138,6 +138,8 @@ test("special rest rule allowlist matches all revised resource keys", () => {
   for (const use of limitedUses({ ...sheet("Monk", 20), subclass: "Warrior of the Open Hand" })) keys.add(use.key);
   const elf = { ...sheet("Rogue", 5, false, "Elf"), features: ["Elven Lineage: Drow | int | Insight | Dancing Lights (Elf)"] };
   for (const use of limitedUses(elf)) keys.add(use.key);
+  const gnome = { ...sheet("Rogue", 5, false, "Gnome"), features: ["Gnomish Lineage: Forest Gnome | int (Gnome)"] };
+  for (const use of limitedUses(gnome)) keys.add(use.key);
   const rules = readFileSync(new URL("../firestore.rules", import.meta.url), "utf8");
   const list = rules.split("function restedUses(")[1].split(".hasOnly([")[1].split("]);")[0];
   assert.match(list, /'Stonecunning'/);

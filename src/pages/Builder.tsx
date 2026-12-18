@@ -45,6 +45,8 @@ import { useUser } from "../lib/useUser";
 import { BuilderConflict, characterRef, historyKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { GIANTS, giantChoice, giantFeature, isGiantMarker } from "../rules/giantAncestry";
 import { DRAGONS, dragonChoice, dragonFeature, isDragonMarker } from "../rules/dragonborn";
+import { GnomeBuilder } from "../components/GnomeBuilder";
+import { gnomeChoice, gnomeFeature, isGnomeMarker, type GnomeChoice } from "../rules/gnome";
 import { ElfBuilder } from "../components/ElfBuilder";
 import { ELF_LINEAGES, elfChoice, elfFeature, isElfMarker, type ElfChoice } from "../rules/elf";
 import { dragonName, breathShape } from "../i18n/dragonborn";
@@ -208,6 +210,7 @@ export default function Builder() {
   const [orderDraft, setOrderDraft] = useState<string>();
   const [powerDraft, setPowerDraft] = useState<string>();
   const [humanDraft, setHumanDraft] = useState<OriginDraft>();
+  const [gnomeEdit, setGnomeEdit] = useState<Partial<GnomeChoice>>();
   const [elfEdit, setElfEdit] = useState<Partial<ElfChoice>>();
   const [ancestryDraft, setAncestryDraft] = useState<string>();
   const [speciesName, setSpeciesName] = useState("");
@@ -333,7 +336,7 @@ export default function Builder() {
         setClassName(c.className);
         setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({});
         setSpeciesName(c.species);
-        setAncestryDraft(undefined); setElfEdit(undefined);
+        setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined);
         setHumanDraft(c.humanOriginFeat);
         setCustom(custom);
         setBackgroundName(custom ? "" : c.background);
@@ -428,6 +431,15 @@ export default function Builder() {
     && (!settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(e.name))) : [];
   const srdSpecies = R.species.find((s) => s.name === speciesName);
   const hbSpecies = homebrewSpecies.find((e) => e.name === speciesName);
+  const isGnome = R.id === "5e-2024" && srdSpecies?.name === "Gnome";
+  const savedGnome = existing && gnomeChoice(existing);
+  const optionalGnome = isGnome && existing?.species === "Gnome" && normalizeRuleset(existing.ruleset) === R.id
+    && !existing.features.some(isGnomeMarker);
+  const gnomeDraft = gnomeEdit ?? savedGnome ?? {};
+  const gnome = isGnome && gnomeDraft.lineage && gnomeDraft.ability
+    ? { lineage: gnomeDraft.lineage, ability: gnomeDraft.ability } : undefined;
+  const gnomeMarker = gnome && gnomeFeature(gnome);
+  const gnomeChanged = gnomeMarker !== (savedGnome && gnomeFeature(savedGnome));
   const legacyElf = R.id === "5e-2014" && srdSpecies?.name === "High Elf";
   const isElf = legacyElf || (R.id === "5e-2024" && srdSpecies?.name === "Elf");
   const savedElf = existing && elfChoice(existing);
@@ -664,7 +676,10 @@ export default function Builder() {
       ? legacyElf ? tr("Wähle einen Magier-Zaubertrick.", "Choose a Wizard cantrip.")
         : tr("Wähle die elfische Abstammung, eine Fertigkeit und ein Zauberattribut.", "Choose your Elven Lineage, skill and spellcasting ability.")
       : undefined;
-  const ancestryMissing = giantMissing || dragonMissing || !!elfIssue;
+  const gnomeIssue = isGnome && !gnome && (!optionalGnome || gnomeDraft.lineage || gnomeDraft.ability)
+    ? tr("Wähle die gnomische Abstammung und ein Zauberattribut.", "Choose your Gnomish Lineage and spellcasting ability.")
+    : undefined;
+  const ancestryMissing = giantMissing || dragonMissing || !!elfIssue || !!gnomeIssue;
   const human = revised && speciesName === "Human";
   const optionalHuman = existing?.species === "Human" && !existing.humanOriginFeat;
   const humanOriginFeat = human ? completeOrigin(humanDraft) : undefined;
@@ -897,7 +912,7 @@ export default function Builder() {
     setSpeciesSkills([]);
     setAsiPicks([]);
     setHumanDraft(undefined);
-    setAncestryDraft(undefined); setElfEdit(undefined);
+    setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined);
     setSpeciesName(next);
   }
 
@@ -968,6 +983,7 @@ export default function Builder() {
   function validationMessage() {
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) return tr("Der gewählte TCE-Import ist nicht verfügbar.", "The selected TCE import is unavailable.");
     if (elfIssue) return elfIssue;
+    if (gnomeIssue) return gnomeIssue;
     if (giantMissing) return tr("Wähle eine riesische Abstammung.", "Choose a Giant Ancestry.");
     if (dragonMissing) return tr("Wähle eine drakonische Abstammung.", "Choose a Draconic Ancestry.");
     if (warrior?.problem) return warrior.problem;
@@ -1081,6 +1097,11 @@ export default function Builder() {
     } else if (oldDragonborn && !dragonborn) {
       character.features = character.features.filter(f => !isDragonMarker(f));
     }
+    if (gnomeMarker && (character.features.filter(isGnomeMarker).length !== 1 || !character.features.includes(gnomeMarker))) {
+      character.features = [...character.features.filter(f => !isGnomeMarker(f)), gnomeMarker];
+    } else if (!isGnome && existing?.species === "Gnome") {
+      character.features = character.features.filter(f => !isGnomeMarker(f));
+    }
     if (elfMarker && (character.features.filter(isElfMarker).length !== 1 || !character.features.includes(elfMarker))) {
       character.features = [...character.features.filter(f => !isElfMarker(f)), elfMarker];
     } else if (savedElf && !isElf) {
@@ -1147,7 +1168,7 @@ export default function Builder() {
       // plain level-up by exactly one level (firestore.rules).
       const locked = Boolean(existing.campaignId && campaignOwner && campaignOwner !== user.uid
         && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
-      const touchesLocked = elfChanged || giant?.id !== savedGiant?.id || dragon?.id !== savedDragon?.id
+      const touchesLocked = gnomeChanged || elfChanged || giant?.id !== savedGiant?.id || dragon?.id !== savedDragon?.id
         || keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
       const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
       const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
@@ -1220,7 +1241,7 @@ export default function Builder() {
 
   const missing = [
     !cls && stepLabels.class, !species && stepLabels.species, giantMissing && rule("Giant Ancestry"), dragonMissing && rule("Draconic Ancestry"),
-    elfIssue, !scoresComplete && stepLabels.abilities, (!background || customProblem) && stepLabels.background,
+    elfIssue, gnomeIssue, !scoresComplete && stepLabels.abilities, (!background || customProblem) && stepLabels.background,
     hpRollsMissing && tr("Trefferpunkte würfeln", "Roll hit points"), classPkg?.gold && goldMode === "roll" && !goldRoll && tr("Startgold würfeln", "Roll starting gold"),
     !id && !!cls && !resolved && tr("Ausrüstung lädt", "Loading equipment"), equipOpen.length > 0 && tr("Ausrüstung wählen", "Choose equipment"), !masteryDone && rule("Weapon Mastery"),
     terrains.length > 0 && !terrain && tr("Gelände des Zirkels", "Circle terrain"),
@@ -1348,7 +1369,7 @@ export default function Builder() {
         : validationMessage()}</p>}
       {skilledIssue && !last && <p className="bld-hint" role="alert">{skilledIssue}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>{tr("Regelwerk wählen", "Choose a ruleset")}</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setAncestryDraft(undefined); setElfEdit(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>{tr("Regelwerk wählen", "Choose a ruleset")}</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>{tr("Klasse wählen", "Choose a class")}</h2><p className="muted">{tr("Die Klasse bestimmt Kampfstil, Trefferpunkte und Fähigkeiten.", "Your class determines your fighting style, hit points and abilities.")}</p></div>
         {cls && !browse ? (<>
@@ -1420,6 +1441,10 @@ export default function Builder() {
             ))}
           </div>
         )}
+        {isGnome && !browse && <>
+          <GnomeBuilder optional={optionalGnome} value={gnomeDraft} onChange={setGnomeEdit} />
+          {gnomeIssue && <p className="bld-hint" role="alert">{gnomeIssue}</p>}
+        </>}
         {isElf && !browse && <>
           <ElfBuilder legacy={legacyElf} optional={!!optionalElf} value={{ ...draft, cantrip: elfCantrip }}
             taken={takenSkills} onChange={setElfEdit} />
@@ -1895,6 +1920,7 @@ export default function Builder() {
                   {tr("Stufe", "Level")} {level}{speciesName && ` · ${srdSpecies ? rule(speciesName) : speciesName}`}{className && ` · ${rule(className)}`}{chosenSubclass && ` (${chosenSubclass === SPORES_CIRCLE ? tr("Zirkel der Sporen", SPORES_CIRCLE) : rule(chosenSubclass)})`}
                 </div>
                 {giant && <div className="muted">{tr("Riesische Abstammung:", "Giant Ancestry:")} {rule(giant.name)}</div>}
+                {gnome && <div className="muted">{rule(gnome.lineage)} · {rule(ABILITY_NAMES[gnome.ability])}</div>}
                 {elf && <div className="muted">{rule(elf.lineage)} · {rule(elf.skill)} · {spellName(elf.cantrip, R.id)} ({rule(ABILITY_NAMES[elf.ability])})</div>}
                 {dragon && <div className="muted">{rule("Draconic Ancestry")}: {dragonName(dragon.id)} · {rule(dragon.type)}</div>}
                 {background && <div className="muted">{tr("Hintergrund:", "Background:")} {srdBackground && !usingCustom ? rule(background.name) : background.name}</div>}

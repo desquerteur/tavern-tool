@@ -117,6 +117,19 @@ service cloud.firestore {
       return timedTraitRest(d,'Elf','Elven Lineage 5' in removed ? 5 : 3)
         && rows.size() == 2 && elfMarker(d.features, rows[1].split('~')[0]);
     }
+    function gnomeRest(d, removed) {
+      let used = d.usesUsed['Gnomish Lineage'];
+      let features = d.get('features', []);
+      // Count marker prefixes, including malformed duplicates, but require an exact list entry.
+      let space = '[[:space:]\\p{Z}\\x{FEFF}]';
+      let prefix = '(?i)~' + space + '*gnomish' + space + '+lineage' + space + '*:';
+      return !removed.hasAny(['Elven Lineage 3','Elven Lineage 5'])
+        && timedTraitRest(d,'Gnome',1)
+        && used is int && used >= 0 && used <= 2 + (d.level - 1) / 4
+        && features.hasAny(['Gnomish Lineage: Forest Gnome | int (Gnome)',
+          'Gnomish Lineage: Forest Gnome | wis (Gnome)', 'Gnomish Lineage: Forest Gnome | cha (Gnome)'])
+        && ('~' + features.join('~') + '~').split(prefix).size() == 2;
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -128,7 +141,8 @@ service cloud.firestore {
       return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
         && (!('Relentless Rage' in removed) || relentlessRest(before))
-        && (!removed.hasAny(['Elven Lineage 3','Elven Lineage 5']) || elfRest(before,removed))
+        && (!removed.hasAny(['Elven Lineage 3','Elven Lineage 5','Gnomish Lineage'])
+          || ('Gnomish Lineage' in removed ? gnomeRest(before,removed) : elfRest(before,removed)))
         && (!('Stonecunning' in removed) || timedTraitRest(before,'Dwarf',1))
         && (!removed.hasAny(['Large Form','Large Form:active'])
           || (timedTraitRest(before,'Goliath',5) && !next.keys().hasAny(['Large Form','Large Form:active'])))
@@ -143,7 +157,7 @@ service cloud.firestore {
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
           'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
           'Relentless Endurance', 'Giant Ancestry', 'Large Form', 'Large Form:active',
-          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning', 'Elven Lineage 3', 'Elven Lineage 5'
+          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning', 'Elven Lineage 3', 'Elven Lineage 5', 'Gnomish Lineage'
         ]);
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
