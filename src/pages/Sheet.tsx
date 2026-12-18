@@ -83,6 +83,7 @@ import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
+import { halflingTrait, luckyRoll } from "../rules/halfling";
 import { gnomeChoice, gnomeGrants, gnomeSaveAdvantage, gnomeSpells, isGnomeMarker } from "../rules/gnome";
 import { TIEFLING_LEGACIES, tieflingChoice, tieflingSpells, tieflingGrants, isTieflingMarker } from "../rules/tiefling";
 import { claimLineageCast } from "../lib/lineagePlay";
@@ -296,6 +297,8 @@ export default function Sheet() {
   const castFeat = isInitiate(castSource) || castSource === "lineage";
   const [detail, setDetail] = useState<string>();       // spell detail popup
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
+  const [luckFor, setLuckFor] = useState<string>();
+  const [braveFor, setBraveFor] = useState<string>();
   const [saveFor, setSaveFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
@@ -339,6 +342,8 @@ export default function Sheet() {
   const tabBar = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    setLuckFor(undefined);
+    setBraveFor(undefined);
     setWizard(undefined);
     setFormFor(undefined);
     setBreathFor(undefined);
@@ -655,18 +660,28 @@ export default function Sheet() {
     edition: R.id, result: r, label, kind, characterId: isDemo ? undefined : id, characterName: c.name,
     campaignId: isDemo ? null : c.campaignId ?? null,
   });
+  const channelId = ownerUid + "/" + id;
+  const luck = halflingTrait(c);
+  const autoLuck = !!luck && luckFor === channelId;
+  const brave = !!luck && braveFor === channelId;
   const d20 = (label: string, bonus: number, kind: RollKind, options?: {
     advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
   }) => {
     const effect = R.exhaustionD20((kind === "attack" || kind === "spell") ? "attack" : kind === "save" ? "save" : kind === "initiative" ? "initiative" : kind === "deathsave" ? "deathsave" : "skill", exhaustion);
-    const mode = d20Mode(!!options?.advantage, effect.disadvantage);
+    const againstFear = brave && kind === "save";
+    if (againstFear) setBraveFor(undefined);
+    const mode = d20Mode(!!options?.advantage || againstFear, effect.disadvantage);
     const attackSource = options?.attackSource;
-    const r = rollD20(bonus + effect.bonus, mode, attackSource ? champion.criticalThreshold(attackSource) : undefined);
+    const threshold = attackSource ? champion.criticalThreshold(attackSource) : undefined;
+    const original = rollD20(bonus + effect.bonus, mode, threshold);
+    const r = autoLuck ? luckyRoll(original, threshold) : original;
     announce(r, label, kind);
     rollToast({ label, rollTitle: true, total: r.total, nat20: r.nat20, nat1: r.nat1, criticalHit: r.criticalHit,
       criticalDamage: r.criticalHit ? options?.criticalDamage : undefined,
-      detail: d20Detail(r.rolls.find(d => d.kept)?.value, bonus, mode, effect.notes,
-        survival.movement && r.criticalHit ? halfSpeed : undefined) });
+      detail: joinCopy(d20Detail(r.rolls.find(d => d.kept)?.value, bonus, mode, effect.notes,
+        survival.movement && r.criticalHit ? halfSpeed : undefined),
+        againstFear ? noticeRule("Brave") : "",
+        luck && r !== original ? joinCopy(noticeRule(luck), "1 → " + r.rolls[r.rolls.length - 1].value) : "") });
     return r.total;
   };
   /** Damage or healing roll; returns the total. */
@@ -1402,7 +1417,6 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
   const channel = clericChannel(c);
-  const channelId = ownerUid + "/" + id;
   const surge = fighterAction(c, "Action Surge");
   const reroll = saveFor?.id === channelId ? fighterAction(saveFor.sheet, "Indomitable") : undefined;
   const saveEffect = R.exhaustionD20("save", exhaustion);
@@ -2130,6 +2144,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           );
         })}
       </div>
+      {luck && <div className="sh-focus-check">
+        <label><input type="checkbox" checked={autoLuck} onChange={e => setLuckFor(e.target.checked ? channelId : undefined)} /> {rule(luck)} · {tr("Natürliche 1 einmal neu würfeln", "Reroll a natural 1 once")}</label>
+        <small>{tr("Für Angriffe, Attributs-, Fertigkeits- und Rettungswürfe sowie Initiative auf diesem Bogen. Automatische Würfe und Todesrettungswürfe ausgenommen.", "Applies to sheet attacks, ability checks, skills, saves and initiative. Excludes automatic rolls and death saves.")}</small>
+        <label><input type="checkbox" checked={brave} onChange={e => setBraveFor(e.target.checked ? channelId : undefined)} /> {rule("Brave")} · {tr("Nächster Rettungswurf gegen Furcht mit Vorteil", "Advantage on the next save against fear")}</label>
+      </div>}
       {cunning(false)}
       <h3 className="sh-block-title">{tr("Sinne", "Senses")}</h3>
       <div className="sh-senses">

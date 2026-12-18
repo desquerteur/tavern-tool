@@ -627,3 +627,10 @@ resistance and spell preview, and the same focus treatment as Gnome. Show
 size and resistance under casting statistics in the lineage section.
 Legacy spell rows label the cast grade instead of the unlock level.
 Keep the existing sheet typography, spacing, colors and action targets.
+
+## Halfling rolls
+
+Keep both checkboxes directly below saving throws, inside the existing
+deep-background helper panel with 10px corners, 10px/12px padding and a
+6px gap. Use full wrapping labels and 13px muted help. No blocking prompts.
+The result notice shows the replaced die and replacement, not a second roll.
