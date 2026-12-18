@@ -2924,7 +2924,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             {t === STONE_KEY && (legacyRules
               ? tr(": Unter Fertigkeiten für die Herkunft von Steinarbeiten würfeln.", ": Roll under Skills for the origin of stonework.")
               : tr(": Unter Aktionen Erschütterungssinn einsetzen.", ": Use Tremorsense under Actions."))}
-            {t === "Darkvision" && (species.name === "Rock Gnome" || species.name === "Gnome" || species.name === "Tiefling") && ": 60 ft"}
+            {t === "Darkvision" && (species.name === "Rock Gnome" || species.name === "Gnome" || species.name === "Tiefling") && tr(": 60 Fuß", ": 60 ft")}
             {tiefling && t === "Fiendish Legacy" && ": " + rule(tiefling.lineage) + " · " + rule(ABILITY_NAMES[tiefling.ability])}
             {tiefling && t === "Hellish Resistance" && ": " + rule("Fire")}
             {gnome && t === "Gnomish Lineage" && ": " + rule(gnome.lineage) + " · " + rule(ABILITY_NAMES[gnome.ability])}
