@@ -17,7 +17,13 @@ export interface AcEffect {
   ends: "turn" | "manual";
   round?: number;
 }
-export interface ReactionState { used: boolean; round?: number; effects: AcEffect[] }
+export interface ReactionState {
+  used: boolean;
+  round?: number;
+  effects: AcEffect[];
+  /** Round of the owner's last applied turn start (startTurnOnce); missing in data written before it existed. */
+  turnRound?: number;
+}
 /** A tracker combatant with optional reaction data; extra fields ride along in campaigns/{id}/state/initiative. */
 export type ReactionCombatant = Combatant & { reaction?: ReactionState };
 
@@ -40,8 +46,12 @@ export function reactionOf(c: object): ReactionState {
   const effects = (raw.effects ?? []).filter((e): e is AcEffect => !!e && e.id === "shield"
     && Number.isInteger(e.bonus) && e.bonus > 0 && e.bonus <= MAX_BONUS && (e.ends === "turn" || e.ends === "manual"));
   const used = raw.used === true;
-  return { used, ...(used && Number.isInteger(raw.round) ? { round: raw.round } : {}), effects };
+  return { used, ...(used && Number.isInteger(raw.round) ? { round: raw.round } : {}), effects, ...markerOf(raw) };
 }
+
+/** The turn-start marker as a spreadable object; a corrupt value is dropped rather than trusted. */
+const markerOf = (r: Partial<ReactionState>) =>
+  Number.isInteger(r.turnRound) && r.turnRound! >= 1 ? { turnRound: r.turnRound } : {};
 
 const withReaction = <T extends Combatant>(c: T, r: ReactionState): T & { reaction: ReactionState } => ({ ...c, reaction: r });
 
@@ -84,7 +94,7 @@ export function castShield<T extends Combatant>(c: T, { round, mode }: { round: 
   const r = reactionOf(c);
   if (r.used) throw usedError();
   const effect: AcEffect = { id: "shield", bonus: shieldRule(undefined).bonus, ends: mode === "auto" ? "turn" : "manual", round };
-  return withReaction(c, { used: true, round, effects: [...r.effects.filter(e => e.id !== "shield"), effect] });
+  return withReaction(c, { ...markerOf(r), used: true, round, effects: [...r.effects.filter(e => e.id !== "shield"), effect] });
 }
 
 /** Any other reaction (Opportunity Attack, Readied action …): the table resolves it, the tracker only records it. */
@@ -96,7 +106,8 @@ export function markReaction<T extends Combatant>(c: T, round: number) {
 
 /** Manual correction: the reaction is available again; AC effects stay. */
 export function resetReaction<T extends Combatant>(c: T) {
-  return withReaction(c, { used: false, effects: reactionOf(c).effects });
+  const r = reactionOf(c);
+  return withReaction(c, { ...markerOf(r), used: false, effects: r.effects });
 }
 
 export function endEffect<T extends Combatant>(c: T, id: AcEffect["id"]) {
@@ -105,13 +116,32 @@ export function endEffect<T extends Combatant>(c: T, id: AcEffect["id"]) {
 }
 
 /**
- * Call for the combatant whose turn starts when the tracker moves forward (not on "Previous": past turns are not
- * replayed). Only auto mode restores the reaction and ends Shield.
+ * Unconditional turn start: only auto mode restores the reaction and ends Shield. The tracker uses startTurnOnce,
+ * which also stops Previous followed by Next from starting the same turn twice.
  */
 export function startTurn<T extends Combatant>(c: T, mode: ReactionMode): T {
   if (mode !== "auto" || (c as ReactionCombatant).reaction === undefined) return c;
   const r = reactionOf(c);
-  return withReaction(c, { used: false, effects: r.effects.filter(e => e.ends !== "turn") });
+  return withReaction(c, { ...markerOf(r), used: false, effects: r.effects.filter(e => e.ends !== "turn") });
+}
+
+/**
+ * The tracker's forward step into combatant c's turn in `round`. Each turn start is applied once: the round is
+ * stored as reaction.turnRound, and stepping into a turn whose round is not newer than that marker (Previous, then
+ * Next, even across a round) changes nothing, so a reaction or Shield used after the real start survives.
+ *
+ * Needs no context beyond the round: a reaction used during the owner's own turn, or before its first turn of the
+ * combat, is ordered correctly by the marker alone. Only data without a marker (written before markers existed, or
+ * a turn started while settings were pending) is ambiguous: telling whether a reaction from this round came before
+ * or after the start would need the turn index at the time of use, which is not stored. Then the turn starts as it
+ * always did. Manual mode records the start but clears nothing; pending changes nothing.
+ */
+export function startTurnOnce<T extends Combatant>(c: T, mode: ReactionMode, round: number): T {
+  if (mode === "pending" || !Number.isInteger(round) || round < 1) return c;
+  const r = reactionOf(c);
+  if (r.turnRound !== undefined && r.turnRound >= round) return c;
+  const base = mode === "auto" ? { used: false, effects: r.effects.filter(e => e.ends !== "turn") } : r;
+  return withReaction(c, { ...base, turnRound: round });
 }
 
 /** Free slots that can cast Shield, lowest level first; Shield gains nothing from a higher slot. */

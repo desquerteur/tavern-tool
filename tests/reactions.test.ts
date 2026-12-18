@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { setAll, setArea } from "../src/lib/automation.ts";
 import {
   reactionMode, reactionOf, effectiveAc, shieldRule, shieldVerdict, castShield, markReaction, resetReaction,
-  endEffect, startTurn, shieldSlots, spendShieldSlot, listsShield,
+  endEffect, startTurn, startTurnOnce, shieldSlots, spendShieldSlot, listsShield,
 } from "../src/rules/reactions.ts";
 import type { ReactionCombatant as Combatant } from "../src/rules/reactions.ts";
 
@@ -79,6 +79,89 @@ test("manual Shield stays until removed; other reactions and resets are always a
   assert.throws(() => markReaction(other, 1), /Reaktion|reaction/);
   assert.equal(reactionOf(resetReaction(manual)).used, false);
   assert.equal(effectiveAc(resetReaction(manual)), 17);
+});
+
+test("Previous then Next into a turn that already started this round keeps a Shield cast after it", () => {
+  // Round 2: the mage's turn starts, then the mage casts Shield during a later combatant's turn.
+  const started = startTurnOnce(mage(), "auto", 2);
+  const shielded = castShield(started, { round: 2, mode: "auto" });
+  // The DM steps back past the mage's turn into round 1 and forward again into the mage's round-2 turn.
+  const again = startTurnOnce(shielded, "auto", 2);
+  assert.equal(effectiveAc(again), 17);
+  assert.equal(reactionOf(again).used, true);
+  // Stepping back over a whole round and forward through it changes nothing either.
+  assert.equal(effectiveAc(startTurnOnce(shielded, "auto", 1)), 17);
+  // The real next turn ends Shield and restores the reaction.
+  const next = startTurnOnce(again, "auto", 3);
+  assert.equal(effectiveAc(next), 12);
+  assert.equal(reactionOf(next).used, false);
+  assert.equal(effectiveAc(startTurnOnce(castShield(next, { round: 3, mode: "auto" }), "auto", 3)), 17);
+});
+
+test("Previous then Next does not refresh another reaction used after the turn started", () => {
+  const opportunity = markReaction(startTurnOnce(mage(), "auto", 4), 4);
+  assert.equal(reactionOf(startTurnOnce(opportunity, "auto", 4)).used, true);
+  assert.equal(reactionOf(startTurnOnce(opportunity, "auto", 5)).used, false);
+});
+
+test("a reaction used during the owner's own turn lasts until the owner's next turn, with no extra context", () => {
+  const ownTurn = castShield(startTurnOnce(mage(), "auto", 2), { round: 2, mode: "auto" });
+  assert.equal(effectiveAc(startTurnOnce(ownTurn, "auto", 2)), 17);
+  assert.equal(effectiveAc(startTurnOnce(ownTurn, "auto", 3)), 12);
+});
+
+test("first turn: a reaction used before the combatant's first turn ends when that turn starts", () => {
+  // The combatant at the top of round 1 never gets a forward step into round 1; its first start is round 2.
+  const top = castShield(mage(), { round: 1, mode: "auto" });
+  assert.equal(effectiveAc(startTurnOnce(top, "auto", 2)), 12);
+  // A later combatant shields during round 1 before its own first turn: that turn still ends Shield.
+  const later = castShield(mage(), { round: 1, mode: "auto" });
+  assert.equal(effectiveAc(startTurnOnce(later, "auto", 1)), 12);
+  // A combatant without any reaction data gets the marker, so a later reaction survives Previous/Next.
+  const fresh = startTurnOnce(mage(), "auto", 1);
+  assert.equal(reactionOf(startTurnOnce(markReaction(fresh, 1), "auto", 1)).used, true);
+});
+
+test("the turn marker survives every reaction change and a Firestore round trip", () => {
+  const started = startTurnOnce(mage(), "auto", 2);
+  const changes = [
+    castShield(started, { round: 2, mode: "auto" }),
+    markReaction(started, 2),
+    resetReaction(castShield(started, { round: 2, mode: "auto" })),
+    endEffect(castShield(started, { round: 2, mode: "auto" }), "shield"),
+    startTurn(started, "auto"),
+  ];
+  for (const c of changes) {
+    const shielded = reactionOf(c).used ? c : castShield(c, { round: 2, mode: "auto" });
+    const back = JSON.parse(JSON.stringify(shielded)) as Combatant;
+    assert.equal(reactionOf(startTurnOnce(back, "auto", 2)).used, true);
+  }
+});
+
+test("manual and pending turn starts never clear anything; manual still records the start", () => {
+  const manual = castShield(mage(), { round: 2, mode: "manual" });
+  const started = startTurnOnce(manual, "manual", 3);
+  assert.equal(effectiveAc(started), 17);
+  assert.equal(reactionOf(started).used, true);
+  // Switching the campaign to auto mid-round does not replay the start that already happened.
+  assert.equal(reactionOf(startTurnOnce(started, "auto", 3)).used, true);
+  // Manual effects stay in auto mode too.
+  assert.equal(effectiveAc(startTurnOnce(started, "auto", 4)), 17);
+  const autoShield = castShield(mage(), { round: 2, mode: "auto" });
+  assert.equal(startTurnOnce(autoShield, "pending", 3), autoShield);
+  assert.equal(effectiveAc(startTurnOnce(startTurnOnce(autoShield, "pending", 3), "auto", 3)), 12);
+});
+
+test("old data without a turn marker behaves like before: the forward step starts the turn", () => {
+  const legacy = { ...mage(), reaction: { used: true, round: 2, effects: [{ id: "shield", bonus: 5, ends: "turn", round: 2 }] } } as Combatant;
+  const fresh = startTurnOnce(legacy, "auto", 2);
+  assert.equal(effectiveAc(fresh), 12);
+  assert.equal(reactionOf(fresh).used, false);
+  // Corrupt markers are ignored rather than trusted.
+  for (const bad of ["2", 2.5, -1, null]) {
+    const c = { ...legacy, reaction: { ...legacy.reaction!, turnRound: bad } } as unknown as Combatant;
+    assert.equal(effectiveAc(startTurnOnce(c, "auto", 2)), 12);
+  }
 });
 
 test("corrupt reaction data reads as unused without effects", () => {
