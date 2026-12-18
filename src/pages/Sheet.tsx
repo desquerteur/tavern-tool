@@ -259,9 +259,8 @@ export default function Sheet() {
   const [manualBusy, setManualBusy] = useState(false);
   const [manualError, setManualError] = useState("");
   const [manualFor, setManualFor] = useState("");
-  // Mode a full-rest special dialog (Weapon Mastery, Wizard) was opened in; undefined = confirmed
-  // explicitly as the indivisible full rest from the manual dialog.
-  const fullRestShown = useRef<boolean | undefined>(true);
+  // Compare the mode at opening with the live policy, even for an explicitly selected full rest.
+  const fullRestShown = useRef(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [portraitBusy, setPortraitBusy] = useState(false);
   const [prepDraft, setPrepDraft] = useState<{ expected: Sheet; track: PreparationClass }>();
@@ -1112,9 +1111,7 @@ export default function Sheet() {
     };
   };
   // Read the latest counters before a whole-map reset so an unrelated concurrent edit survives.
-  // `shownAuto` is the recovery mode the dialog showed; undefined only for a full rest the player
-  // confirmed explicitly as indivisible (Weapon Mastery, Wizard) from the manual dialog.
-  const saveRest = async (makePatch: (current: Sheet, timing?: RestTiming) => Partial<Sheet>, shownAuto?: boolean) => {
+  const saveRest = async (makePatch: (current: Sheet, timing?: RestTiming) => Partial<Sheet>, shownAuto: boolean) => {
     if (isDemo || !ownerUid) { patch(makePatch(c, rest)); return; }
     const target = characterRef(ownerUid, id);
     await runTransaction(target.firestore, async tx => {
@@ -1130,7 +1127,7 @@ export default function Sheet() {
         if (!party || (party.ownerId !== user?.uid && party.settings?.rest?.playersMayRest === false)) {
           throw new Error(tr("In dieser Kampagne löst der Spielleiter Rasten aus.", "The DM starts rests in this campaign."));
         }
-        if (shownAuto !== undefined) restRecovery(current.campaignId, party.settings, shownAuto);
+        restRecovery(current.campaignId, party.settings, shownAuto);
       }
       const changes = makePatch(current, timing);
       // The flexible secondary mastery rows share a separate atomic rules check.
@@ -1159,11 +1156,11 @@ export default function Sheet() {
       : { [c.className]: masteries });
     setMasteryError("");
     // In manual mode the dialog states the full rest; its confirmation is the explicit choice.
-    if (mode === "rest") fullRestShown.current = resourcesAuto || undefined;
+    if (mode === "rest") fullRestShown.current = resourcesAuto;
     setMasteryDialog(mode);
   };
   const openWizardRest = () => {
-    fullRestShown.current = resourcesAuto || undefined;
+    fullRestShown.current = resourcesAuto;
     setWizardRest(c);
   };
   // One write: the Long Rest with the changed choices (firestore.rules masteryWrite), or only the missing picks.
@@ -3666,7 +3663,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           await saveRest(current => ({
             ...longRestPatch(current),
             ...(from && wizardRestPatch(current, wizardRest, from, to)),
-          }));
+          }), fullRestShown.current);
           restToast();
         }} />}
 

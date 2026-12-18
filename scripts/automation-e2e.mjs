@@ -209,6 +209,19 @@ try {
   const savedFight = await request(encounter, player);
   assert.equal(Number(savedFight.combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 3);
   // Turn off only recovery, not roll assists, and leave the other campaign alone.
+  // An automatic Wizard dialog opened before a DM switch must not commit a whole rest.
+  const wizId = "wizard-" + a;
+  await request(sheet(wizId), { idToken: "owner" }, {
+    ownerId: player.localId, campaignId: a, name: "Rin", ruleset: "5e-2024", species: "Halfling",
+    className: "Wizard", level: 1, abilities: { str: 10, dex: 14, con: 14, int: 16, wis: 14, cha: 10 },
+    background: "Sage", equipment: [], spells: ["Fire Bolt", "Light", "Mage Hand", "Shield"],
+    features: [], skillProficiencies: [], savingThrows: ["int", "wis"], speed: 30, ac: 12, currentHp: 2, maxHp: 8,
+  });
+  await open(wizId);
+  await automatic.waitFor();
+  await page.locator("button.sh-rest").filter({ hasText: "Long rest" }).click();
+  const wizardRest = page.getByRole("dialog", { name: "Long Rest · Wizard" });
+  await wizardRest.waitFor();
   const manualRecovery = async id => {
     await dmPage.goto(base + "/campaigns/" + id + "?setup=1&step=3");
     const recovery = wizard.getByRole("switch", { name: "Rest recovery" });
@@ -222,6 +235,11 @@ try {
     const policy = (await request(path(id), player)).settings.mapValue.fields.automation.mapValue.fields;
     assert.equal(policy.defaultOn.booleanValue, true);
     assert.equal(policy.overrides.mapValue.fields.resources.booleanValue, false);
+    if (id === a) {
+      await wizardRest.getByRole("button", { name: "Finish Long Rest" }).click();
+      await wizardRest.getByRole("alert").filter({ hasText: /rest rules have changed/ }).waitFor();
+      assert.equal(Number((await request(sheet(wizId), player)).currentHp.integerValue), 2);
+    }
     await open(id);
     await automatic.waitFor();
     await page.locator("button.sh-rest").filter({ hasText: "Long rest" }).click();
