@@ -15,11 +15,11 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Keen Senses, Elven and Gnomish Lineage, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
+| Character creation | Keen Senses, Elven and Gnomish Lineage, Fiendish Legacy, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Draconic Flight, Stonecunning, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, draconic-flight, stonecunning, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
-| Spells | Elf and Gnome lineage spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
+| Spells | Elf, Gnome and Tiefling spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -968,6 +968,25 @@ are not recalculated on load.
 Tests: `stonecunning`, `dwarven-toughness`, `roll-text`, `class-resources`,
 `campaign-multiclass`, `multiclass-rules`, `scripts/stonecunning-e2e.mjs`,
 `scripts/dwarven-toughness-e2e.mjs`.
+
+## Tiefling legacies
+
+- **2014 (SRD 5.1, Tiefling):** Medium, Fire resistance, Charisma and
+  Thaumaturgy. Infernal Legacy unlocks Hellish Rebuke at character level 3
+  (always a level 2 spell, 3d10) and Darkness at level 5. Each has one use
+  per Long Rest. Class slots cannot pay for these racial castings. A class
+  spell with the same name still follows its own casting rules.
+- **2024 (SRD 5.2.1, p. 86):** Choose Small or Medium, Intelligence,
+  Wisdom or Charisma, and Abyssal, Chthonic or Infernal. The choice sets
+  a resistance, an extra cantrip alongside Thaumaturgy, and two spells
+  always prepared at character levels 3 and 5. Each can be cast once per
+  Long Rest for free or with suitable spell slots. Existing unchosen
+  sheets can defer all choices; no legacy is assumed.
+- Both editions show 60-foot Darkvision. Applying resistance, resolving
+  saves and checking the trigger for a reaction remain table decisions.
+
+Tests: `tiefling*.test.ts`, `elf.test.ts` (shared casting transaction),
+`multiclass-rules.test.mjs`, and `scripts/tiefling-e2e.mjs`.
 
 ## Gnome choices and spellcasting
 

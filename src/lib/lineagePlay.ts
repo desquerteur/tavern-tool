@@ -3,13 +3,17 @@ import { getSpell } from "../data/spellDetails";
 import { tr } from "../i18n/locale";
 import { term } from "../i18n/terms";
 import type { SheetCharacter } from "../pages/sheetData";
+import { tieflingGrants } from "../rules/tiefling";
 import { gnomeGrants } from "../rules/gnome";
 import { elfGrants } from "../rules/elf";
 import { sameCastingSource } from "./advancement";
 
 export function claimLineageCast(target: DocumentReference, expected: SheetCharacter, name: string,
   concentration: boolean): Promise<string | undefined> {
-  const grantFor = (sheet: SheetCharacter) => (sheet.species === "Gnome" ? gnomeGrants(sheet) : elfGrants(sheet)).find(g => g.spell === name);
+  const grantFor = (sheet: SheetCharacter) => {
+    const grants = sheet.species === "Tiefling" ? tieflingGrants : sheet.species === "Gnome" ? gnomeGrants : elfGrants;
+    return grants(sheet).find(g => g.spell === name);
+  };
   const shown = grantFor(expected);
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SheetCharacter | undefined;

@@ -130,6 +130,23 @@ service cloud.firestore {
           'Gnomish Lineage: Forest Gnome | wis (Gnome)', 'Gnomish Lineage: Forest Gnome | cha (Gnome)'])
         && ('~' + features.join('~') + '~').split(prefix).size() == 2;
     }
+    function fiendishMarker(features, marker) {
+      return ('Fiendish Legacy: ' + marker) in features
+        && marker.matches('(Abyssal|Chthonic|Infernal) [|] (int|wis|cha) [|] (Small|Medium) [(]Tiefling[)]');
+    }
+    function tieflingRest(d, removed, legacy) {
+      let third = legacy ? 'Infernal Legacy 3' : 'Fiendish Legacy 3';
+      let fifth = legacy ? 'Infernal Legacy 5' : 'Fiendish Legacy 5';
+      let space = '[[:space:]\\p{Z}\\x{FEFF}]';
+      let prefix = '(?i)~' + space + '*fiendish' + space + '+legacy' + space + '*:' + space + '*';
+      let rows = ('~' + d.get('features', []).join('~') + '~').split(prefix);
+      return d.species == 'Tiefling' && d.level is int && d.level >= (fifth in removed ? 5 : 3) && d.level <= 20
+        && (!(third in removed) || (d.usesUsed[third] is int && d.usesUsed[third] in [0,1]))
+        && (!(fifth in removed) || (d.usesUsed[fifth] is int && d.usesUsed[fifth] in [0,1]))
+        // The 2014 dice path has a fixed legacy; even a malformed revised marker conflicts.
+        && (legacy ? rows.size() == 1 : edition(d) in ['5e-2024','2024']
+          && rows.size() == 2 && fiendishMarker(d.features, rows[1].split('~')[0]));
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -143,6 +160,7 @@ service cloud.firestore {
         && (!('Relentless Rage' in removed) || relentlessRest(before))
         && (!removed.hasAny(['Elven Lineage 3','Elven Lineage 5','Gnomish Lineage'])
           || ('Gnomish Lineage' in removed ? gnomeRest(before,removed) : elfRest(before,removed)))
+        && (!removed.hasAny(['Fiendish Legacy 3','Fiendish Legacy 5']) || tieflingRest(before,removed,false))
         && (!('Stonecunning' in removed) || timedTraitRest(before,'Dwarf',1))
         && (!removed.hasAny(['Large Form','Large Form:active'])
           || (timedTraitRest(before,'Goliath',5) && !next.keys().hasAny(['Large Form','Large Form:active'])))
@@ -157,7 +175,8 @@ service cloud.firestore {
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
           'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
           'Relentless Endurance', 'Giant Ancestry', 'Large Form', 'Large Form:active',
-          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning', 'Elven Lineage 3', 'Elven Lineage 5', 'Gnomish Lineage'
+          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning', 'Elven Lineage 3', 'Elven Lineage 5', 'Gnomish Lineage',
+          'Fiendish Legacy 3', 'Fiendish Legacy 5'
         ]);
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
@@ -216,7 +235,9 @@ service cloud.firestore {
       return edition(before) != '5e-2014' ? restedUses(before, d)
         : (delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
           && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
-          && delta.removedKeys().hasOnly(['lr:circle-slots', 'Rage', 'Relentless Rage', 'Bardic Inspiration',
+          && (!delta.removedKeys().hasAny(['Infernal Legacy 3','Infernal Legacy 5'])
+            || tieflingRest(before,delta.removedKeys(),true))
+          && delta.removedKeys().hasOnly(['Infernal Legacy 3', 'Infernal Legacy 5', 'lr:circle-slots', 'Rage', 'Relentless Rage', 'Bardic Inspiration',
             'Channel Divinity', 'Wild Shape', 'Second Wind', 'Action Surge', 'Indomitable',
             'Ki Points', 'Wholeness of Body', 'Lay on Hands', 'Divine Sense', 'Cleansing Touch', 'Stroke of Luck',
             'Sorcery Points', 'Eldritch Master', 'Mystic Arcanum 6', 'Mystic Arcanum 7',

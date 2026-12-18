@@ -88,7 +88,7 @@ export const SPECIES = [
   { name: "Halfling", speed: 30, traits: ["Brave", "Luck"] },
   { name: "Human", speed: 30, traits: ["Resourceful", "Skillful", "Versatile"] },
   { name: "Orc", speed: 30, traits: ["Adrenaline Rush", "Relentless Endurance"] },
-  { name: "Tiefling", speed: 30, traits: ["Fiendish Legacy", "Otherworldly Presence"] },
+  { name: "Tiefling", speed: 30, traits: ["Darkvision", "Fiendish Legacy", "Otherworldly Presence"] },
 ];
 
 export const BACKGROUNDS: { name: string; abilities: Ability[]; skills: string[]; feat: string }[] = [

@@ -836,6 +836,10 @@ const english: Record<string, string> = {
 };
 
 for (const level of [3, 5]) {
+  german[`Fiendish Legacy ${level}`] = `Unholdisches Erbe · Stufe ${level}`;
+  english[`Fiendish Legacy ${level}`] = `Fiendish Legacy · Level ${level}`;
+  german[`Infernal Legacy ${level}`] = "Infernalisches Erbe · Grad 2";
+  english[`Infernal Legacy ${level}`] = "Infernal Legacy · Level 2 spell";
   german[`Elven Lineage ${level}`] = `Elfische Abstammung · Stufe ${level}`;
   english[`Elven Lineage ${level}`] = `Elven Lineage · Level ${level}`;
 }
@@ -858,4 +862,9 @@ export function term(value: string, edition: "5e-2014" | "5e-2024" = "5e-2024"):
 export function languageTerm(value: string): string {
   if (getLocale() === "en") return value;
   return value === "Halfling" ? "Halblingisch" : value === "Orc" ? "Orkisch" : term(value);
+}
+
+// Medium armor and Medium creatures have different German labels.
+export function creatureSize(size: "Small" | "Medium") {
+  return getLocale() === "en" ? size : size === "Small" ? "Klein" : "Mittelgroß";
 }

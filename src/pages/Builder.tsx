@@ -1,5 +1,5 @@
 import { formatLocale, tr } from "../i18n/locale";
-import { term } from "../i18n/terms";
+import { creatureSize, term } from "../i18n/terms";
 import { itemText, spellName, spellText } from "../i18n/reference";
 import { WarriorStyle } from "../components/WarriorStyle";
 import { warriorStyle, withWarriorStyle, type WarriorDraft } from "../rules/warriorStyle";
@@ -45,6 +45,8 @@ import { useUser } from "../lib/useUser";
 import { BuilderConflict, characterRef, historyKeys, logChange, newCharacterId, saveCharacter, updateCharacterFields } from "../lib/characters";
 import { GIANTS, giantChoice, giantFeature, isGiantMarker } from "../rules/giantAncestry";
 import { DRAGONS, dragonChoice, dragonFeature, isDragonMarker } from "../rules/dragonborn";
+import { TieflingBuilder } from "../components/TieflingBuilder";
+import { tieflingChoice, tieflingFeature, isTieflingMarker, type TieflingChoice } from "../rules/tiefling";
 import { GnomeBuilder } from "../components/GnomeBuilder";
 import { gnomeChoice, gnomeFeature, isGnomeMarker, type GnomeChoice } from "../rules/gnome";
 import { ElfBuilder } from "../components/ElfBuilder";
@@ -210,6 +212,7 @@ export default function Builder() {
   const [orderDraft, setOrderDraft] = useState<string>();
   const [powerDraft, setPowerDraft] = useState<string>();
   const [humanDraft, setHumanDraft] = useState<OriginDraft>();
+  const [tieflingEdit, setTieflingEdit] = useState<Partial<TieflingChoice>>();
   const [gnomeEdit, setGnomeEdit] = useState<Partial<GnomeChoice>>();
   const [elfEdit, setElfEdit] = useState<Partial<ElfChoice>>();
   const [ancestryDraft, setAncestryDraft] = useState<string>();
@@ -336,7 +339,7 @@ export default function Builder() {
         setClassName(c.className);
         setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({});
         setSpeciesName(c.species);
-        setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined);
+        setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined); setTieflingEdit(undefined);
         setHumanDraft(c.humanOriginFeat);
         setCustom(custom);
         setBackgroundName(custom ? "" : c.background);
@@ -431,6 +434,16 @@ export default function Builder() {
     && (!settings.allowedBackgrounds?.length || settings.allowedBackgrounds.includes(e.name))) : [];
   const srdSpecies = R.species.find((s) => s.name === speciesName);
   const hbSpecies = homebrewSpecies.find((e) => e.name === speciesName);
+  const isTiefling = R.id === "5e-2024" && srdSpecies?.name === "Tiefling";
+  // A 2014 Tiefling has fixed traits, not a saved 2024 choice.
+  const oldTiefling = existing?.species === "Tiefling" && normalizeRuleset(existing.ruleset) === "5e-2024" ? existing : undefined;
+  const savedTiefling = oldTiefling && tieflingChoice(oldTiefling);
+  const optionalTiefling = !!oldTiefling && !oldTiefling.features.some(isTieflingMarker);
+  const tieflingDraft = tieflingEdit ?? savedTiefling ?? {};
+  const tiefling = isTiefling && tieflingDraft.lineage && tieflingDraft.ability && tieflingDraft.size
+    ? { lineage: tieflingDraft.lineage, ability: tieflingDraft.ability, size: tieflingDraft.size } : undefined;
+  const tieflingMarker = tiefling && tieflingFeature(tiefling);
+  const tieflingChanged = tieflingMarker !== (savedTiefling && tieflingFeature(savedTiefling));
   const isGnome = R.id === "5e-2024" && srdSpecies?.name === "Gnome";
   const savedGnome = existing && gnomeChoice(existing);
   const optionalGnome = isGnome && existing?.species === "Gnome" && normalizeRuleset(existing.ruleset) === R.id
@@ -679,7 +692,10 @@ export default function Builder() {
   const gnomeIssue = isGnome && !gnome && (!optionalGnome || gnomeDraft.lineage || gnomeDraft.ability)
     ? tr("Wähle die gnomische Abstammung und ein Zauberattribut.", "Choose your Gnomish Lineage and spellcasting ability.")
     : undefined;
-  const ancestryMissing = giantMissing || dragonMissing || !!elfIssue || !!gnomeIssue;
+  const tieflingIssue = isTiefling && !tiefling && (!optionalTiefling || tieflingDraft.lineage || tieflingDraft.ability || tieflingDraft.size)
+    ? tr("Wähle dein unholdisches Erbe, ein Zauberattribut und eine Größenkategorie.", "Choose your Fiendish Legacy, spellcasting ability and size.")
+    : undefined;
+  const ancestryMissing = giantMissing || dragonMissing || !!elfIssue || !!gnomeIssue || !!tieflingIssue;
   const human = revised && speciesName === "Human";
   const optionalHuman = existing?.species === "Human" && !existing.humanOriginFeat;
   const humanOriginFeat = human ? completeOrigin(humanDraft) : undefined;
@@ -912,7 +928,7 @@ export default function Builder() {
     setSpeciesSkills([]);
     setAsiPicks([]);
     setHumanDraft(undefined);
-    setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined);
+    setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined); setTieflingEdit(undefined);
     setSpeciesName(next);
   }
 
@@ -983,6 +999,7 @@ export default function Builder() {
   function validationMessage() {
     if (chosenSubclass && sporesPackId && !spores && !retainSpores) return tr("Der gewählte TCE-Import ist nicht verfügbar.", "The selected TCE import is unavailable.");
     if (elfIssue) return elfIssue;
+    if (tieflingIssue) return tieflingIssue;
     if (gnomeIssue) return gnomeIssue;
     if (giantMissing) return tr("Wähle eine riesische Abstammung.", "Choose a Giant Ancestry.");
     if (dragonMissing) return tr("Wähle eine drakonische Abstammung.", "Choose a Draconic Ancestry.");
@@ -1097,6 +1114,11 @@ export default function Builder() {
     } else if (oldDragonborn && !dragonborn) {
       character.features = character.features.filter(f => !isDragonMarker(f));
     }
+    if (tieflingMarker && (character.features.filter(isTieflingMarker).length !== 1 || !character.features.includes(tieflingMarker))) {
+      character.features = [...character.features.filter(f => !isTieflingMarker(f)), tieflingMarker];
+    } else if (oldTiefling && !isTiefling) {
+      character.features = character.features.filter(f => !isTieflingMarker(f));
+    }
     if (gnomeMarker && (character.features.filter(isGnomeMarker).length !== 1 || !character.features.includes(gnomeMarker))) {
       character.features = [...character.features.filter(f => !isGnomeMarker(f)), gnomeMarker];
     } else if (!isGnome && existing?.species === "Gnome") {
@@ -1168,7 +1190,7 @@ export default function Builder() {
       // plain level-up by exactly one level (firestore.rules).
       const locked = Boolean(existing.campaignId && campaignOwner && campaignOwner !== user.uid
         && campaignMembers.includes(user.uid) && settings.freeEdit !== true);
-      const touchesLocked = gnomeChanged || elfChanged || giant?.id !== savedGiant?.id || dragon?.id !== savedDragon?.id
+      const touchesLocked = tieflingChanged || gnomeChanged || elfChanged || giant?.id !== savedGiant?.id || dragon?.id !== savedDragon?.id
         || keys.some((k) => (LOCKED_KEYS as readonly string[]).includes(k));
       const touchesLevelUp = keys.some((k) => (LEVEL_UP_KEYS as readonly string[]).includes(k));
       const landRevision = ("landTerrain" in changes && !!existing.landTerrain) || ("landBonusCantrip" in changes && !!existing.landBonusCantrip);
@@ -1241,7 +1263,7 @@ export default function Builder() {
 
   const missing = [
     !cls && stepLabels.class, !species && stepLabels.species, giantMissing && rule("Giant Ancestry"), dragonMissing && rule("Draconic Ancestry"),
-    elfIssue, gnomeIssue, !scoresComplete && stepLabels.abilities, (!background || customProblem) && stepLabels.background,
+    elfIssue, gnomeIssue, tieflingIssue, !scoresComplete && stepLabels.abilities, (!background || customProblem) && stepLabels.background,
     hpRollsMissing && tr("Trefferpunkte würfeln", "Roll hit points"), classPkg?.gold && goldMode === "roll" && !goldRoll && tr("Startgold würfeln", "Roll starting gold"),
     !id && !!cls && !resolved && tr("Ausrüstung lädt", "Loading equipment"), equipOpen.length > 0 && tr("Ausrüstung wählen", "Choose equipment"), !masteryDone && rule("Weapon Mastery"),
     terrains.length > 0 && !terrain && tr("Gelände des Zirkels", "Circle terrain"),
@@ -1369,7 +1391,7 @@ export default function Builder() {
         : validationMessage()}</p>}
       {skilledIssue && !last && <p className="bld-hint" role="alert">{skilledIssue}</p>}
 
-      {step === "rules" && <div className="card stack"><h2>{tr("Regelwerk wählen", "Choose a ruleset")}</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
+      {step === "rules" && <div className="card stack"><h2>{tr("Regelwerk wählen", "Choose a ruleset")}</h2>{RULESETS.map((r) => <button key={r.id} style={{ display: "block", whiteSpace: "normal", height: "auto", textAlign: "left", padding: 16, lineHeight: 1.5 }} className={ruleset === r.id ? "primary" : ""} onClick={() => { setRuleset(r.id); setClassName(""); setOrderDraft(undefined); setPowerDraft(undefined); setFighterDraft({}); setWarriorDraft({}); setSpeciesName(""); setAncestryDraft(undefined); setElfEdit(undefined); setGnomeEdit(undefined); setTieflingEdit(undefined); setHumanDraft(undefined); setBackgroundName(""); setTriple(undefined); setPlus2(""); setPlus1(""); setCustom(false); setCustomName(""); setCustomSkills([]); setDetails(emptyDetails); setSpells([]); setInvocationEdit(undefined); setArcanumEdit(undefined); setMetaEdit(undefined); setSavantDraft({}); setSubclass(""); setSporesPackId(undefined); setHunterDraft(undefined); setLandTerrain(undefined); setLandCantrip(undefined); setAsiPicks([]); setSpeciesSkills([]); }}>{r.label}<br /><small>{r.blurb}</small></button>)}</div>}
       {step === "class" && (<>
         <div className="bld-intro"><h2>{tr("Klasse wählen", "Choose a class")}</h2><p className="muted">{tr("Die Klasse bestimmt Kampfstil, Trefferpunkte und Fähigkeiten.", "Your class determines your fighting style, hit points and abilities.")}</p></div>
         {cls && !browse ? (<>
@@ -1441,6 +1463,10 @@ export default function Builder() {
             ))}
           </div>
         )}
+        {isTiefling && !browse && <>
+          <TieflingBuilder optional={optionalTiefling} value={tieflingDraft} onChange={setTieflingEdit} />
+          {tieflingIssue && <p className="bld-hint" role="alert">{tieflingIssue}</p>}
+        </>}
         {isGnome && !browse && <>
           <GnomeBuilder optional={optionalGnome} value={gnomeDraft} onChange={setGnomeEdit} />
           {gnomeIssue && <p className="bld-hint" role="alert">{gnomeIssue}</p>}
@@ -1920,6 +1946,7 @@ export default function Builder() {
                   {tr("Stufe", "Level")} {level}{speciesName && ` · ${srdSpecies ? rule(speciesName) : speciesName}`}{className && ` · ${rule(className)}`}{chosenSubclass && ` (${chosenSubclass === SPORES_CIRCLE ? tr("Zirkel der Sporen", SPORES_CIRCLE) : rule(chosenSubclass)})`}
                 </div>
                 {giant && <div className="muted">{tr("Riesische Abstammung:", "Giant Ancestry:")} {rule(giant.name)}</div>}
+                {tiefling && <div className="muted">{rule(tiefling.lineage)} · {rule(ABILITY_NAMES[tiefling.ability])} · {creatureSize(tiefling.size)}</div>}
                 {gnome && <div className="muted">{rule(gnome.lineage)} · {rule(ABILITY_NAMES[gnome.ability])}</div>}
                 {elf && <div className="muted">{rule(elf.lineage)} · {rule(elf.skill)} · {spellName(elf.cantrip, R.id)} ({rule(ABILITY_NAMES[elf.ability])})</div>}
                 {dragon && <div className="muted">{rule("Draconic Ancestry")}: {dragonName(dragon.id)} · {rule(dragon.type)}</div>}

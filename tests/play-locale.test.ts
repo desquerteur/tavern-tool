@@ -66,3 +66,31 @@ test("Elven Lineage daily cast names follow locale without changing the saved ke
     localeStore.choose(previous);
   }
 });
+
+test("Tiefling cast labels separate the unlock level from the 2014 grade", () => {
+  const previous = localeStore.get();
+  try {
+    for (const [locale, third, fifth] of [
+      ["de", "Infernalisches Erbe · Grad 2", "Unholdisches Erbe · Stufe 5"],
+      ["en", "Infernal Legacy · Level 2 spell", "Fiendish Legacy · Level 5"],
+    ] as const) {
+      localeStore.choose(locale);
+      assert.equal(term("Infernal Legacy 3"), third);
+      assert.equal(term("Fiendish Legacy 5"), fifth);
+    }
+  } finally { localeStore.choose(previous); }
+});
+
+test("creature size is not the armor category with the same English name", async () => {
+  const { creatureSize } = await import("../src/i18n/terms.ts");
+  const previous = localeStore.get();
+  try {
+    localeStore.choose("de");
+    assert.equal(creatureSize("Medium"), "Mittelgroß");
+    assert.equal(creatureSize("Small"), "Klein");
+    assert.notEqual(term("Medium"), creatureSize("Medium"));
+    localeStore.choose("en");
+    assert.equal(creatureSize("Medium"), "Medium");
+    assert.equal(creatureSize("Small"), "Small");
+  } finally { localeStore.choose(previous); }
+});

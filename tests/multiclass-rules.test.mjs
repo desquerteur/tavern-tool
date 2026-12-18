@@ -539,6 +539,64 @@ test("locked Hunter Long Rests can clear only unlocked, chosen Elven Lineage cas
   await allow(patch({ ...primary, usesUsed: { custom: 2, [fifth]: 1 } })).catch(e => { throw new Error("Wood Elf: " + e.message); });
 });
 
+test("locked secondary Hunter Long Rests reset only unlocked, chosen Fiendish Legacy casts", async () => {
+  const third = "Fiendish Legacy 3", fifth = "Fiendish Legacy 5";
+  const marker = "Fiendish Legacy: Abyssal | int | Small (Tiefling)";
+  const hero = { ...secondaryHunter(3, 1), species: "Tiefling", features: ["Alert (Feat)", marker, "Other"],
+    usesUsed: { [third]: 1, [fifth]: 1, custom: 2 } };
+  const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  for (const change of [
+    { species: "Human" }, { level: 4 }, { ruleset: "5e-2014" },
+    ...[[], [marker, marker], [marker, " fiendish\u00a0Legacy : broken"], ["Other~" + marker],
+      [marker.replace("Abyssal", "Drow")], [marker.replace("int", "dex")], [marker.replace("Small", "Large")]]
+      .map(features => ({ features })),
+    ...[-1, 0.5, 2, "1"].map(used => ({ usesUsed: { ...hero.usesUsed, [third]: used } })),
+    { usesUsed: { ...hero.usesUsed, [fifth]: 2 } },
+    { usesUsed: { ...hero.usesUsed, "Infernal Legacy 3": 1 } },
+  ]) {
+    await seed({ ...hero, ...change });
+    await deny(patch(long));
+  }
+  await seed(hero);
+  await deny(patch({ ...choice, ["usesUsed." + third]: deleteField() }));
+  await deny(patch({ ...long, usesUsed: { custom: 2, [third]: 0 } }));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await allow(patch(long));
+  await seed({ ...hero, features: ["Fiendish Legacy: Chthonic | wis | Medium (Tiefling)"] });
+  await allow(patch(long, "dm"));
+  await seed({ ...hero, features: ["Fiendish Legacy: Infernal | cha | Medium (Tiefling)"] });
+  await allow(patch({ ...long, pendingHitDiceRecovery: 0, updatedAt: 123 }));
+  const primary = { ...base, className: "Ranger", subclass: "Hunter", level: 3, species: "Tiefling",
+    features: [marker], usesUsed: hero.usesUsed, hunterChoices: { prey: "Colossus Slayer" } };
+  await seed(primary);
+  const rest = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" },
+    slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2, [fifth]: 1 } };
+  await allow(patch(rest));
+});
+
+test("2014 mixed dice recovery resets only unlocked Infernal Legacy casts without a revised marker", async () => {
+  const third = "Infernal Legacy 3", fifth = "Infernal Legacy 5";
+  const hero = { ...multi, ruleset: "5e-2014", species: "Tiefling", hitDiceSpent: { 6: 1, 10: 2 },
+    usesUsed: { [third]: 1, [fifth]: 1, custom: 2 } };
+  const rest = { pendingHitDiceRecovery: 1, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  const early = { ...rest, usesUsed: { custom: 2, [fifth]: 1 } };
+  for (const change of [
+    { species: "Human" }, { ruleset: "5e-2024" }, { level: 2 },
+    { features: ["Fiendish Legacy: Infernal | cha | Medium (Tiefling)"] }, { features: [" fiendish legacy :"] },
+    { usesUsed: { ...hero.usesUsed, [third]: 2 } }, { usesUsed: { ...hero.usesUsed, "Fiendish Legacy 3": 1 } },
+  ]) {
+    await seed({ ...hero, ...change });
+    await deny(patch(early));
+  }
+  await seed(hero);
+  await deny(patch(rest));
+  await allow(patch(early));
+  await seed({ ...hero, level: 5, progression: tracks(4, 1), hitDiceSpent: { 6: 1, 10: 4 } });
+  await deny(patch({ ...rest, usesUsed: {} }));
+  await allow(patch({ ...rest, pendingHitDiceRecovery: 2 }));
+});
+
 test("locked Hunter Long Rests clear only a revised Forest Gnome's valid Speak with Animals counter", async () => {
   const key = "Gnomish Lineage";
   const marker = "Gnomish Lineage: Forest Gnome | int (Gnome)";

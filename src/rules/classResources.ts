@@ -11,6 +11,7 @@ import { FLIGHT, FLIGHT_ACTIVE, isFlightEligible, isLargeFormEligible, LARGE_ACT
 import { isStonecunningEligible, STONE_KEY } from "./stonecunning";
 import { gnomeChoice } from "./gnome";
 import { elfResources } from "./elf";
+import { tieflingResources } from "./tiefling";
 import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
@@ -53,7 +54,7 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
   const add = (name: string, max: number, reset: Reset, note: string) => {
     if (max > 0) out.push({ key: name.replaceAll("’", ""), name, max, reset, note });
   };
-  const freeCast = (spell: string) => spellName(spell, "5e-2024") + tr(" ohne Zauberplatz", " without a spell slot");
+  const freeCast = (spell: string) => spellName(spell, getRuleset(c)) + tr(" ohne Zauberplatz", " without a spell slot");
   const by = (...levels: number[]) => levels.filter(from => L >= from).length;
   switch (c.className) {
     case "Barbarian":
@@ -139,6 +140,10 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
   if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", tr("Kraft deiner riesischen Abstammung", "Power of your giant ancestry"));
   if (gnomeChoice(c)?.lineage === "Forest Gnome") add("Gnomish Lineage", pb, "long", freeCast("Speak with Animals"));
   for (const { key, spell } of elfResources(c)) add(key, 1, "long", freeCast(spell));
+  for (const { key, spell } of tieflingResources(c)) {
+    const grade = old && spell === "Hellish Rebuke" ? tr(" (Grad 2)", " (level 2)") : "";
+    add(key, 1, "long", freeCast(spell) + grade);
+  }
   if (isStonecunningEligible(c)) add(STONE_KEY, pb, "long", tr("Bonusaktion · 60 ft · 10 Minuten", "Bonus action · 60 ft · 10 minutes"));
   if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));
   if (isFlightEligible(c)) add(FLIGHT, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));

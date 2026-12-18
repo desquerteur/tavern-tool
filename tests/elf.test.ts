@@ -161,3 +161,24 @@ test("Forest Gnome's second and third cast spend exactly one each and do not tou
     assert.equal(db.writes.length, 1);
   }
 });
+
+test("Tiefling free spells use distinct edition keys, reject stale changes and preserve slots", async () => {
+  for (const [ruleset, prefix, features] of [
+    ["5e-2014", "Infernal Legacy", []],
+    ["5e-2024", "Fiendish Legacy", ["Fiendish Legacy: Infernal | cha | Medium (Tiefling)"]],
+  ] as const) {
+    const sheet = { ...base, species: "Tiefling", ruleset, features: [...features] };
+    const { claim, db } = transaction(sheet);
+    await claim(sheet, "Hellish Rebuke", false);
+    await claim(sheet, "Darkness", true);
+    assert.deepEqual(db.writes.map(w => w[0]), [["usesUsed", prefix + " 3"], ["usesUsed", prefix + " 5"]]);
+    assert.deepEqual(db.writes[0].slice(6), []);
+    assert.deepEqual(db.writes[1].slice(6), ["concentration", "Darkness"]);
+    db.current = { ...sheet, usesUsed: { [prefix + " 3"]: 1 } };
+    await assert.rejects(claim(sheet, "Hellish Rebuke", false));
+    await assert.rejects(claim(db.current, "Hellish Rebuke", false));
+    db.current = { ...sheet, features: ["Fiendish Legacy: Chthonic | int | Small (Tiefling)"] };
+    await assert.rejects(claim(sheet, "Darkness", true));
+    assert.equal(db.writes.length, 2);
+  }
+});
