@@ -745,3 +745,9 @@ a 14px result panel with 10px × 12px padding, then separate each target
 with a muted line. Use 40px choice chips with bold text and accent outline
 for the selected result; keep HP changes and the confirm action explicit.
 Long area and monster confirmation labels wrap within the card, with 44px minimum height and 1.25 line spacing.
+
+## Human Resourceful
+In manual recovery, use the same unselected, wrapping 44px checkbox row as
+the other rest effects. Name Heroic Inspiration and its source together.
+When a Long Rest grants it automatically, use the existing confirmation text
+and the sheet’s Inspiration flag. Do not add a second counter or a new color.
