@@ -19,7 +19,7 @@ try {
     const ruleset = id === a ? "5e-2024" : "5e-2014";
     await request(path(id), dm, { ...campaign, settings: { ruleset } });
     await request(sheet(id), { idToken: "owner" }, {
-      ownerId: player.localId, campaignId: id, name: "Luck", ruleset, species: "Halfling",
+      ownerId: player.localId, campaignId: id, name: "Luck", ruleset, species: id === a ? "Halfling" : "Lightfoot Halfling",
       className: "Rogue", level: 1, abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 10 },
       background: "Acolyte", equipment: [], spells: [], features: [], skillProficiencies: [],
       savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 1, maxHp: 9, tempHp: 0, exhaustion: 0,
