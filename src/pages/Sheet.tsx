@@ -3035,6 +3035,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   // ---- Popups ----
   const detailSourceInfo = detail ? info(detail) : undefined;
   const detailInfo = detailSourceInfo && displaySpell(detailSourceInfo);
+  const legacyRebuke = lineageOnly(detailSource) && detail === "Hellish Rebuke";
   const castGrant = castFor ? grantForSpell(castFor, castSource) : undefined;
   const castInfo = castFor ? info(castFor) : undefined;
   const xpNext = XP_TABLE[Math.min(19, c.level)];
@@ -3896,7 +3897,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             {detailInfo ? (
               <div className="sh-detail">
                 <div className="sh-detail-sub">
-                  {detailInfo.level === 0 ? tr(`Zaubertrick · ${detailInfo.school}`, `${detailInfo.school} Cantrip`) : tr(`Grad ${detailInfo.level} · ${detailInfo.school}`, `Level ${detailInfo.level} · ${detailInfo.school}`)}
+                  {legacyRebuke ? <strong>{rule("Infernal Legacy 3")}</strong> : detailInfo.level === 0 ? tr(`Zaubertrick · ${detailInfo.school}`, `${detailInfo.school} Cantrip`) : tr(`Grad ${detailInfo.level} · ${detailInfo.school}`, `Level ${detailInfo.level} · ${detailInfo.school}`)}
                   {detailInfo.concentration && <span className="sh-badge">{tr("K", "C")}</span>}{detailInfo.ritual && <span className="sh-badge r">{tr("R", "R")}</span>}
                   {detailInfo.homebrew && <span className="sh-badge hb">{tr("HB", "HB")}</span>}
                 </div>
@@ -3909,8 +3910,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {detailInfo.attack && <><dt>{tr("Angriff", "Attack")}</dt><dd>{detailInfo.attack === "melee" ? tr("Nahkampf", "Melee") : tr("Fernkampf", "Ranged")} {tr("Zauberangriff", "Spell Attack")} {fmtMod(detailGrant?.atk ?? spellAtk)}</dd></>}
                   {detailInfo.damage && <><dt>{tr("Schaden", "Damage")}</dt><dd>{damageExpr(detailSourceInfo!, detailFeat, detailSource) ? [damageExpr(detailSourceInfo!, detailFeat, detailSource), ...detailInfo.damage.split(" ").slice(1).map(damageType)].join(" ") : detailInfo.damage}{spellNote(detail, detailFeat) && " · " + spellNote(detail, detailFeat)}</dd></>}
                 </dl>
-                <p className="sh-desc">{detailInfo.description}</p>
-                {detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? tr("Verbesserung des Zaubertricks.", "Cantrip Upgrade.") : tr("Mit einem Zauberplatz höheren Grades.", "Using a Higher-Level Spell Slot.")}</strong> {detailInfo.higherLevels}</p>}
+                <p className="sh-desc">{legacyRebuke && <strong>{tr("Grundzauber (Grad 1; über dein Erbe 3W10 statt 2W10): ", "Base spell (level 1; your legacy deals 3d10 instead of 2d10): ")}</strong>}{detailInfo.description}</p>
+                {!lineageOnly(detailSource) && detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? tr("Verbesserung des Zaubertricks.", "Cantrip Upgrade.") : tr("Mit einem Zauberplatz höheren Grades.", "Using a Higher-Level Spell Slot.")}</strong> {detailInfo.higherLevels}</p>}
                 {detailSource === "arcanum" ? (
                   <button className="primary" disabled={!mayCastArcanum(detail)} onClick={() => { setDetail(undefined); void castWith(detail, undefined, "arcanum"); }}>{tr("Ohne Zauberplatz wirken", "Cast without a slot")}</button>
                 ) : (detailFeat ? detailGrant?.spells ?? [] : castable).includes(detail) && canCast(detail, detailSource) && (

@@ -232,7 +232,7 @@ service cloud.firestore {
     // Only the dice-credit path also applies to 2014. Daily Arcane Recovery is not a rest counter.
     function diceRestUses(before, d) {
       let delta = d.usesUsed.diff(before.get('usesUsed', {}));
-      return edition(before) != '5e-2014' ? restedUses(before, d)
+      return !(edition(before) in ['5e-2014','2014']) ? restedUses(before, d)
         : (delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
           && (!('Relentless Rage' in delta.removedKeys()) || relentlessRest(before))
           && (!delta.removedKeys().hasAny(['Infernal Legacy 3','Infernal Legacy 5'])

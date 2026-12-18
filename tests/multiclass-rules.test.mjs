@@ -592,6 +592,9 @@ test("2014 mixed dice recovery resets only unlocked Infernal Legacy casts withou
   await seed(hero);
   await deny(patch(rest));
   await allow(patch(early));
+  await seed({ ...hero, ruleset: "2014" });
+  await deny(patch(rest));
+  await allow(patch(early));
   await seed({ ...hero, level: 5, progression: tracks(4, 1), hitDiceSpent: { 6: 1, 10: 4 } });
   await deny(patch({ ...rest, usesUsed: {} }));
   await allow(patch({ ...rest, pendingHitDiceRecovery: 2 }));

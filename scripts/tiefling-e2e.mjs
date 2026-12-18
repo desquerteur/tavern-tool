@@ -82,6 +82,13 @@ async function verify(width, lineage, legacy = false) {
   if (lineage === "Infernal") {
     assert.equal(await rows.filter({ hasText: third }).locator(".dmg").innerText(), legacy ? "3d10" : "2d10");
   }
+  if (legacy) {
+    await rows.filter({ hasText: third }).locator(".sh-spell-main").click();
+    const detail = page.getByRole("dialog");
+    await detail.getByText("Infernal Legacy · Level 2 spell", { exact: true }).waitFor();
+    assert(!(await detail.innerText()).includes("Using a Higher-Level Spell Slot"));
+    await b(detail, "Close").click();
+  }
   await shot(page, (legacy ? "old-" : "") + lineage + "-spells", section);
   for (const [level, name] of [[3, third], [5, fifth]]) {
     const row = rows.filter({ hasText: name });
