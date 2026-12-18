@@ -4,6 +4,7 @@
 import { enabled, type Automation } from "./automation";
 import { impliedConditions, type Ruleset } from "./conditionPlay";
 import type { RollMode, RollResult, DieRoll } from "./dice";
+import type { Modifier } from "./spellDamage";
 import type { Combatant } from "./types";
 
 /** One entry of officialSrd/(de/)monsters-*.json. */
@@ -252,6 +253,92 @@ export function rollMonsterAttack(attack: MonsterAttack,
   return {
     attack: d20, critical, ...(critOnHit && hit === undefined && { criticalIfHit: true as const }),
     hit, damage, total: damage.reduce((sum, d) => sum + d.result.total, 0),
+  };
+}
+
+/** The DM's hit decision for applying a roll; it overrides the suggestion from the current AC. */
+export type HitDecision = "hit" | "miss";
+
+/**
+ * Why a roll cannot be applied now: no-target (none chosen or removed from the tracker) · no-hp ·
+ * decide (no known hit, the DM must decide) · miss · not-rolled (a hit was decided on a rolled miss, so
+ * no damage exists – never rolled behind the DM's back) · critical-unrolled (a "critical if it hits" roll
+ * without AC: the doubled dice were never rolled) · no-damage (nothing left after adjustments).
+ */
+export type ApplyBlock = "no-target" | "no-hp" | "decide" | "miss" | "not-rolled" | "critical-unrolled" | "no-damage";
+
+export interface MonsterApplyPart { type: string; rolled: number; amount: number }
+
+export interface MonsterApplyPlan {
+  /** From the natural 20/1 or the target's current AC; undefined when neither tells. */
+  suggested?: HitDecision;
+  decision?: HitDecision;
+  /** Damage to subtract from the target's HP; undefined while blocked for a reason other than miss/no-damage. */
+  amount?: number;
+  blocked?: ApplyBlock;
+  /** Rolled damage grouped by type, after the target's adjustments. */
+  parts: MonsterApplyPart[];
+  /** Alternative or conditional parts of the attack that stay with the DM and are never applied. */
+  manualRiders: number;
+}
+
+/**
+ * What applying a rolled attack to the target would do. The hit is re-evaluated against the target's
+ * current AC (a Shield cast after the roll counts); natural 20/1 hold. Resistance halves (rounded down),
+ * Vulnerability doubles and Immunity removes damage per damage type (SRD 5.1 / 5.2.1).
+ */
+export function monsterApplyPlan(attack: MonsterAttack, roll: MonsterAttackRoll,
+  { target, decision, modifiers = {} }: { target?: { ac?: number; hp?: number }; decision?: HitDecision; modifiers?: Record<string, Modifier> }): MonsterApplyPlan {
+  const manualRiders = attack.damage.filter((d) => d.when === "alternative" || d.when === "conditional").length;
+  const d20 = roll.attack;
+  const suggested: HitDecision | undefined = d20.nat20 ? "hit" : d20.nat1 ? "miss"
+    : target?.ac === undefined ? undefined : d20.total >= target.ac ? "hit" : "miss";
+  const chosen = decision ?? suggested;
+  const base = { suggested, decision: chosen, parts: [] as MonsterApplyPart[], manualRiders };
+  if (!target) return { ...base, blocked: "no-target" };
+  if (target.hp === undefined) return { ...base, blocked: "no-hp" };
+  if (!chosen) return { ...base, blocked: "decide" };
+  if (chosen === "miss") return { ...base, amount: 0, blocked: "miss" };
+  if (roll.criticalIfHit) return { ...base, blocked: "critical-unrolled" };
+  if (!roll.damage.length) {
+    return attack.damage.some((d) => !d.when) ? { ...base, blocked: "not-rolled" } : { ...base, amount: 0, blocked: "no-damage" };
+  }
+  const rolled = new Map<string, number>();
+  for (const { part, result } of roll.damage) rolled.set(part.type, (rolled.get(part.type) ?? 0) + result.total);
+  const parts = [...rolled].map(([type, sum]) => {
+    const m = modifiers[type] ?? "none";
+    const amount = m === "immune" ? 0 : m === "resistant" ? Math.floor(sum / 2) : m === "vulnerable" ? sum * 2 : sum;
+    return { type, rolled: sum, amount };
+  });
+  const amount = parts.reduce((sum, p) => sum + p.amount, 0);
+  return { ...base, parts, amount, ...(amount === 0 && { blocked: "no-damage" as const }) };
+}
+
+export type ApplyOutcome = "applied" | "failed" | "skipped";
+
+/**
+ * Applies each roll at most once: a second run while any write is pending, or for a roll already
+ * applied, is skipped; a failed (false or throwing) write leaves the same roll open for a retry.
+ */
+export function applyGate() {
+  const applied = new Set<string>();
+  let pending: string | null = null;
+  return {
+    pending: () => pending,
+    done: (id: string) => applied.has(id),
+    async run(id: string, write: () => Promise<boolean>): Promise<ApplyOutcome> {
+      if (pending || applied.has(id)) return "skipped";
+      pending = id;
+      try {
+        const ok = (await write()) === true;
+        if (ok) applied.add(id);
+        return ok ? "applied" : "failed";
+      } catch {
+        return "failed";
+      } finally {
+        pending = null;
+      }
+    },
   };
 }
 

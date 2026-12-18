@@ -9,10 +9,11 @@ import { srdSource, useSrdSnapshot } from "../lib/useSrdSnapshot";
 import { fmtMod, type Combatant } from "../lib/types";
 import { term } from "../i18n/terms";
 import {
-  monsterAttacks, monsterCombatStats, monsterSeesInvisible, rollMonsterAttack, targetAttackPlan, toCombatant,
-  type AttackModeChoice, type MonsterAttack, type MonsterAttackRoll, type MonsterAutomation, type MonsterSection,
-  type SrdMonster, type TargetDistance,
+  applyGate, monsterApplyPlan, monsterAttacks, monsterCombatStats, monsterSeesInvisible, rollMonsterAttack, targetAttackPlan, toCombatant,
+  type ApplyBlock, type AttackModeChoice, type HitDecision, type MonsterAttack, type MonsterAttackRoll, type MonsterAutomation,
+  type MonsterSection, type SrdMonster, type TargetDistance,
 } from "../lib/monsterActions";
+import type { Modifier } from "../lib/spellDamage";
 import type { Ruleset } from "../rules";
 import "./MonsterActions.css";
 
@@ -65,16 +66,40 @@ export interface MonsterActionsProps {
    * Possible targets with a known AC (e.g. the initiative list); without one the DM compares the total.
    * Their conditions drive Advantage, Disadvantage and within-5-ft Critical Hits while conditionsEnabled.
    */
-  targets?: (Pick<Combatant, "id" | "name" | "ac"> & { conditions?: string[] })[];
+  targets?: (Pick<Combatant, "id" | "name" | "ac" | "hp"> & { conditions?: string[] })[];
   /** The campaign's "conditions" automation area (conditionsAuto); default true. */
   conditionsEnabled?: boolean;
   /** Adds the selected monster to the encounter; the button is hidden without it. */
   onAddCombatant?: (combatant: Combatant) => void;
+  /**
+   * Subtracts confirmed damage from a target's HP; resolves true once saved. Pass it only while the
+   * campaign's "damage" area is on – without it the panel stays on the manual path (no apply button).
+   */
+  onApply?: (id: string, amount: number) => Promise<boolean>;
 }
 
-interface LastRoll { attack: MonsterAttack; roll: MonsterAttackRoll; targetName?: string; targetAc?: number }
+interface LastRoll { id: string; attack: MonsterAttack; roll: MonsterAttackRoll; targetId?: string; targetName?: string; targetAc?: number }
+type ApplyView = { id: string; state: "pending" | "failed" | "applied"; amount?: number };
 
-export default function MonsterActions({ edition, automation, campaignId, targets = [], conditionsEnabled = true, onAddCombatant }: MonsterActionsProps) {
+const DECISIONS: [HitDecision, () => string][] = [["hit", () => tr("Treffer", "Hit")], ["miss", () => tr("Verfehlt", "Miss")]];
+const MODIFIERS: [Modifier, () => string][] = [
+  ["none", () => tr("normal", "normal")],
+  ["resistant", () => tr("Resistenz (halbiert)", "Resistance (half)")],
+  ["vulnerable", () => tr("Anfälligkeit (doppelt)", "Vulnerability (double)")],
+  ["immune", () => tr("Immunität (kein Schaden)", "Immunity (no damage)")],
+];
+const BLOCKS: Record<ApplyBlock, () => string> = {
+  "no-target": () => tr("Das Ziel ist nicht mehr in der Initiative – Schaden bitte manuell eintragen.", "The target is no longer in the initiative – apply the damage manually."),
+  "no-hp": () => tr("Ziel hat keine TP-Werte – Schaden bitte manuell eintragen.", "Target has no HP – apply the damage manually."),
+  decide: () => tr("Treffer oder Verfehlt wählen.", "Choose Hit or Miss."),
+  miss: () => tr("Verfehlt – kein Schaden.", "Miss – no damage."),
+  "not-rolled": () => tr("Als Treffer gewertet, aber es wurde kein Schaden gewürfelt – bitte selbst würfeln und manuell eintragen.",
+    "Counted as a hit, but no damage was rolled – roll it yourself and apply it manually."),
+  "critical-unrolled": () => tr("Kritischer Treffer: Schadenswürfel verdoppeln und manuell eintragen.", "Critical Hit: double the damage dice and apply manually."),
+  "no-damage": () => tr("Nach den Anpassungen bleibt kein Schaden.", "No damage left after adjustments."),
+};
+
+export default function MonsterActions({ edition, automation, campaignId, targets = [], conditionsEnabled = true, onAddCombatant, onApply }: MonsterActionsProps) {
   const locale = getLocale();
   const source = srdSource(edition, locale);
   const { data: monsters, error } = useSrdSnapshot(edition, locale, loadMonsters);
@@ -85,6 +110,12 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const [targetId, setTargetId] = useState("");
   const [hidden, setHidden] = useState(false);
   const [last, setLast] = useState<LastRoll>();
+  // Hit decision and per-type damage adjustments belong to one roll; a new roll starts from the suggestion.
+  const [decision, setDecision] = useState<{ id: string; value: HitDecision }>();
+  const [modifiers, setModifiers] = useState<{ id: string; value: Record<string, Modifier> }>();
+  const [applyView, setApplyView] = useState<ApplyView>();
+  // One gate per panel: blocks a double click, a second apply while a write is pending and re-applying a roll.
+  const [gate] = useState(applyGate);
 
   const state: MonsterAutomation = automation === true ? "on" : automation === false ? "off" : automation;
   const automatic = state === "on" || state === "solo";
@@ -96,7 +127,10 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const fmt = (n: number) => n.toLocaleString(formatLocale());
 
   // The distance is never assumed and belongs to one attacker/target pair: reset it when either changes.
-  const select = (m: SrdMonster) => { setSelectedId(m.id); setQuery(""); setLast(undefined); setDistance(""); };
+  const select = (m: SrdMonster) => {
+    if (gate.pending()) return;
+    setSelectedId(m.id); setQuery(""); setLast(undefined); setDistance("");
+  };
   const pickTarget = (id: string) => { setTargetId(id); setDistance(""); };
   const sees = monster ? monsterSeesInvisible(monster) : false;
   const planFor = (c: AttackModeChoice) => targetAttackPlan({
@@ -112,13 +146,38 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const names = (list: string[]) => list.map((c) => term(c, edition)).join(", ");
 
   const rollAttack = (attack: MonsterAttack) => {
-    if (!automatic || !monster) return;
+    // A new roll would replace the one whose damage is being written; wait for the write to settle.
+    if (!automatic || !monster || gate.pending()) return;
     const roll = rollMonsterAttack(attack, { mode, targetAc: target?.ac, critOnHit: plan.critOnHit });
     const label = `${monster.name}: ${attack.name}`;
     const base = { characterName: monster.name, campaignId: campaignId ?? null, edition, hidden };
     emitRoll({ ...base, result: roll.attack, label, kind: "attack" });
     for (const { part, result } of roll.damage) emitRoll({ ...base, result, label: `${label} · ${part.type}`, kind: "damage" });
-    setLast({ attack, roll, targetName: target?.name, targetAc: target?.ac });
+    setLast({ id: crypto.randomUUID(), attack, roll, targetId: target?.id, targetName: target?.name, targetAc: target?.ac });
+  };
+
+  // The roll keeps its own target: picking another one afterwards never redirects the damage.
+  const rolledTarget = last?.targetId ? targets.find((t) => t.id === last.targetId) : undefined;
+  const lastDecision = last && decision?.id === last.id ? decision.value : undefined;
+  const lastModifiers = last && modifiers?.id === last.id ? modifiers.value : {};
+  const view = last && applyView?.id === last.id ? applyView : undefined;
+  const busy = applyView?.state === "pending";
+  const canApply = automatic && !!onApply && !!last?.targetId;
+  const applyPlan = canApply && last
+    ? monsterApplyPlan(last.attack, last.roll, { target: rolledTarget, decision: lastDecision, modifiers: lastModifiers })
+    : undefined;
+  const locked = busy || view?.state === "applied";
+
+  const apply = async () => {
+    if (!onApply || !last || !applyPlan || applyPlan.blocked || applyPlan.amount === undefined || !last.targetId) return;
+    const { id, targetId: to } = last;
+    if (gate.pending() || gate.done(id)) return;
+    const amount = applyPlan.amount;
+    setApplyView({ id, state: "pending", amount });
+    const outcome = await gate.run(id, () => onApply(to, amount));
+    if (outcome === "skipped") return;
+    // Functional update: only the roll that was written is marked, never a newer one.
+    setApplyView((v) => (v?.id === id ? { id, state: outcome === "applied" ? "applied" : "failed", amount } : v));
   };
 
   const add = () => {
@@ -222,7 +281,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
                     <small>{fmtMod(attack.bonus)} · {damageText(attack) || tr("kein Schaden", "no damage")}</small>
                   </div>
                   {automatic
-                    ? <button type="button" className="primary" onClick={() => rollAttack(attack)}>{tr("Würfeln", "Roll")}</button>
+                    ? <button type="button" className="primary" disabled={busy} data-attack={attack.name} onClick={() => rollAttack(attack)}>{tr("Würfeln", "Roll")}</button>
                     : <code className="monster-manual-dice">{tr("1W20", "1d20")}{fmtMod(attack.bonus)}</code>}
                 </div>
               ))}
@@ -245,6 +304,55 @@ export default function MonsterActions({ edition, automation, campaignId, target
               {last.attack.damage.some((d) => d.when === "alternative" || d.when === "conditional") && (
                 <small>{tr("Bedingter oder alternativer Schaden: siehe Werteblock, die SL entscheidet.", "Conditional or alternative damage: see the stat block, the GM decides.")}</small>
               )}
+            </div>
+          )}
+
+          {last && applyPlan && (
+            <div className="monster-apply" aria-label={tr("Schaden anwenden", "Apply damage")}>
+              <strong>{tr(`Ziel des Wurfs: ${last.targetName}`, `Target of the roll: ${last.targetName}`)}</strong>
+              {rolledTarget && last.targetAc !== undefined && rolledTarget.ac !== last.targetAc && (
+                <small className="monster-apply-stale">{tr(`RK seit dem Wurf geändert (${last.targetAc} → ${rolledTarget.ac}) – Treffer neu bewertet.`,
+                  `AC changed since the roll (${last.targetAc} → ${rolledTarget.ac}) – hit re-evaluated.`)}</small>
+              )}
+              {rolledTarget && (
+                <div className="monster-apply-decision" role="radiogroup" aria-label={tr("Treffer-Entscheidung", "Hit decision")}>
+                  {DECISIONS.map(([key, text]) => (
+                    <button key={key} type="button" role="radio" aria-checked={applyPlan.decision === key} disabled={locked}
+                      data-decision={key} className={applyPlan.decision === key ? "chip on" : "chip"}
+                      onClick={() => setDecision({ id: last.id, value: key })}>
+                      {text()}{applyPlan.suggested === key && tr(" (Vorschlag)", " (suggested)")}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {applyPlan.decision === "hit" && applyPlan.parts.map((p) => (
+                <label key={p.type} className="monster-apply-modifier">{tr(`${p.type}: ${fmt(p.rolled)} – Anpassung des Ziels`, `${p.type}: ${fmt(p.rolled)} – target's adjustment`)}
+                  <select value={lastModifiers[p.type] ?? "none"} disabled={locked} data-damage-type={p.type}
+                    onChange={(e) => setModifiers({ id: last.id, value: { ...lastModifiers, [p.type]: e.target.value as Modifier } })}>
+                    {MODIFIERS.map(([key, text]) => <option key={key} value={key}>{text()}</option>)}
+                  </select>
+                </label>
+              ))}
+              {applyPlan.decision === "hit" && applyPlan.manualRiders > 0 && (
+                <small className="muted">{tr("Bedingter oder alternativer Schaden ist nicht enthalten.", "Conditional or alternative damage is not included.")}</small>
+              )}
+              {view?.state === "applied"
+                ? <p className="monster-apply-done" role="status">{tr(`✓ ${fmt(view.amount ?? 0)} Schaden auf ${last.targetName} angewendet`,
+                  `✓ Applied ${fmt(view.amount ?? 0)} damage to ${last.targetName}`)}</p>
+                : applyPlan.blocked
+                  ? <small className="muted monster-apply-blocked" data-blocked={applyPlan.blocked}>{BLOCKS[applyPlan.blocked]()}</small>
+                  : (
+                    <button type="button" className="primary monster-apply-button" aria-busy={busy || undefined} disabled={busy} onClick={apply}>
+                      {busy ? tr("Wird angewendet…", "Applying…")
+                        : view?.state === "failed" ? tr(`Erneut versuchen: ${fmt(applyPlan.amount!)} Schaden auf ${last.targetName}`, `Retry: apply ${fmt(applyPlan.amount!)} damage to ${last.targetName}`)
+                        : tr(`${fmt(applyPlan.amount!)} Schaden auf ${last.targetName} anwenden`, `Apply ${fmt(applyPlan.amount!)} damage to ${last.targetName}`)}
+                    </button>
+                  )}
+              {view?.state === "failed" && (
+                <p className="error" role="alert">{tr("Schaden konnte nicht angewendet werden – bitte TP prüfen und erneut versuchen. Es wird nicht neu gewürfelt.",
+                  "Couldn’t apply the damage – check the HP and try again. Nothing is rerolled.")}</p>
+              )}
+              {hidden && <small className="muted">{tr("Angewendeter Schaden ist in der Initiative für alle sichtbar.", "Applied damage is visible to everyone in the initiative.")}</small>}
             </div>
           )}
 

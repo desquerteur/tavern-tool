@@ -37,6 +37,17 @@ initiative manually. An initiative entry is shared even if rolls are hidden.
   automatic mode; with condition automation off only the manual choice counts.
 - Off: no automatic rolls; the panel shows `1d20+bonus` and damage per attack and the full stat block, so the
   DM rolls with the dice tray (manual path stays independent of the switch).
+- Applying a hit (optional prop `onApply(id, amount) => Promise<boolean>`; the caller passes it only while
+  the campaign's `damage` area is on, so without it nothing changes): after a roll against a chosen target,
+  `monsterApplyPlan(attack, roll, { target, decision, modifiers })` suggests Hit/Miss from the natural 20/1 or
+  the target's *current* AC (a Shield cast after the roll counts, the panel says the AC changed). The DM can
+  override with Hit/Miss; nothing is written until the DM clicks "Apply N damage to <target>". The roll keeps
+  its own target – choosing another one afterwards never redirects damage; a removed target or one without HP
+  blocks the button. Resistance/Vulnerability/Immunity per damage type (rounded down). Never applied: a Hit
+  decided on a rolled miss (no damage was rolled – nothing is rolled behind the DM's back), "critical if it
+  hits" without AC (doubled dice were never rolled), alternative and conditional riders. `applyGate()` writes
+  each roll at most once: double clicks and new rolls wait while a write is pending; a failed or throwing
+  write keeps the same amount for a retry (no reroll). Tests: `tests/monster-apply.test.ts`.
 - Not yet: saving-throw actions (DC/half damage), Multiattack sequencing, Recharge tracking, legendary action
-  counts, applying damage to a target's HP (area "damage"), conditions on hit (area "conditions").
+  counts, conditions on hit (area "conditions"), stored resistances per combatant (the DM picks them per roll).
   No Firestore operations were added; combatants keep the existing `Combatant` shape.
