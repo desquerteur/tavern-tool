@@ -7,6 +7,8 @@ import { pointKey } from "../rules/metamagic";
 import { SORCEROUS_RESTORATION, sorcerousRestoration } from "../rules/classResources";
 import type { Campaign, Character } from "./types";
 import type { CampaignSettings } from "./campaigns";
+import { restRecovery } from "./restPolicy";
+import type { Automation } from "./automation";
 
 type LandSheet = Character & {
   exhaustion?: number;
@@ -64,11 +66,15 @@ export function landTerrainPatch(
     Druid: { ...progression.secondary.Druid, landTerrain: terrain } } } };
 }
 
-/** An open dialog must never consume a newer release, even from the same campaign. */
+/**
+ * An open dialog must never consume a newer release, even from the same campaign.
+ * `autoRecovery` is the recovery mode the rest dialog showed (see restRecovery).
+ */
 export function commitLandTerrain(
   target: DocumentReference, expected: ReturnType<typeof landChoiceSnapshot>, terrain: LandTerrain,
   restPatch?: (current: LandSheet) => Partial<LandSheet>,
   recovery?: Pick<CampaignSettings["rest"], "longRestHp" | "longRestHitDice">,
+  autoRecovery = true,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -89,6 +95,13 @@ export function commitLandTerrain(
         || (rest?.longRestHitDice ?? "half") !== recovery.longRestHitDice) {
         throw new Error(tr("Die Rastregeln haben sich geändert. Öffne die Rast erneut.", "The rest rules have changed. Reopen the rest dialog."));
       }
+      restRecovery(current.campaignId, campaign.settings, autoRecovery);
+    }
+    // The landRestAt marker is accepted only together with a full Long Rest, so without
+    // automated recovery the terrain is chosen through the DM's party-rest release instead.
+    if (restPatch && !autoRecovery) {
+      throw new Error(tr("Bei manueller Erholung wählst du das Gelände nach der langen Rast der Spielleitung.",
+        "With manual recovery, choose your terrain after the DM's Long Rest."));
     }
     tx.update(target, {
       ...(restPatch && { ...restPatch(current), landRestAt: serverTimestamp() }),
@@ -125,7 +138,9 @@ export function claimNaturalRecovery(target: DocumentReference, name: string, le
   });
 }
 
-type RestCampaign = Pick<Campaign, "ownerId" | "members"> & { settings?: { rest?: RestTiming & { playersMayRest?: boolean } } };
+type RestCampaign = Pick<Campaign, "ownerId" | "members"> & {
+  settings?: { rest?: RestTiming & { playersMayRest?: boolean }; automation?: Partial<Automation> };
+};
 
 export function mayRecoverAtRest(current: Character, actorUid: string, campaign?: RestCampaign) {
   if (!current.campaignId) return actorUid === current.ownerId;
@@ -133,10 +148,14 @@ export function mayRecoverAtRest(current: Character, actorUid: string, campaign?
     && (campaign.ownerId === actorUid || (current.ownerId === actorUid && campaign.settings?.rest?.playersMayRest !== false));
 }
 
-/** Validate the entire recovery before applying any part of an individual Short Rest. */
+/**
+ * Validate the entire recovery before applying any part of an individual Short Rest.
+ * Without `autoRecovery` only the chosen slots, points and their claims are written:
+ * no short-rest uses, Pact Magic or Tireless.
+ */
 export function recoveryRestPatch(
   current: LandSheet, choice: Record<string, number>, resetShortUses: (current: LandSheet) => Record<string, number>,
-  arcaneChoice: Record<string, number> = {}, points = 0,
+  arcaneChoice: Record<string, number> = {}, points = 0, autoRecovery = true,
 ) {
   const land = Object.keys(choice).length > 0;
   const arcane = Object.keys(arcaneChoice).length > 0;
@@ -145,16 +164,27 @@ export function recoveryRestPatch(
   if (!Number.isInteger(points) || points < 0 || points > (restoration?.max ?? 0)) {
     throw new Error(tr("Die gewählten Zaubereipunkte sind nicht mehr verfügbar.", "The selected Sorcery Points are no longer available."));
   }
+  const claims = {
+    ...(land && { [LAND_SLOT_RECOVERY]: 1 }),
+    ...(arcane && { [ARCANE_RECOVERY]: 1 }),
+    ...(restoration && { [pointKey]: restoration.spent - points, [SORCEROUS_RESTORATION]: 1 }),
+  };
+  if (!autoRecovery) {
+    const chosen = land || arcane ? { ...recoverRestSlots(current, choice, arcaneChoice) } : undefined;
+    if (chosen) {
+      const pact = current.slotsUsed?.pact;
+      if (pact === undefined) delete chosen.pact;
+      else chosen.pact = pact;
+    }
+    return { ...(chosen && { slotsUsed: chosen }), usesUsed: { ...current.usesUsed, ...claims } };
+  }
   const slotsUsed = land || arcane ? recoverRestSlots(current, choice, arcaneChoice)
     : { ...current.slotsUsed, ...(current.progression?.levels.Warlock && { pact: 0 }) };
   return {
     ...tirelessRest(current),
     slotsUsed,
     usesUsed: {
-      ...current.usesUsed, ...resetShortUses(current),
-      ...(land && { [LAND_SLOT_RECOVERY]: 1 }),
-      ...(arcane && { [ARCANE_RECOVERY]: 1 }),
-      ...(restoration && { [pointKey]: restoration.spent - points, [SORCEROUS_RESTORATION]: 1 }),
+      ...current.usesUsed, ...resetShortUses(current), ...claims,
     },
   };
 }
@@ -163,6 +193,7 @@ export function recoveryRestPatch(
 export function finishLandRecoveryRest(
   target: DocumentReference, actorUid: string, expectedCampaign: string | null, choice: Record<string, number>,
   resetShortUses: (current: LandSheet, timing?: RestTiming) => Record<string, number>, arcaneChoice: Record<string, number> = {}, points = 0,
+  autoRecovery = true,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as LandSheet | undefined;
@@ -175,8 +206,9 @@ export function finishLandRecoveryRest(
     if (!mayRecoverAtRest(current, actorUid, campaign)) {
       throw new Error(tr("Du darfst diese Rast nicht auslösen.", "You can’t start this rest."));
     }
+    const auto = restRecovery(expectedCampaign, campaign?.settings, autoRecovery);
     tx.update(target, {
-      ...recoveryRestPatch(current, choice, sheet => resetShortUses(sheet, campaign?.settings?.rest), arcaneChoice, points),
+      ...recoveryRestPatch(current, choice, sheet => resetShortUses(sheet, campaign?.settings?.rest), arcaneChoice, points, auto),
       updatedAt: Date.now(),
     });
   });

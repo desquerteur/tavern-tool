@@ -4,6 +4,7 @@ import { doc, runTransaction, serverTimestamp, type DocumentReference } from "fi
 import { projectClass } from "../rules/multiclass";
 import { addHunterChoices, hunterGroups, hunterPick, revisedHunter, sameHunterChoices, type HunterChoices } from "../rules/rangerHunter";
 import type { Character } from "./types";
+import { restRecovery } from "./restPolicy";
 
 type HunterMode = "short" | "long" | "repair";
 
@@ -16,9 +17,10 @@ export function hunterSnapshot(c: Character, characterId = c.id) {
   };
 }
 
+/** `autoRecovery` is the recovery mode the rest dialog showed (see restRecovery). */
 export function commitHunterChoice<T extends Character>(
   target: DocumentReference, expected: ReturnType<typeof hunterSnapshot>, draft: HunterChoices,
-  mode: HunterMode, restPatch: (current: T, timing?: RestTiming) => Partial<T>,
+  mode: HunterMode, restPatch: (current: T, timing?: RestTiming) => Partial<T>, autoRecovery = true,
 ) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as T | undefined;
@@ -34,13 +36,20 @@ export function commitHunterChoice<T extends Character>(
     }
     const choicePatch = hunterChoicePatch(current, draft, mode);
     let timing: RestTiming | undefined;
-    if (mode === "short" && actual.campaign && current.species === "Goliath") {
+    let auto = autoRecovery;
+    // Every rest rechecks the live campaign policy; a repair is no rest.
+    if (mode !== "repair" && actual.campaign) {
       const party = (await tx.get(doc(target.firestore, "campaigns", actual.campaign))).data();
-      if (!party) throw new Error(tr("Die kurze Rast ist nicht mehr aktuell.", "This Short Rest is out of date."));
-      timing = party.settings?.rest;
+      if (!party) {
+        throw new Error(mode === "short" ? tr("Die kurze Rast ist nicht mehr aktuell.", "This Short Rest is out of date.")
+          : tr("Die lange Rast ist nicht mehr aktuell.", "This Long Rest is out of date."));
+      }
+      if (mode === "short" && current.species === "Goliath") timing = party.settings?.rest;
+      auto = restRecovery(actual.campaign, party.settings, autoRecovery);
     }
     tx.update(target, {
-      ...(mode !== "repair" && restPatch(current, timing)),
+      // Without automated recovery only the chosen swap and its rest marker are written.
+      ...(mode !== "repair" && auto && restPatch(current, timing)),
       ...(mode !== "repair" && { hunterRestAt: serverTimestamp() }),
       ...choicePatch,
       updatedAt: Date.now(),
