@@ -1,7 +1,7 @@
 import { SpellDamagePanel } from "../components/SpellDamagePanel";
 import MonsterActions from "../components/MonsterActions";
 import { ReactionControls } from "../components/ReactionControls";
-import { effectiveAc, reactionMode, startTurn, type ReactionMode } from "../rules/reactions";
+import { effectiveAc, reactionMode, startTurnOnce, type ReactionMode } from "../rules/reactions";
 import { enabled } from "../lib/automation";
 import { useConfirm } from "../components/useConfirm";
 import { formatLocale, tr } from "../i18n/locale";
@@ -149,7 +149,7 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
         turn = n - 1;
         round--;
       }
-      const combatants = dir === 1 ? s.combatants.map((c, i) => i === turn ? startTurn(c, reaction) : c) : s.combatants;
+      const combatants = dir === 1 ? s.combatants.map((c, i) => i === turn ? startTurnOnce(c, reaction, round) : c) : s.combatants;
       return { ...s, combatants, turn, round };
     }, state);
   };

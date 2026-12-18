@@ -141,6 +141,13 @@ try {
     await dmPage.locator(".combatant.active").getByText(active, { exact: true }).waitFor();
   }
   await fighter.locator(".ac-shield").filter({ hasText: /15/ }).waitFor();
+  await fighter.getByRole("button", { name: "Other reaction" }).click();
+  await fighter.getByText("Reaction used", { exact: true }).waitFor();
+  await dmPage.locator(".turn-bar button").first().click();
+  await dmPage.locator(".combatant.active").getByText("Owl", { exact: true }).waitFor();
+  await dmPage.locator(".turn-bar .primary").click();
+  await dmPage.locator(".combatant.active").getByText("Scout", { exact: true }).waitFor();
+  assert(await fighter.getByText("Reaction used", { exact: true }).isVisible());
   await panel.locator("summary").click();
   await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
   await panel.getByLabel("Character level").fill("5");
