@@ -1,6 +1,6 @@
 // Local emulator only. A real member watches a DM change one of two campaigns.
 import assert from "node:assert/strict";
-import { account, base, browser, errors, request } from "./spell-test-session.mjs";
+import { account, base, browser, errors, request, shot } from "./spell-test-session.mjs";
 
 try {
   const [page, player] = await account("automation-player", 1440);
@@ -16,12 +16,14 @@ try {
   const path = id => "campaigns/" + id;
   const sheet = id => "users/" + player.localId + "/characters/" + id;
   for (const id of [a, b]) {
-    await request(path(id), dm, campaign);
+    const ruleset = id === a ? "5e-2024" : "5e-2014";
+    await request(path(id), dm, { ...campaign, settings: { ruleset } });
     await request(sheet(id), { idToken: "owner" }, {
-      ownerId: player.localId, campaignId: id, name: "Luck", ruleset: "5e-2024", species: "Halfling",
+      ownerId: player.localId, campaignId: id, name: "Luck", ruleset, species: "Halfling",
       className: "Rogue", level: 1, abilities: { str: 10, dex: 16, con: 12, int: 10, wis: 10, cha: 10 },
       background: "Acolyte", equipment: [], spells: [], features: [], skillProficiencies: [],
-      savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 9, maxHp: 9, tempHp: 0,
+      savingThrows: ["dex", "int"], speed: 30, ac: 13, currentHp: 1, maxHp: 9, tempHp: 0, exhaustion: 0,
+      items: [{ id: "p1", name: "Potion of Healing", qty: 3, category: "gear", srd: "potion-of-healing" }],
     });
   }
   const open = async id => {
@@ -42,7 +44,8 @@ try {
     assert.equal(await switchRolls.isChecked(), choice !== "All off");
     const areaSwitches = wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch");
     const states = await areaSwitches.evaluateAll(nodes => nodes.map(node => node.checked));
-    assert(states.length > 0);
+    assert.equal(states.length, 6);
+    if (choice === "rolls") await shot(dmPage, "automation", wizard.getByRole("group", { name: "Automation", exact: true }));
     assert.equal(states.filter(Boolean).length, choice === "rolls" ? 1 : choice === "All on" ? states.length : 0);
     await wizard.locator(".wiz-steps button").nth(5).click();
     await wizard.getByRole("button", { name: "Save", exact: true }).click();
@@ -66,6 +69,41 @@ try {
     await dmPage.goto(tracker);
     await fighter.waitFor();
   };
+  const potion = async (id, on) => {
+    await page.goto(base + "/sheet/" + id + "?tab=inventory");
+    await page.locator(".inv-name").filter({ hasText: "Potion of Healing" }).click();
+    const use = page.locator(".item-use");
+    await use.locator(".item-use-effect").filter({ hasText: id === a ? /Bonus Action/ : / · Action$/ }).waitFor();
+    if (on) {
+      await use.getByLabel("Own roll").fill("5");
+      await use.getByRole("button", { name: "Apply", exact: true }).click();
+      await use.getByText("+5 HP.", { exact: true }).waitFor();
+    } else {
+      await use.getByText(/DM turned off/).waitFor();
+      assert.equal(await use.getByRole("button", { name: "Drink & roll" }).count(), 0);
+      await use.getByRole("button", { name: "Use up one" }).click();
+      await use.getByText(/One used/).waitFor();
+    }
+    const saved = await request(sheet(id), player);
+    assert.equal(Number(saved.currentHp.integerValue), on ? 6 : 1);
+    assert.equal(Number(saved.items.arrayValue.values[0].mapValue.fields.qty.integerValue), id === a && on ? 1 : 2);
+  };
+  const monster = async on => {
+    const box = dmPage.locator(".monster-actions");
+    await dmPage.locator("summary").filter({ hasText: "Monster actions" }).click();
+    await box.getByRole("searchbox").fill("Wolf");
+    await box.locator(".monster-matches strong").getByText("Wolf", { exact: true }).click();
+    if (on) {
+      await box.locator(".monster-attack .primary").first().click();
+      await box.locator(".monster-result").waitFor();
+      await shot(dmPage, "monster", box);
+    } else {
+      await box.locator(".monster-manual-dice").first().waitFor();
+      assert.equal(await box.locator(".monster-attack button").count(), 0);
+      assert.equal(await box.getByRole("button", { name: /Add to initiative/ }).count(), 0);
+    }
+    await dmPage.locator("summary").filter({ hasText: "Monster actions" }).click();
+  };
   await open(a);
   await automatic.waitFor();
   await change("All off", true);
@@ -76,9 +114,12 @@ try {
   await fighter.locator(".dmg").click();
   await fighter.locator(".hp-info").getByText(/0 \/ 10/).waitFor();
   assert.equal(await fighter.locator(".conditions .chip").count(), 0);
+  await monster(false);
   await manual.check();
   await page.locator(".sh-saves button.sh-row").filter({ hasText: "WIS" }).click();
   assert.equal(await manual.isChecked(), false);
+  await potion(a, false);
+  await open(a);
   await change("rolls", false);
   await automatic.waitFor();
   await change("All off", true);
@@ -91,6 +132,7 @@ try {
   await change("All on", false);
   await automatic.waitFor();
   await setupFight();
+  await monster(true);
   await fighter.locator(".reaction-shield").click();
   await fighter.locator(".reaction-prompt button.primary").click();
   await fighter.locator(".ac-shield").getByText(/20/).waitFor();
@@ -111,6 +153,11 @@ try {
   await fighter.locator(".heal").click();
   await fighter.locator(".conditions .chip").filter({ hasText: "Unconscious" }).waitFor({ state: "hidden" });
   assert(await fighter.locator(".conditions .chip").filter({ hasText: "Prone" }).isVisible());
+  await potion(a, true);
+  await potion(b, true);
+  await page.goto(tracker);
+  await page.locator(".combatant.player").first().waitFor();
+  assert.equal(await page.locator(".monster-actions, .spell-damage").count(), 0);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation and reload");
 } finally {

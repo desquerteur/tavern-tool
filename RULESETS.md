@@ -1223,4 +1223,15 @@ benefits. The rolls area currently governs automatic Gnomish Cunning on revised
 mental saves and Halfling Luck on supported sheet rolls. With automation off,
 the player may explicitly choose the Gnome save with advantage or opt into a
 single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected categories are shown; do not treat these controls as a complete manual mode.
+
+| Switch | Automatic path | Manual work |
+| --- | --- | --- |
+| Damage and targeting | DM resolves Fire Bolt, Ray of Frost, Chill Touch, Shocking Grasp, Sacred Flame, Guiding Bolt or Inflict Wounds against one tracker target, then confirms HP damage. | Supply level, bonuses and defenses, pay on sheet, handle riders and other spells. With the switch off use the dice and HP controls. |
+| Conditions | A player falling to zero gains Unconscious and Prone. Healing removes Unconscious, not Prone. Derived conditions and reminders follow the edition. | Chips remain editable. Durations, immunities, source tracking, instant death and death saves are not resolved by the tracker. |
+| Reactions | Shield adds 5 AC. Advancing to the next turn refreshes that combatant's reaction and ends Shield. | Check eligibility, spend the slot separately, record other reactions. In manual mode use explicit reset and end buttons. |
+| Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. | Manual dice and add form when off. Damage application, saves, Multiattack, Recharge and rider decisions remain manual. See MONSTER-ACTIONS.md. |
+| Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
+
+Resources/rests and movement/visibility are not yet switchable. This rollout
+does not change pre-existing class, inventory bonus or rest calculations.
 Tests: automation.test.ts, rules.test.mjs and scripts/automation-e2e.mjs.

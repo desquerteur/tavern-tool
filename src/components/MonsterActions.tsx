@@ -94,7 +94,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
   };
 
   const add = () => {
-    if (!monster || !onAddCombatant) return;
+    if (!automatic || !monster || !onAddCombatant) return;
     const { combatant, roll } = toCombatant(monster, crypto.randomUUID());
     emitRoll({ result: roll, label: `Initiative ${monster.name}`, kind: "initiative", characterName: monster.name, campaignId: campaignId ?? null, hidden });
     onAddCombatant(combatant);
@@ -139,7 +139,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
               <small>{monster.classification} · {tr("HG", "CR")} {monster.cr}</small>
             </div>
             <span>{tr("RK", "AC")} {stats.ac ?? "—"} · {tr("TP", "HP")} {stats.hp ?? "—"} · {tr("Init.", "Init.")} {fmtMod(stats.initiativeBonus)}</span>
-            {onAddCombatant && <button type="button" onClick={add}>{tr("＋ Zur Initiative", "＋ Add to initiative")}</button>}
+            {automatic && onAddCombatant && <button type="button" onClick={add}>{tr("＋ Zur Initiative", "＋ Add to initiative")}</button>}
           </div>
 
           {automatic && attacks.length > 0 && (

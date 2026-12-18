@@ -11,35 +11,12 @@ First slice of campaign automation area `monsters` (README "Campaign automation 
   attack and damage rolls through `emitRoll` (3D dice + campaign roll log), optional hidden roll in a campaign.
 - `tests/monster-actions.test.ts` – `node --import ./tests/ts-hooks.mjs --test tests/monster-actions.test.ts`.
 
-## Wiring into Initiative.tsx (not edited here)
-`InitiativeTracker` today only receives `campaignId`. Proposed change:
-
-```tsx
-import MonsterActions from "../components/MonsterActions";
-import { monsterAutomation } from "../lib/monsterActions";
-import type { Automation } from "../lib/automation";
-import type { Ruleset } from "../rules";
-
-export function InitiativeTracker({ campaignId, edition = "5e-2024", loadedCampaignId, automation }: {
-  campaignId?: string; edition?: Ruleset; loadedCampaignId?: string; automation?: Automation;
-}) {
-  // ... existing state ...
-  // Below <AddForm …/>, DM only in campaigns (players should not see monster stat blocks):
-  {showMonsters && (
-    <MonsterActions edition={edition} campaignId={campaignId ?? null}
-      automation={monsterAutomation(campaignId, loadedCampaignId, automation)}
-      targets={state.combatants.filter((c) => c.isPlayer)}
-      onAddCombatant={(c) => update((s) => withList(s, [...s.combatants, c]))} />
-  )}
-}
-```
-
-In `Campaigns.tsx` (line ~526) the campaign document already carries its settings, so the loaded id is the
-same document's id: `<InitiativeTracker campaignId={data.demo ? undefined : campaign.id} loadedCampaignId={campaign.id}
-edition={campaign.settings?.ruleset ?? "5e-2024"} automation={campaign.settings?.automation} />`, with
-`showMonsters = isDm || !campaignId`. The solo `/initiative` page passes nothing → `"solo"` (automation on).
-A demo campaign passes `campaignId={undefined}` → solo as well. While a campaign switch is pending
-(`campaignId !== loadedCampaignId`), the panel shows "loading" and offers no automatic rolls.
+## Tracker integration
+The tracker is keyed by campaign ID and receives settings directly from the
+loaded campaign. The DM can search stat blocks and compare attacks against
+current AC (including Shield). Solo play defaults to the revised rules.
+With monster automation disabled, use the standard combatant form to enter
+initiative manually. An initiative entry is shared even if rolls are hidden.
 
 ## Behaviour and limits
 - Data: only the repo's SRD 5.1 / SRD 5.2.1 monster datasets (English and German), CC-BY-4.0 attribution line
