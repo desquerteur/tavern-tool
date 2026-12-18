@@ -679,3 +679,11 @@ parchment pill with the effective AC. The Shield button is gold-outlined; its
 inline prompt (never a blocking dialog) uses --bg-deep, a gold 1px border, 10px
 corners and 10px/12px padding. The verdict line is bold: --ok for a miss,
 --accent-hover for a hit; declining is always one tap.
+
+## Item use
+Consumables get a compact "Use" fieldset inside the inventory item's detail panel
+(src/components/ItemUse.css): surface-2 background, 1px line border with a 3px
+gold left edge, 8px/10px padding, 6px gap, gold 12px legend. Rows wrap with an
+8px gap; every button keeps the tap height. The own-roll number field is 96px
+wide with a 12px muted label. Hints are 13px muted text; the result line is
+13px gold in a polite live region; errors reuse the inventory error box.

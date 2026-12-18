@@ -1,0 +1,12 @@
+/* Item use panel (style.md › Item use). Sits inside an inventory item's detail panel. */
+.item-use { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid var(--line);
+  border-left: 3px solid var(--gold); border-radius: var(--radius); background: var(--surface-2); min-width: 0; }
+.item-use legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--gold); }
+.item-use-effect { margin: 0; font-size: 14px; }
+.item-use-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.item-use-row button { min-height: var(--tap); padding: 0 12px; white-space: normal; }
+.item-use-own { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.item-use-own input { width: 96px; min-height: var(--tap); }
+.item-use-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.item-use-status { margin: 0; min-height: 1em; font-size: 13px; color: var(--gold); }
+.item-use-status:empty { display: none; }
