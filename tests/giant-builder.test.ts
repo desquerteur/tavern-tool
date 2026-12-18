@@ -43,8 +43,8 @@ test("approval rejects erased, ambiguous or invalid Giant Ancestry choices", () 
 test("a Goliath choice cannot travel to another species or the classic edition", () => {
   assert.throws(() => approve({ species: "Elf" }), /ungültige Felder/);
   assert.throws(() => approve({ ruleset: "5e-2014" }), /ungültige Felder/);
-  const elf = { species: "Elf", features: [] };
-  assert.deepEqual(approve(elf), elf);
+  const orc = { species: "Orc", features: [] };
+  assert.deepEqual(approve(orc), orc);
 });
 
 test("unknown editions cannot activate a Giant Ancestry choice through approval", () => {

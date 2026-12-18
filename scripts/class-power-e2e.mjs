@@ -1,4 +1,5 @@
 // Signed-in demo-tavern only. Pass the screenshot directory as argv[2].
+import { chooseElf } from "./builder-elf.mjs";
 import assert from "node:assert/strict";
 import { keepStartingClass } from "./advance-starter.mjs";
 import { completeEquipment } from "./builder-equipment.mjs";
@@ -77,6 +78,7 @@ async function build(page, owner, edition) {
   await choose(page, page, next, fury, primal, primal);
   await next.click();
   await pick("Elf", "Spezies wählen");
+  await chooseElf(page);
   await next.click();
   await page.getByRole("tab", { name: "Point Buy" }).click();
   await next.click();

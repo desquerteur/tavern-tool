@@ -188,7 +188,8 @@ for (const ruleset of ["5e-2014", "5e-2024"] as const) {
     const rebuild = { features: [...traits, gold, "Extra Attack"], level: 5 };
     assert.deepEqual(approve(rebuild), rebuild);
     assert.deepEqual(approve(rebuild, { features: traits }), rebuild);
-    assert.deepEqual(approve(elf), elf);
+    const other = { species: "Human", features: [] };
+    assert.deepEqual(approve(other), other);
   });
 
   test(`${ruleset}: reject erased, duplicate, malformed and misplaced Draconic Ancestry`, () => {

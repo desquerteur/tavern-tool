@@ -1,4 +1,5 @@
 // Signed-in Warrior style creation and editing on the local demo-tavern emulators only.
+import { chooseElf } from "./builder-elf.mjs";
 import assert from "node:assert/strict";
 import { completeEquipment } from "./builder-equipment.mjs";
 import { account, b, base, browser, errors, out, request, shot, strings } from "./spell-test-session.mjs";
@@ -53,6 +54,7 @@ async function build(cls, width) {
     await shot(p, "builder-" + cls, pool);
     await next.click();
     await pick("Elf", "Spezies wählen");
+    await chooseElf(p, "Perception");
     await next.click();
     await next.click(); // Standard Array
     await pick("Soldier", "Hintergrund wählen");

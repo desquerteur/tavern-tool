@@ -1,4 +1,5 @@
 // Signed-in demo-tavern only. Run: node scripts/lessons-builder-e2e.mjs ../shots/lessons
+import { chooseElf } from "./builder-elf.mjs";
 import assert from "node:assert/strict";
 import { completeEquipment } from "./builder-equipment.mjs";
 import { account, b, base, browser, errors, out, request, shot, strings } from "./spell-test-session.mjs";
@@ -30,8 +31,8 @@ async function run(p, user) {
     assert.equal(fields.className.stringValue, "Warlock");
     assert.equal(Number(fields.level.integerValue), 2);
     assert.deepEqual(strings(fields.spells).sort(), [...spells].sort());
-    assert.deepEqual(strings(fields.skillProficiencies).sort(), [...classSkills, ...backgroundSkills].sort(),
-      "Lessons must not leak into permanent class/background skills");
+    assert.deepEqual(strings(fields.skillProficiencies).sort(), [...classSkills, ...backgroundSkills, "Survival"].sort(),
+      "Lessons must not leak into permanent class, background or species skills");
     const features = strings(fields.features);
     assert(!features.includes("Skilled (Feat)"), "an invocation is not a level-up feat");
     assert.deepEqual(features.filter(f => /\((Eldritch Invocation|Lessons Skilled)\)$/.test(f)), [
@@ -53,6 +54,7 @@ async function run(p, user) {
   for (const skill of classSkills) await b(p, skill).click();
   await next.click();
   await pick("Elf", "Spezies wählen");
+  await chooseElf(p);
   await next.click();
   await next.click(); // Standard array
   await pick("Criminal", "Hintergrund wählen");
@@ -67,7 +69,7 @@ async function run(p, user) {
   for (const name of invocations) await choice.getByLabel("Invocation hinzufügen").selectOption(name);
   await panel.waitFor();
   assert.equal(await panel.locator("select").count(), 3);
-  const blocked = [...classSkills, ...backgroundSkills, "Thieves’ Tools"];
+  const blocked = [...classSkills, ...backgroundSkills, "Survival", "Thieves’ Tools"];
   for (const [i, pick] of initial.entries()) {
     assert(await next.isDisabled(), "incomplete Lessons selection: " + i);
     const available = await slot(i).evaluate(el => [...el.options].filter(o => !o.matches(":disabled")).map(o => o.value));

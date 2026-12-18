@@ -86,7 +86,8 @@ try {
     if (mobile) await b(p, "Champion").click();
     for (const skill of ["Athletics", "Survival"]) await b(p, skill).click();
     await next(p);
-    await pick(p, mobile ? "High Elf" : "Half-Elf", "Spezies wählen");
+    await pick(p, mobile ? "High Elf" : "Half-Elf", "Volk wählen");
+    if (mobile) await p.getByLabel("Magier-Zaubertrick", { exact: true }).selectOption("Fire Bolt");
     if (!mobile) {
       await p.getByLabel("Spezies-Skill 1").selectOption("Nature");
       await p.getByLabel("Spezies-Skill 2").selectOption("Perception");

@@ -9,11 +9,13 @@ import { getRuleset } from "./index";
 import { classLevels } from "./multiclass";
 import { FLIGHT, FLIGHT_ACTIVE, isFlightEligible, isLargeFormEligible, LARGE_ACTIVE, LARGE_FORM } from "./largeForm";
 import { isStonecunningEligible, STONE_KEY } from "./stonecunning";
+import { elfResources } from "./elf";
 import { pointKey } from "./metamagic";
 import { ARCANE_RECOVERY, LAND_RECOVERY, LAND_SLOT_RECOVERY } from "./druidLand";
 import { INITIATE_LISTS, HUMAN_INITIATE, MAGIC_INITIATE } from "./magicInitiate";
 
 type ResourceSheet = Pick<Character, "className" | "subclass" | "progression" | "species" | "ruleset" | "level" | "abilities"> & {
+  features?: string[];
   usesUsed?: Record<string, number>;
 };
 
@@ -134,6 +136,7 @@ export function limitedUses(c: ResourceSheet): LimitedUse[] {
     add("Relentless Endurance", 1, "long", tr("Auf 1 TP statt 0", "Drop to 1 HP instead of 0"));
   }
   if (!old && c.species === "Goliath") add("Giant Ancestry", pb, "long", tr("Kraft deiner riesischen Abstammung", "Power of your giant ancestry"));
+  for (const { key, spell } of elfResources(c)) add(key, 1, "long", freeCast(spell));
   if (isStonecunningEligible(c)) add(STONE_KEY, pb, "long", tr("Bonusaktion · 60 ft · 10 Minuten", "Bonus action · 60 ft · 10 minutes"));
   if (isLargeFormEligible(c)) add(LARGE_FORM, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));
   if (isFlightEligible(c)) add(FLIGHT, 1, "long", tr("Bonusaktion · bis zu 10 Minuten", "Bonus action · Up to 10 minutes"));

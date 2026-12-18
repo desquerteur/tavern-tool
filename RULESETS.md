@@ -15,11 +15,11 @@ are named by feature; individual sections list the associated scripts.
 | Area | Implemented | Regression coverage | Still manual or incomplete |
 | --- | --- | --- | --- |
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
-| Character creation | Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
+| Character creation | Keen Senses, Elven Lineage, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Draconic Flight, Stonecunning, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, draconic-flight, stonecunning, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
 | Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
-| Spells | Fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
+| Spells | Elf cantrips and lineage spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
 Implemented edition-specific data and calculations:
 - SRD classes, species/races, backgrounds (2014: Acolyte and custom backgrounds), spells and class lists.
@@ -968,6 +968,27 @@ are not recalculated on load.
 Tests: `stonecunning`, `dwarven-toughness`, `roll-text`, `class-resources`,
 `campaign-multiclass`, `multiclass-rules`, `scripts/stonecunning-e2e.mjs`,
 `scripts/dwarven-toughness-e2e.mjs`.
+
+## Elf choices and spellcasting
+
+- **2014 High Elf (SRD 5.1, Elf):** Perception proficiency and one Wizard
+  cantrip using Intelligence. Half-Elf is a separate race.
+- **2024 Elf (SRD 5.2.1, pp. 84–85):** Choose Insight, Perception or
+  Survival, a lineage and Intelligence, Wisdom or Charisma. Drow gain
+  120-foot Darkvision; Wood Elves have a base Speed of 35 feet. High
+  Elves start with Prestidigitation. Replacing it after a Long Rest is
+  not yet guided.
+- The Spells tab separates species spells from class and feat choices.
+  At total levels 3 and 5, each additional lineage spell is always
+  prepared and has one independent free cast per Long Rest. Appropriate
+  standard and Pact Magic slots still work. Spell effects and targets
+  remain table decisions.
+- Older sheets can defer the choices. Opening a sheet never migrates it.
+  Locked builder changes require approval. No marker means no inferred
+  spellcasting ability, cantrip or free casts.
+
+Tests: `elf*.test.ts`, `multiclass-rules.test.mjs`, `scripts/elf-e2e.mjs`
+and `scripts/elf-casts-e2e.mjs`.
 
 ## Draconic Flight
 

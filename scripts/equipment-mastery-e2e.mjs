@@ -1,3 +1,4 @@
+import { chooseElf } from "./builder-elf.mjs";
 import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in e2e: SRD starting equipment in the builder (2024 Fighter option A, 2014 Wizard (a)/(b)) and 2024
 // Weapon Mastery (builder choice, attacks with mastery, level-up adding a kind, Long Rest swap in a DM campaign).
@@ -92,6 +93,7 @@ try {
   for (const skill of ["Perception", "Survival"]) await b(m, skill).click();
   await next(m);
   await pick(m, "Elf", "Spezies wählen");
+  await chooseElf(m, "Insight");
   await next(m);
   await next(m); // Standard Array: STR 15, DEX 14, CON 13 …
   await pick(m, "Soldier", "Hintergrund wählen");

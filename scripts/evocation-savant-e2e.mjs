@@ -1,3 +1,4 @@
+import { chooseElf } from "./builder-elf.mjs";
 import { keepStartingClass } from "./advance-starter.mjs";
 // Signed-in regression against demo-tavern only. Requires Vite at 8080 with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
@@ -94,6 +95,7 @@ async function build(p, a) {
   await b(p, "Evoker").click();
   await next();
   await select("Elf", "Spezies wählen");
+  await chooseElf(p);
   await next();
   await p.getByRole("tab", { name: "Point Buy" }).click();
   await next();

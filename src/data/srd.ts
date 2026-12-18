@@ -82,7 +82,7 @@ export const CLASSES: SrdClass[] = [
 export const SPECIES = [
   { name: "Dragonborn", speed: 30, traits: ["Draconic Ancestry", "Breath Weapon", "Damage Resistance", "Darkvision"] },
   { name: "Dwarf", speed: 30, traits: ["Darkvision", "Dwarven Resilience", "Dwarven Toughness", "Stonecunning"] },
-  { name: "Elf", speed: 30, traits: ["Fey Ancestry", "Trance"] },
+  { name: "Elf", speed: 30, traits: ["Darkvision", "Elven Lineage", "Fey Ancestry", "Keen Senses", "Trance"] },
   { name: "Gnome", speed: 30, traits: ["Gnomish Cunning", "Gnomish Lineage"] },
   { name: "Goliath", speed: 35, traits: ["Giant Ancestry", "Powerful Build"] },
   { name: "Halfling", speed: 30, traits: ["Brave", "Luck"] },

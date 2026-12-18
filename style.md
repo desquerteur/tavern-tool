@@ -602,3 +602,11 @@ gold Expertise dot, INT abbreviation, signed modifier and a muted explanation
 below. In revised Actions, reuse the limited-use boxes and in-app confirmation
 dialog. Put range and duration before the stone-contact requirement. Do not
 show a real-time countdown for game time.
+
+### Elf choices and spells
+Use the existing stacked species card with labeled native selects, muted
+spell progression and a short text preview of Speed and Darkvision.
+Keep lineage spells in their own section (`.sh-elf`) using the sheet’s
+standard subheading, spell rows and localized attack/DC line. Show each
+remaining free cast as text beside its spell. The slot chooser uses the
+existing accent action for free casts; no new colors, images or fonts.

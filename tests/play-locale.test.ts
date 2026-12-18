@@ -1,4 +1,5 @@
 import "./ts-hooks.mjs";
+import { term } from "../src/i18n/terms.ts";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
@@ -45,6 +46,21 @@ test("play and persistence messages follow language switches without translating
       assert.equal(fmtDelta({ gp: 1, cp: -5 }), de ? "+1 GM -5 KM" : "+1 GP -5 CP");
       assert.deepEqual(parseCoinItem("1,25 GM"), parseCoinItem("1.25 GP"));
       assert.deepEqual(applyDelta(ZERO, [], { gp: -1 }), { error: de ? "Nicht genug Münzen." : "Not enough coins." });
+    }
+  } finally {
+    localeStore.choose(previous);
+  }
+});
+
+test("Elven Lineage daily cast names follow locale without changing the saved key", () => {
+  const previous = localeStore.get();
+  try {
+    for (const level of [3, 5]) {
+      const key = "Elven Lineage " + level;
+      localeStore.choose("de");
+      assert.equal(term(key), "Elfische Abstammung · Stufe " + level);
+      localeStore.choose("en");
+      assert.equal(term(key), "Elven Lineage · Level " + level);
     }
   } finally {
     localeStore.choose(previous);

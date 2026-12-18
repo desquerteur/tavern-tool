@@ -105,6 +105,18 @@ service cloud.firestore {
       return d.get('species', '') == species && d.level is int && d.level >= minLevel && d.level <= 20
         && edition(d) in ['5e-2024','2024'];
     }
+    function elfMarker(features, marker) {
+      // Match the exact feature, not a substring of an unrelated custom entry.
+      let choices = ' [|] (int|wis|cha) [|] (Insight|Perception|Survival) [|] ';
+      return ('Elven Lineage: ' + marker) in features
+        && marker.matches('(Drow' + choices + 'Dancing Lights|Wood Elf' + choices + 'Druidcraft|High Elf'
+          + choices + '(Acid Splash|Chill Touch|Dancing Lights|Elementalism|Fire Bolt|Light|Mage Hand|Mending|Message|Minor Illusion|Poison Spray|Prestidigitation|Ray of Frost|Shocking Grasp|True Strike)) [(]Elf[)]');
+    }
+    function elfRest(d, removed) {
+      let rows = ('~' + d.get('features',[]).join('~')).split('(?i)~[[:space:]]*elven[[:space:]]+lineage[[:space:]]*:[[:space:]]*');
+      return timedTraitRest(d,'Elf','Elven Lineage 5' in removed ? 5 : 3)
+        && rows.size() == 2 && elfMarker(d.features, rows[1].split('~')[0]);
+    }
     // A special Long Rest may remove reserved counters, never add/change values or erase
     // unrelated entries. The independent spell claims must always be cleared together.
     function restedUses(before, after) {
@@ -116,6 +128,7 @@ service cloud.firestore {
       return !next.keys().hasAny(['Magic Initiate', 'Versatile: Magic Initiate', 'Magic Initiate: Cleric', 'Magic Initiate: Druid', 'Magic Initiate: Wizard', 'lr:circle-slots', 'lr:circle-spell'])
         && delta.addedKeys().size() == 0 && delta.changedKeys().size() == 0
         && (!('Relentless Rage' in removed) || relentlessRest(before))
+        && (!removed.hasAny(['Elven Lineage 3','Elven Lineage 5']) || elfRest(before,removed))
         && (!('Stonecunning' in removed) || timedTraitRest(before,'Dwarf',1))
         && (!removed.hasAny(['Large Form','Large Form:active'])
           || (timedTraitRest(before,'Goliath',5) && !next.keys().hasAny(['Large Form','Large Form:active'])))
@@ -130,7 +143,7 @@ service cloud.firestore {
           'Contact Patron', 'Mystic Arcanum 6', 'Mystic Arcanum 7', 'Mystic Arcanum 8',
           'Mystic Arcanum 9', 'Arcane Recovery', 'Breath Weapon', 'Adrenaline Rush',
           'Relentless Endurance', 'Giant Ancestry', 'Large Form', 'Large Form:active',
-          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning'
+          'Draconic Flight', 'Draconic Flight:active', 'Stonecunning', 'Elven Lineage 3', 'Elven Lineage 5'
         ]);
     }
     // BEGIN GENERATED MAGIC INITIATE CATALOG
@@ -353,7 +366,9 @@ service cloud.firestore {
       // Ordinary spell preparation must not also evaluate the mastery catalog
       // or read its companion stamp, even when the character is fully rested.
       function masteryCandidate(keys, before, after) {
-        return 'weaponMasteries' in keys || ('progression' in keys
+        // A Hunter exchange changes progression but can never be a mastery write.
+        // Skip the mastery catalog before evaluating the Hunter's rest budget.
+        return 'weaponMasteries' in keys || ('progression' in keys && !('hunterRestAt' in keys)
           && after.get('slotsUsed', null) == {} && after.get('spellCasts', null) == {}
           && before.progression.secondary.get('Wizard', {}) == after.progression.secondary.get('Wizard', {})
           && before.progression.secondary.get('Paladin', {}).get('spells', []) == after.progression.secondary.get('Paladin', {}).get('spells', [])

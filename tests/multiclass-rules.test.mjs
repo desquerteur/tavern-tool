@@ -509,6 +509,36 @@ const secondaryHunter = (ranger, fighter = 4) => ({
   slotsUsed: { pact: 1, 1: 1 },
 });
 
+test("locked Hunter Long Rests can clear only unlocked, chosen Elven Lineage casts", async () => {
+  const third = "Elven Lineage 3", fifth = "Elven Lineage 5";
+  const marker = "Elven Lineage: Drow | int | Insight | Dancing Lights (Elf)";
+  const hero = { ...secondaryHunter(3, 1), species: "Elf", features: ["Alert (Feat)", marker, "Other"],
+    usesUsed: { [third]: 1, [fifth]: 1, custom: 2 } };
+  const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };
+  const long = { ...choice, slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  for (const change of [{ species: "Human" }, { level: 4 }, { features: [] }, { features: [marker, marker] },
+    { features: [marker.replace("Dancing Lights", "Light")] }, { features: ["Other~" + marker] },
+    { features: [marker, " elven Lineage : broken"] }]) {
+    await seed({ ...hero, ...change });
+    await deny(patch(long));
+  }
+  await seed(hero);
+  await deny(patch({ ...choice, ["usesUsed." + third]: 0 }));
+  await deny(patch({ ...long, usesUsed: { custom: 2, [third]: 0 } }));
+  await deny(patch({ ...long, usesUsed: {} }));
+  await allow(patch(long, "dm")).catch(e => { throw new Error("Drow DM: " + e.message); });
+  await seed(hero);
+  await allow(patch(long)).catch(e => { throw new Error("Drow owner: " + e.message); });
+  await seed({ ...hero, features: ["Elven Lineage: High Elf | wis | Perception | Light (Elf)"] });
+  await allow(patch(long)).catch(e => { throw new Error("High Elf: " + e.message); });
+  const primary = { hunterRestAt: serverTimestamp(), hunterChoices: { prey: "Horde Breaker" },
+    slotsUsed: {}, spellCasts: {}, concentration: "", usesUsed: { custom: 2 } };
+  await seed({ ...base, species: "Elf", usesUsed: hero.usesUsed, className: "Ranger", subclass: "Hunter", level: 3,
+    hunterChoices: { prey: "Colossus Slayer" }, features: ["Elven Lineage: Wood Elf | cha | Survival | Druidcraft (Elf)"] });
+  await deny(patch(primary));
+  await allow(patch({ ...primary, usesUsed: { custom: 2, [fifth]: 1 } })).catch(e => { throw new Error("Wood Elf: " + e.message); });
+});
+
 test("locked Hunter rests can only clear Stonecunning for a revised Dwarf on a Long Rest", async () => {
   const hero = { ...secondaryHunter(3, 1), species: "Dwarf", usesUsed: { Stonecunning: 3, custom: 2 } };
   const choice = { hunterRestAt: serverTimestamp(), [hunterKey]: { prey: "Horde Breaker" } };

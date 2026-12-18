@@ -1,3 +1,4 @@
+import { chooseElf } from "./builder-elf.mjs";
 import { keepStartingClass } from "./advance-starter.mjs";
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
@@ -99,6 +100,7 @@ async function build(p, a) {
   for (const skill of ["Athletics", "Perception"]) await b(p, skill).click();
   await next();
   await pick("Elf", "Spezies wählen");
+  await chooseElf(p);
   await next();
   await p.getByRole("tab", { name: "Point Buy" }).click();
   await next();

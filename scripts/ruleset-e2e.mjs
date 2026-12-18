@@ -1,3 +1,4 @@
+import { chooseElf } from "./builder-elf.mjs";
 import { keepStartingClass } from "./advance-starter.mjs";
 // Start Firebase auth/firestore for demo-tavern and dev Vite with VITE_USE_EMULATOR=1.
 import assert from "node:assert/strict";
@@ -57,6 +58,7 @@ async function build(p, name, edition, solo, cls = "Fighter") {
   if (cls === "Cleric") await b(p,"Life Domain").click();
   await next();
   await choose(edition === 2014 ? "Hill Dwarf" : "Elf","Spezies wählen");
+  if (edition === 2024) await chooseElf(p);
   await next();
   await p.getByRole("tab",{name:"Point Buy"}).click();
   await next();

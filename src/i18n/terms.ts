@@ -835,6 +835,11 @@ const english: Record<string, string> = {
   "Startgold": "Starting Gold",
 };
 
+for (const level of [3, 5]) {
+  german[`Elven Lineage ${level}`] = `Elfische Abstammung · Stufe ${level}`;
+  english[`Elven Lineage ${level}`] = `Elven Lineage · Level ${level}`;
+}
+
 for (let grade = 1; grade <= 9; grade++) {
   german[`Level ${grade}`] = `Grad ${grade}`;
   if (grade <= 5) german[`Pact Slots (Level ${grade})`] = `Paktmagie-Zauberplätze (Grad ${grade})`;

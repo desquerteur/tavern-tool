@@ -1,4 +1,5 @@
 // Signed-in 2024 Warlock creation and editing. Local demo-tavern emulators only.
+import { chooseElf } from "./builder-elf.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
@@ -88,6 +89,7 @@ try {
   for (const skill of ["Arcana", "Deception"]) await button(p, skill).click();
   await next.click();
   await pick("Elf", "Spezies wählen");
+  await chooseElf(p);
   await next.click();
   await next.click(); // Standard Array
   await pick("Soldier", "Hintergrund wählen");
@@ -139,7 +141,8 @@ try {
   await p.reload();
   for (const name of regular) await spell(name).waitFor();
   for (const name of book) await spell(name).getByText("Tome", { exact: true }).waitFor();
-  assert.equal(await p.locator(".sh-spell-name").count(), regular.length + book.length);
+  await p.locator(".sh-elf .sh-spell-name").waitFor();
+  assert.equal(await p.locator(".sh-spell-name").count(), regular.length + book.length + 1);
   await p.getByText("Cantrips 2/2 · Vorbereitet 2/2", { exact: true }).waitFor();
   await shot("sheet", spell("Alarm"));
 

@@ -8,6 +8,7 @@ import { checkOrders } from "../rules/classOrder";
 import { checkPowers } from "../rules/classPower";
 import { giantChoice, isGiantMarker } from "../rules/giantAncestry";
 import { dragonChoice, isDragonMarker } from "../rules/dragonborn";
+import { ELF_LINEAGES, elfChoice, isElfMarker } from "../rules/elf";
 import { getRuleset } from "../rules";
 import { bardReviewGrade, bardSecrets } from "../rules/bardSecrets";
 import { arcanumKnown, arcanumProblem } from "../rules/mysticArcanum";
@@ -26,7 +27,7 @@ import { MECHANICAL_KEYS, type Character, type PendingEdit } from "./types";
 
 /** The Builder's locked mechanics plus the dependent fields it writes on rebuild. */
 export const PENDING_EDIT_KEYS: readonly string[] = [
-  ...MECHANICAL_KEYS.filter(key => key !== "progression"), "currentHp", "slotsUsed", "landRestCampaign",
+  ...MECHANICAL_KEYS.filter(key => key !== "progression"), "currentHp", "slotsUsed", "landRestCampaign", "speed",
 ];
 
 function isMap(value: unknown): value is Record<string, unknown> {
@@ -73,6 +74,10 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     .filter(([key]) => key !== "landRestCampaign")
     .map(([key, value]) => [key, value === null ? undefined : value]));
   const after = { ...current, ...fields };
+  // Only a private replacement species has no SRD base Speed to look up on approval.
+  if ("speed" in fields && (!rules || typeof after.species !== "string" || !after.species.trim()
+    || after.species === current.species || rules.getSpecies(after.species)
+    || !Number.isSafeInteger(fields.speed) || Number(fields.speed) < 0)) throw invalidEdit();
   if ("features" in fields || "species" in fields || "ruleset" in fields) {
     if (!Array.isArray(after.features) || after.features.some(f => typeof f !== "string")) throw invalidEdit();
     const goliath = (sheet: Character) => sheet.species === "Goliath"
@@ -88,6 +93,32 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
         || (after.ruleset !== undefined && !["2014", "5e-2014", "2024", "5e-2024"].includes(after.ruleset))) throw invalidEdit();
     } else if (after.species === "Dragonborn" && (current.species !== "Dragonborn" || current.features.some(isDragonMarker))) {
       throw invalidEdit();
+    }
+  }
+  if (["features", "species", "ruleset", "skillProficiencies", "background", "backgroundSkills"].some(k => k in fields)) {
+    const isElf = (sheet: Character) => sheet.species === (getRuleset(sheet) === "5e-2014" ? "High Elf" : "Elf");
+    const previous = elfChoice(current);
+    const choice = elfChoice(after);
+    if (after.features?.some(isElfMarker)) {
+      if (!choice || !Array.isArray(after.skillProficiencies)
+        || after.skillProficiencies.filter(s => s === choice.skill).length !== 1
+        || rules?.getBackground(after.background)?.skills.includes(choice.skill)
+        || after.backgroundSkills?.includes(choice.skill)) throw invalidEdit();
+      // A revised High Elf can swap cantrips only on a Long Rest, never via a queued rebuild.
+      if (after.species === "Elf" && choice.lineage === "High Elf") {
+        const keep = current.species === "Elf" && previous?.lineage === choice.lineage;
+        if (choice.cantrip !== (keep ? previous.cantrip : ELF_LINEAGES["High Elf"][0])) throw invalidEdit();
+      }
+    } else if (isElf(after) && (current.species !== after.species || !isElf(current) || current.features?.some(isElfMarker))) {
+      throw invalidEdit();
+    }
+    // Speed is play state, not an arbitrary approval field. Apply the lineage change only on approval.
+    if (choice?.lineage !== previous?.lineage) {
+      if (choice) fields.speed = choice.lineage === "Wood Elf" ? 35 : 30;
+      else {
+        const species = rules?.getSpecies(after.species);
+        if (species) fields.speed = species.speed;
+      }
     }
   }
   if (current.laterInitiates || after.laterInitiates || "features" in fields) checkLaterInitiates(current, after, "review");

@@ -1,4 +1,5 @@
 // Requires the isolated demo-tavern auth + Firestore emulators and Vite with VITE_USE_EMULATOR=1.
+import { chooseElf } from "./builder-elf.mjs";
 import assert from "node:assert/strict";
 import { completeEquipment } from "./builder-equipment.mjs";
 import { chromium } from "playwright";
@@ -95,6 +96,7 @@ async function build(p, read) {
   for (const skill of ["Arcana", "Deception"]) await b(p, skill).click();
   await next.click();
   await pick(p, "Elf", "Spezies wählen");
+  await chooseElf(p);
   await next.click();
   await next.click(); // Standard array
   await pick(p, "Soldier", "Hintergrund wählen");
