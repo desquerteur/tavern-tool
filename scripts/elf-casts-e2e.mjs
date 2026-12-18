@@ -1,5 +1,6 @@
 // Use local demo-tavern only. Both Drow and High Elf spells must remain independent of class choices.
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { account, b, base, browser, errors, request, shot } from "./spell-test-session.mjs";
 
 try {
@@ -65,7 +66,14 @@ try {
   assert(await free("Detect Magic").isEnabled());
   await b(dialog, "Ritual No slot, +10 min").click();
   await dialog.waitFor({ state: "hidden" });
-  const ritual = await high();
+  // Rituals close optimistically. Observe the actual emulator write before checking its effects.
+  const count = doc => Number(doc.spellCasts?.mapValue.fields["Detect Magic"]?.integerValue ?? 0);
+  let ritual = await high();
+  for (let i = 0; i < 100 && count(ritual) === 0; i++) {
+    await delay(100);
+    ritual = await high();
+  }
+  assert.equal(count(ritual), 1);
   assert.equal(ritual.usesUsed.mapValue.fields["Elven Lineage 3"], undefined);
   assert.deepEqual(ritual.slotsUsed?.mapValue.fields ?? {}, {});
   assert.equal(ritual.concentration.stringValue, "Detect Magic");
@@ -75,6 +83,7 @@ try {
   const last = await high();
   assert.equal(Number(last.usesUsed.mapValue.fields["Elven Lineage 5"].integerValue), 1);
   assert.equal(last.concentration.stringValue, "Detect Magic");
+  assert.equal(count(last), 1);
   assert.deepEqual(errors, []);
   console.log("PASS mixed Drow / High Elf, ability, free, paid, Pact, ritual and concentration");
 } finally {
