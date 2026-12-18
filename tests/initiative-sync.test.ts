@@ -28,3 +28,21 @@ test("a stale turn advance cannot skip a player or apply the prior round's react
   }
   assert.equal(reconcile(shown, {}, policy, damage, shown).round, 1);
 });
+
+test("group damage reconciles all targets on one snapshot or saves none", async () => {
+  const { applyGroupDamage } = await import("../src/lib/groupDamage.ts");
+  const targets = [{ id: "p", amount: 4 }, { id: "m", amount: 2 }];
+  const apply = (s: Encounter) => applyGroupDamage(s, targets, policy.ruleset, true);
+  const latest = { ...shown, combatants: [
+    { ...player, hp: 4 }, { ...player, id: "m", name: "Scout", hp: 7, isPlayer: false },
+  ] };
+  for (const key of ["damage", "conditions", "monsters"]) {
+    assert.throws(() => reconcile(latest, { automation: { overrides: { [key]: false } } }, policy, apply));
+  }
+  assert.throws(() => reconcile(shown, {}, policy, apply));
+  assert.equal(shown.combatants[0].hp, 8);
+  const next = reconcile(latest, {}, policy, apply);
+  assert.deepEqual(next.combatants.map(c => c.hp), [0, 5]);
+  assert(next.combatants[0].conditions.includes("Unconscious"));
+  assert.deepEqual(latest.combatants.map(c => c.hp), [4, 7]);
+});
