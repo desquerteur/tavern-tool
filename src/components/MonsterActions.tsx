@@ -173,7 +173,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
                   </div>
                   {automatic
                     ? <button type="button" className="primary" onClick={() => rollAttack(attack)}>{tr("Würfeln", "Roll")}</button>
-                    : <code className="monster-manual-dice">1d20{fmtMod(attack.bonus)}</code>}
+                    : <code className="monster-manual-dice">{tr("1W20", "1d20")}{fmtMod(attack.bonus)}</code>}
                 </div>
               ))}
             </div>

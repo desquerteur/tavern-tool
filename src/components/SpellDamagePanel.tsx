@@ -136,8 +136,8 @@ export function SpellDamagePanel({ combatants, automation, ruleset, campaignId, 
           {!ruleset && (
             <label className="wide">{tr("Regelwerk", "Ruleset")}
               <select value={edition} onChange={e => { setEdition(e.target.value as Ruleset); setShown(undefined); }}>
-                <option value="5e-2024">SRD 5.2.1 (2024)</option>
-                <option value="5e-2014">SRD 5.1 (2014)</option>
+                <option value="5e-2024">{tr("Regeln: SRD 5.2.1 (2024)", "Rules: SRD 5.2.1 (2024)")}</option>
+                <option value="5e-2014">{tr("Regeln: SRD 5.1 (2014)", "Rules: SRD 5.1 (2014)")}</option>
               </select>
             </label>
           )}
@@ -200,13 +200,13 @@ export function SpellDamagePanel({ combatants, automation, ruleset, campaignId, 
             <strong>{shown.casterName ? `${shown.casterName}: ` : ""}{spellName(r.spell.name, rules)}
               {r.slotLevel ? tr(` (Grad ${r.slotLevel})`, ` (level ${r.slotLevel})`) : ""} → {shownTarget?.name ?? "?"}</strong>
             {r.attack && (
-              <span>{tr("Angriff", "Attack")}: d20 {n(r.attack.value)} {r.attack.bonus >= 0 ? "+" : "−"} {n(Math.abs(r.attack.bonus))} = {n(r.attack.total)}
+              <span>{tr("Angriff", "Attack")}: {tr("W20", "d20")} {n(r.attack.value)} {r.attack.bonus >= 0 ? "+" : "−"} {n(Math.abs(r.attack.bonus))} = {n(r.attack.total)}
                 {r.attack.ac !== undefined && ` ${tr("gegen RK", "vs AC")} ${n(r.attack.ac)}`}
                 {r.attack.value === 20 && ` · ${tr("Kritischer Treffer", "Critical Hit")}`}
                 {r.attack.value === 1 && ` · ${tr("natürliche 1", "natural 1")}`}</span>
             )}
             {r.save && (
-              <span>{term(r.spell.save!, rules)}: d20 {n(r.save.value)} {r.save.bonus >= 0 ? "+" : "−"} {n(Math.abs(r.save.bonus))} = {n(r.save.total)} {tr("gegen SG", "vs DC")} {n(r.save.dc)}</span>
+              <span>{term(r.spell.save!, rules)}: {tr("W20", "d20")} {n(r.save.value)} {r.save.bonus >= 0 ? "+" : "−"} {n(Math.abs(r.save.bonus))} = {n(r.save.total)} {tr("gegen SG", "vs DC")} {n(r.save.dc)}</span>
             )}
             <span>{tr("Schaden", "Damage")}: {diceText(r)} [{r.damage.values.map(n).join(", ")}] = {n(r.damage.total)} {typeLabel}
               {outcome && isCritical(r, outcome) ? tr(" (Würfel verdoppelt)", " (dice doubled)") : ""}</span>
