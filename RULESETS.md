@@ -529,6 +529,18 @@ under both sources: each row uses that source's own attack modifier and save DC,
 does not consume class spell picks, spellbook entries, or preparation slots. Guided level-up
 can replace one feat spell with a different spell from its list of the same level.
 
+### Human Resourceful (SRD 5.2.1)
+
+A revised Human gains Heroic Inspiration on completing a Long Rest. The sheet
+and DM party rest use the same eligibility check. Inspiration does not stack.
+A Short Rest or a 2014 Human never gets this grant. With Rest recovery off,
+the DM checklist writes nothing and the sheet starts with no effects selected.
+Choosing only HP does not grant Inspiration. An explicitly confirmed full rest
+includes the grant. Passing surplus Inspiration to another character and
+choosing when to spend it remain player decisions, separate from Bardic Inspiration.
+
+Tests: resourceful.test.ts, party-rest-manual.test.ts and scripts/resourceful-e2e.mjs.
+
 ### Human Versatile (SRD 5.2.1, pp. 83, 86–87)
 
 New 2024 Humans choose an extra Origin feat in the background step. This grant
