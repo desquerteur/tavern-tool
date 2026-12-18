@@ -1,0 +1,17 @@
+/* Reaction controls inside a tracker combatant card (see style.md "Combat reactions"). */
+.reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.reactions button { min-height: 34px; padding: 2px 12px; border-radius: 999px; font-size: 13px; }
+.reaction-state { padding: 4px 10px; border: 1px solid var(--ok); border-radius: 999px; color: var(--text); font-size: 12px; font-weight: 700; }
+.reactions.used .reaction-state { border-color: var(--line); color: var(--muted); }
+.reaction-effect { padding: 4px 10px; border-radius: 999px; background: var(--parchment); color: var(--ink); font: 700 12px var(--font-head); }
+.reactions button.reaction-shield { border: 1px solid var(--gold); background: transparent; color: var(--gold); }
+.reaction-prompt { flex: 1 0 100%; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--gold);
+  border-radius: 10px; background: var(--bg-deep); }
+.reaction-prompt p { margin: 0; font-size: 13px; }
+.reaction-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.reaction-row label { display: grid; gap: 4px; flex: 1 1 140px; font-size: 12px; color: var(--muted); }
+.reaction-row label.reaction-check { display: flex; align-items: center; min-height: var(--tap); color: var(--text); }
+.reaction-row input[type="checkbox"] { width: 20px; height: 20px; }
+.reaction-verdict { font-weight: 700; }
+.reaction-verdict.miss { color: var(--ok); }
+.reaction-verdict.still-hit { color: var(--accent-hover); }

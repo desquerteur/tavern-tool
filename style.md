@@ -670,3 +670,12 @@ chips as non-interactive 34px pills with a dashed line-color border and muted
 role=status line above the list: gold 1px border and text, deep background,
 10px corners, 10px/12px padding, 14px. When the campaign turns condition
 automation off, a single muted 13px line explains the manual mode instead.
+
+## Combat reactions
+Reaction controls sit in the tracker card below conditions as one wrapping row
+(6px gap) of 34px pill buttons (13px). The state pill has an --ok border when the
+reaction is ready and a muted --line border once used. An active Shield shows a
+parchment pill with the effective AC. The Shield button is gold-outlined; its
+inline prompt (never a blocking dialog) uses --bg-deep, a gold 1px border, 10px
+corners and 10px/12px padding. The verdict line is bold: --ok for a miss,
+--accent-hover for a hit; declining is always one tap.
