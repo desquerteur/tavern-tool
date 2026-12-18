@@ -1,0 +1,26 @@
+/* Area spell panel in the initiative tracker. Reuses .add-card / .add-form from Play.css and the
+   tokens of the damage spell panel. See style.md */
+.area-damage .add-form > .wide, .area-damage .add-form > .error { grid-column: span 6; margin: 0; }
+.area-damage-note { color: var(--muted); font-size: 13px; }
+.area-damage-targets { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 10px;
+  border: 1px solid var(--surface-2); border-radius: 10px; min-width: 0; }
+.area-damage-targets legend { padding: 0 4px; font-weight: 700; }
+.area-damage-target { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-radius: 8px; }
+.area-damage-target.on { background: var(--surface-2); }
+.area-damage-pick, .area-damage-check { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.area-damage-pick input, .area-damage-check input { width: 20px; height: 20px; flex: none; }
+.area-damage-target-setup { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.area-damage-target-setup label:not(.area-damage-check) { display: flex; flex-direction: column; gap: 4px; flex: 1 1 110px; }
+.area-damage-reason { flex-basis: 100%; }
+.area-damage-result { display: flex; flex-direction: column; gap: 8px; margin: 0 16px 16px; padding: 10px 12px;
+  border-radius: 10px; background: var(--surface-2); font-size: 14px; overflow-wrap: anywhere; }
+.area-damage-result > strong { font: 700 15px var(--font-head); }
+.area-damage-rows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.area-damage-rows > li { display: flex; flex-direction: column; gap: 4px; padding-top: 8px;
+  border-top: 1px solid var(--muted); }
+.area-damage-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.area-damage-choices .chip { min-height: 40px; border: 1px solid var(--muted); }
+.area-damage-choices .chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 700; }
+.area-damage-choices select { min-height: 40px; }
+.area-damage-total b { font-size: 15px; }
+.area-damage-result button[aria-busy="true"] { cursor: progress; }
