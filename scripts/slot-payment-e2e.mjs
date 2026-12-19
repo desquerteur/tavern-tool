@@ -267,8 +267,81 @@ try {
   await companion.waitFor({ state: "hidden" });
   await persisted(ids.druid, { ...druid, slots: { 1: 1 }, casts: { "Find Familiar": 1 } });
 
+  // 8. The DM removes the player from the campaign: the player's reads of it are really denied by
+  // the emulator rules. The owner sees why, pays no slot, and only an explicit detach makes the sheet solo.
+  const gone = "slots-c-" + player.localId;
+  const orphan = "orphan-" + player.localId;
+  await request(path(gone), dm, campaign);
+  await request(path(gone), { idToken: "owner" }, { ...campaign,
+    characterRefs: [{ uid: player.localId, characterId: orphan, name: orphan }] });
+  await seedWizard(orphan, gone, { slotsUsed: { 1: 1 }, spellCasts: { "Magic Missile": 1 }, concentration: "Fog Cloud" });
+  // Emulator admin write stands in for the DM's removal; only the player's own token is checked below.
+  await request(path(gone), { idToken: "owner" }, { ...campaign, members: [dm.localId], characterRefs: [] });
+  const denied = await fetch(base.replace(":8080", ":8089")
+    + "/v1/projects/demo-tavern/databases/(default)/documents/" + path(gone),
+    { headers: { Authorization: "Bearer " + player.idToken } });
+  assert.equal(denied.status, 403, "the removed player must really be denied the campaign");
+  const linked = async () => (await request(sheet(orphan), player)).campaignId?.stringValue;
+  const kept = { slots: { 1: 1 }, casts: { "Magic Missile": 1 }, uses: {}, concentration: "Fog Cloud" };
+  const stillLinked = async () => {
+    await unchanged(orphan, kept);
+    assert.equal(await linked(), gone, "the sheet must stay linked");
+  };
+
+  await open(orphan);
+  const banner = page.getByTestId("campaign-unavailable");
+  await banner.waitFor();
+  assert.equal(await banner.getAttribute("role"), "status");
+  assert((await banner.innerText()).startsWith("Campaign unavailable."));
+  const detach = banner.getByTestId("campaign-detach");
+  assert.equal(await detach.innerText(), "Detach from campaign");
+  await page.locator("select.locale-switch").selectOption("de");
+  await banner.filter({ hasText: "Kampagne nicht verfügbar." }).waitFor();
+  assert.equal(await detach.innerText(), "Von Kampagne lösen");
+  await page.locator("select.locale-switch").selectOption("en");
+  await banner.filter({ hasText: "Campaign unavailable." }).waitFor();
+  await shot(page, "slot-campaign-unavailable", banner);
+
+  // No slot can be paid against the unreadable campaign.
+  await castButton("Magic Missile").click();
+  const blocked = castDialog("Magic Missile");
+  const why = blocked.getByTestId("slot-pay-unavailable");
+  await why.waitFor();
+  assert.equal(await why.getAttribute("role"), "alert");
+  assert((await why.innerText()).startsWith("This character's campaign is unavailable."));
+  assert(await level(blocked, 1).isDisabled(), "paid slot buttons are disabled while the campaign is unavailable");
+  assert.equal(await blocked.getByTestId("slot-pay-confirm").count(), 0);
+  await stillLinked();
+  await b(blocked, "Close").click();
+  await blocked.waitFor({ state: "hidden" });
+  await stillLinked();
+
+  // Cancel the detach: nothing is written.
+  const ask = page.locator("dialog.tt-confirm[open]");
+  await detach.click();
+  await ask.getByRole("heading", { name: "Detach from campaign" }).waitFor();
+  await b(ask, "Cancel").click();
+  await ask.waitFor({ state: "hidden" });
+  await banner.waitFor();
+  await stillLinked();
+
+  // Confirm the detach: only the link goes, slots, casts and Concentration stay.
+  await detach.click();
+  await b(ask, "Detach from campaign").click();
+  await ask.waitFor({ state: "hidden" });
+  await page.getByText("Detached from campaign").first().waitFor();
+  await banner.waitFor({ state: "hidden" });
+  assert.equal(await page.getByTestId("campaign-detach-error").count(), 0);
+  for (let i = 0; await linked() !== undefined; i++) { assert(i < 50, "campaignId must be removed"); await delay(100); }
+  await persisted(orphan, kept);
+
+  // Solo again: the only slot option is one click and pays at once.
+  await open(orphan);
+  assert.equal(await banner.count(), 0);
+  await oneClick(orphan, { ...kept, slots: { 1: 2 }, casts: { "Magic Missile": 2 } });
+
   assert.deepEqual(errors, []);
-  console.log("PASS slot spending: auto one click, manual confirm/cancel, stale switch both ways, isolation, Spell Recall, Wild Companion");
+  console.log("PASS slot spending: auto one click, manual confirm/cancel, stale switch both ways, isolation, Spell Recall, Wild Companion, removed member detach");
 } finally {
   await browser.close();
 }
