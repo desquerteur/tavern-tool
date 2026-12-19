@@ -158,18 +158,18 @@ async function rolled(page, label, kind, faces) {
   assert.equal(left, 0, label);
 }
 
-async function toast(page, label) {
+async function toast(page, label, { dismiss = true } = {}) {
   const t = page.locator(".sh-toast").filter({ hasText: label }).last();
   await t.waitFor();
   const text = await t.innerText();
   const totals = t.locator(".sh-toast-total");
   const total = await totals.count() ? Number(await totals.innerText()) : undefined;
-  await b(t, "Close").click();
+  if (dismiss) await b(t, "Close").click();
   return { text, total };
 }
 
-async function manualToast(page, formula) {
-  const { text, total } = await toast(page, MET);
+async function manualToast(page, formula, options) {
+  const { text, total } = await toast(page, MET, options);
   assert.equal(total, undefined, "manual Metabolism toast shows no rolled total");
   assert.match(text, /Change Hit Points dialog/);
   assert.match(text, formula);
@@ -376,7 +376,8 @@ async function mixedRage(page, owner, party) {
   await mode(monk, "manual");
   await arm(page);
   await choose(monk, MET);
-  await manualToast(page, /1d6\s*\+\s*2/);
+  // The next initiative dialog is already modal; do not click through its backdrop.
+  await manualToast(page, /1d6\s*\+\s*2/, { dismiss: false });
   const rage = dialog(page, PERSISTENT);
   await rage.waitFor();
   await choose(rage, "Regain all uses");
