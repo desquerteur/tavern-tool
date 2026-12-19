@@ -20,6 +20,8 @@ const hooks = registerHooks({
         export const runTransaction = (db, callback) => callback({
           get: async ref => {
             db.reads.push(ref.path ?? "character");
+            const fail = db.campaigns[ref.id]?.fails;
+            if (ref.path === "campaigns" && fail) throw Object.assign(new Error("FirebaseError: raw " + fail), { code: fail });
             if (ref.path === "campaigns") return { exists: () => !!db.campaigns[ref.id], data: () => db.campaigns[ref.id] };
             return { data: () => db.current };
           },
@@ -30,7 +32,7 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { claimSlotCast, slotsLive, checkSlotMode, recallFace, slotConsequence, slotPickScope, pickStillValid, SlotModeError } =
+const { claimSlotCast, slotsLive, checkSlotMode, recallFace, slotConsequence, slotPickScope, pickStillValid, SlotModeError, CampaignUnavailableError } =
   await import("../src/lib/slotPayment.ts");
 hooks.deregister();
 
@@ -183,4 +185,28 @@ test("Spell Recall needs a real d4 face from an eligible caster and still pays o
   // A matching face still requires a free slot of that level.
   const full = { ...epic, slotsUsed: { "1": 4 } } as SheetCharacter;
   await assert.rejects(transaction(full).claim(full, { recall: 1 }));
+});
+
+test("a denied campaign read is a localized unavailable campaign; another read error stays fail-closed", async () => {
+  const c = { ...wizard, slotsUsed: {} } as SheetCharacter;
+  for (const shownAuto of [false, true]) {
+    const tx = transaction(c, { fails: "permission-denied" });
+    await assert.rejects(tx.claim(c, { shownAuto }), error => {
+      assert.ok(error instanceof CampaignUnavailableError);
+      assert.ok(!(error instanceof SlotModeError));
+      assert.doesNotMatch((error as Error).message, /FirebaseError|permission/i);
+      return true;
+    });
+    assert.deepEqual(tx.writes, []);
+  }
+  // Offline or any other failure is not a denial: no detach offer, no write, no raw text.
+  for (const fails of ["unavailable", "internal"]) {
+    const tx = transaction(c, { fails });
+    await assert.rejects(tx.claim(c), error => {
+      assert.ok(!(error instanceof CampaignUnavailableError));
+      assert.doesNotMatch((error as Error).message, /FirebaseError/);
+      return true;
+    });
+    assert.deepEqual(tx.writes, []);
+  }
 });

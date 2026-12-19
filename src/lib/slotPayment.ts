@@ -21,6 +21,15 @@ export class SlotModeError extends Error {
   }
 }
 
+/** The sheet's campaign denies the read (player removed, campaign gone): no slot is paid. */
+export class CampaignUnavailableError extends Error {
+  readonly unavailable = true;
+  constructor() {
+    super(tr("Die Kampagne dieses Charakters ist nicht verfügbar. Es wurde kein Zauberplatz verbraucht.",
+      "This character’s campaign is unavailable. No spell slot was spent."));
+  }
+}
+
 export interface SlotCampaign { exists: boolean; settings?: { automation?: Partial<Automation> } }
 
 /** Solo play is automatic; a campaign follows its "slots" area. A missing campaign counts as manual, like the sheet. */
@@ -78,7 +87,15 @@ export async function slotPolicyIn(tx: { get: (ref: DocumentReference) => Promis
   target: DocumentReference, campaignId: string | null | undefined, shownAuto: boolean) {
   let campaign: SlotCampaign | undefined;
   if (campaignId) {
-    const snap = await tx.get(doc(target.firestore, "campaigns", campaignId));
+    let snap: Awaited<ReturnType<typeof tx.get>>;
+    try {
+      snap = await tx.get(doc(target.firestore, "campaigns", campaignId));
+    } catch (error) {
+      // Fail closed. Only a real denial means unavailable; anything else (offline …) is just unchecked.
+      if ((error as { code?: unknown } | null)?.code === "permission-denied") throw new CampaignUnavailableError();
+      throw new Error(tr("Die Kampagnenregeln konnten nicht geprüft werden. Es wurde kein Zauberplatz verbraucht.",
+        "Couldn’t check the campaign rules. No spell slot was spent."));
+    }
     campaign = { exists: snap.exists(), settings: (snap.data() as { settings?: SlotCampaign["settings"] } | undefined)?.settings };
   }
   checkSlotMode(campaignId, campaign, shownAuto);

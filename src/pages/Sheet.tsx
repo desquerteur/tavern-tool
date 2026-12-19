@@ -84,7 +84,8 @@ import { wildResurgence } from "../rules/wildResurgence";
 import { claimResurgence, resurgencePatch } from "../lib/wildResurgencePlay";
 import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
-import { claimSlotCast, pickStillValid, recallFace, slotConsequence, slotPickScope, SlotModeError, type SlotPick } from "../lib/slotPayment";
+import { CampaignUnavailableError, claimSlotCast, pickStillValid, recallFace, slotConsequence, slotPickScope, SlotModeError, type SlotPick } from "../lib/slotPayment";
+import { detachOrphan, OrphanError } from "../lib/orphanDetach";
 import { SlotPaymentPanel } from "./SlotPayment";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
@@ -111,7 +112,7 @@ import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "re
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, recoveryRestPatch, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
-import { login } from "../lib/firebase";
+import { auth, login } from "../lib/firebase";
 import { useUser } from "../lib/useUser";
 import {
   applyPendingEdit, characterRef, labelKeys, logChange, patchCharacter, rejectPendingEdit, removeCharacter, watchHistory,
@@ -340,8 +341,10 @@ export default function Sheet() {
   // Spell Recall d4, the mode the open dialog showed, and whether that mode went stale.
   const [slotPick, setSlotPick] = useState<SlotPick>();
   const [recallInput, setRecallInput] = useState("");
-  const [payFor, setPayFor] = useState<{ scope: string; shownAuto: boolean }>();
+  const [payFor, setPayFor] = useState<{ scope: string; shownAuto: boolean; loaded: boolean }>();
   const [slotStale, setSlotStale] = useState(false);
+  const [detachBusy, setDetachBusy] = useState(false);
+  const [detachError, setDetachError] = useState("");
   const [search, setSearch] = useState("");
   const [playerName, setPlayerName] = useState<string>();
   const [settings, setSettings] = useState<CampaignSettings>();
@@ -672,6 +675,13 @@ export default function Sheet() {
   // confirmation of the exact slot. A dialog keeps the mode it opened with; a policy flip, or a
   // sheet change under a selection, discards the selection so the player chooses again.
   const slotsAuto = activeArea("slots", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  // The campaign is missing or unreadable (removed player, deleted campaign): no paid slot until detached.
+  const campaignGone = !isDemo && !!c.campaignId && settingsFailed === c.campaignId;
+  // Until the policy is known, no slot is selectable or paid, and its arrival is not a "rules changed".
+  const slotsLoaded = isDemo || !c.campaignId || settingsCampaign === c.campaignId || campaignGone;
+  const slotsBlocked = !slotsLoaded || campaignGone;
+  // Owner only: never offered in the DM view or for a sheet whose ownerId is someone else.
+  const mayDetach = campaignGone && ownSheet && !isDm && c.ownerId === user?.uid;
   const payDialog = castFor ? "cast:" + castSource + ":" + castFor : companionFor === id ? "companion" : "";
   const payScope = JSON.stringify([ownerUid ?? null, id, payDialog]);
   if (!payDialog) {
@@ -682,14 +692,15 @@ export default function Sheet() {
       setSlotStale(false);
     }
   } else if (payFor?.scope !== payScope) {
-    setPayFor({ scope: payScope, shownAuto: slotsAuto });
+    setPayFor({ scope: payScope, shownAuto: slotsAuto, loaded: slotsLoaded });
     setSlotPick(undefined);
     setRecallInput("");
-  } else if (payFor.shownAuto !== slotsAuto) {
-    setPayFor({ scope: payScope, shownAuto: slotsAuto });
+  } else if (payFor.shownAuto !== slotsAuto || payFor.loaded !== slotsLoaded) {
+    setPayFor({ scope: payScope, shownAuto: slotsAuto, loaded: slotsLoaded });
     setSlotPick(undefined);
     setRecallInput("");
-    setSlotStale(true);
+    // Only a flip of a mode that was already known is a change; the first load is not.
+    if (payFor.loaded && payFor.shownAuto !== slotsAuto) setSlotStale(true);
   } else if (slotPick && !claimingRecovery && !pickStillValid(slotPick, payScope, c, slotsAuto)) {
     setSlotPick(undefined);
     setRecallInput("");
@@ -697,7 +708,7 @@ export default function Sheet() {
   }
   const payAuto = payFor?.scope === payScope ? payFor.shownAuto : slotsAuto;
   const pickSlot = (row: SlotRow) => {
-    if (payAuto || claimingRecovery) return;
+    if (payAuto || claimingRecovery || slotsBlocked) return;
     setSlotPick(slotPickScope(payScope, c, row, false));
     setRecallInput("");
     setSlotStale(false);
@@ -711,6 +722,32 @@ export default function Sheet() {
     setRecallInput("");
     // A one-click cast had no dialog: reopen the choice in the current mode.
     if (name && source && !castFor) { setCastError(""); setCastSource(source); setCastFor(name); }
+  };
+  /** A paid cast found the campaign denied: show it as unavailable. Nothing is retried. */
+  const paidUnavailable = (campaign: string | null | undefined) => {
+    setSlotPick(undefined);
+    setRecallInput("");
+    if (campaign) setSettingsFailed(campaign);
+  };
+  // Explicit, owner-only: the server must report the campaign as denied or missing (orphanDetach).
+  const detachCampaign = async () => {
+    if (!mayDetach || detachBusy || !user || !id) return;
+    const expected = c;
+    const uid = user.uid;
+    if (!await ask(tr("Von Kampagne lösen", "Detach from campaign"), tr(
+      `„${expected.name}“ von der nicht verfügbaren Kampagne lösen? Offene Änderungsanträge, ein offener Stufenaufstieg und die Freigabe der Land-Rast werden gelöscht. Zauberplätze, Zauber und alles andere bleiben. In der Kampagne selbst ändert sich nichts.`,
+      `Detach “${expected.name}” from the unavailable campaign? Pending change requests, a pending level up and the Land rest release are cleared. Spell slots, spells and everything else stay. Nothing changes in the campaign itself.`), true)) return;
+    setDetachBusy(true);
+    setDetachError("");
+    try {
+      await detachOrphan(characterRef(uid, id), uid, expected, () => auth.currentUser?.uid);
+      showToast({ label: notice("Von Kampagne gelöst", "Detached from campaign"),
+        detail: notice("Der Charakter spielt jetzt ohne Kampagne. Wirke den Zauber bei Bedarf erneut.", "The character now plays without a campaign. Cast the spell again if needed.") });
+    } catch (e) {
+      setDetachError(e instanceof OrphanError ? e.message : new OrphanError("failed").message);
+    } finally {
+      setDetachBusy(false);
+    }
   };
   const showXp = settings?.progression === "xp";
   const xp = c.xp ?? 0;
@@ -2062,6 +2099,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       || (row ? free(row) <= 0 : companion.remaining <= 0)) return;
     const spell = "Find Familiar";
     const shownAuto = pay?.shownAuto ?? payAuto;
+    if (row && slotsBlocked) return;
     if (row && shownAuto !== slotsAuto) { paidStale(); return; }
     // Automatic: the app rolls Spell Recall once per action. Manual: the player's own d4 face.
     const eligible = !!row && canRecall(R, c, row.spellLevel);
@@ -2084,6 +2122,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       }
     } catch (e) {
       if (e instanceof SlotModeError) { paidStale(); return; }
+      if (e instanceof CampaignUnavailableError) { paidUnavailable(c.campaignId); return; }
       setSlotPick(undefined);
       setCastError((e as Error).message || tr("Wilder Gefährte konnte nicht gespeichert werden.", "Couldn’t save Wild Companion."));
       return;
@@ -2134,6 +2173,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     if (source === "lineage" && !row && !grant && levelOf(name) > 0 && !info(name)?.ritual) return;
     // The mode the payment was shown in must still be the campaign's ("slots" area).
     const shownAuto = pay?.shownAuto ?? (castFor ? payAuto : slotsAuto);
+    if (row && slotsBlocked) return;
     if (row && shownAuto !== slotsAuto) { paidStale(name, source); return; }
     // Roll once per action, outside the retryable transaction. Match the
     // expended slot, not the spell's base grade (also when upcasting).
@@ -2170,6 +2210,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         });
       } catch (e) {
         if (e instanceof SlotModeError) { paidStale(name, source); return; }
+        if (e instanceof CampaignUnavailableError) {
+          paidUnavailable(c.campaignId);
+          if (castFor) return;
+        }
         setSlotPick(undefined);
         const message = (e as Error).message || tr("Zauber konnte nicht gespeichert werden.", "Couldn’t save the spell.");
         if (castFor) setCastError(message);
@@ -3395,6 +3439,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         </div>
       )}
 
+      {mayDetach && (
+        <div className="sh-banner" role="status" data-testid="campaign-unavailable">
+          <span>{tr("Kampagne nicht verfügbar. Dieser Charakter ist noch mit einer Kampagne verknüpft, die du nicht mehr lesen kannst (entfernt oder gelöscht). Zauberplätze werden erst wieder verbraucht, wenn du ihn löst.", "Campaign unavailable. This character is still linked to a campaign you can no longer read (removed or deleted). Spell slots can be spent again once you detach it.")}</span>
+          <button data-testid="campaign-detach" disabled={detachBusy} onClick={() => void detachCampaign()}>{tr("Von Kampagne lösen", "Detach from campaign")}</button>
+          {detachError && <p className="sh-error" role="alert" data-testid="campaign-detach-error">{detachError}</p>}
+        </div>
+      )}
+
       {pending && !isDm && (
         <div className="sh-banner pending">
           <span>{tr("⏳ Wartet auf Freigabe durch den DM:", "⏳ Awaiting DM approval:")} {labelKeys(Object.keys(pending.changes ?? {}))}</span>
@@ -4106,15 +4158,17 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             </div>
             <p><strong>{tr("Vertrauten finden", "Find Familiar")}</strong> {tr("· Magie-Aktion · ohne Material", "· Magic action · No material components")}</p>
             <p className="muted">{tr("Dein Vertrauter ist ein Feenwesen und verschwindet, sobald du deine nächste lange Rast beendest.", "Your familiar is a Fey and disappears when you finish your next long rest.")}</p>
-            {!payAuto && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
-            {slotStale && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
+            {!payAuto && !slotsBlocked && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
+            {slotStale && !campaignGone && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
+            {campaignGone && <p className="sh-error" role="alert" data-testid="slot-pay-unavailable">{new CampaignUnavailableError().message}</p>}
+            {!slotsLoaded && <p className="muted" role="status" data-testid="slot-pay-loading">{tr("Kampagnenregeln werden geladen …", "Loading campaign rules …")}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             <div className="sh-slotpick">
               <button className="sh-patron" aria-label={tr("Tiergestalt einsetzen", "Use Wild Shape")} disabled={claimingRecovery || !companion.remaining}
                 onClick={() => void summonCompanion()}>
                 <strong>{tr("Tiergestalt", "Wild Shape")}</strong><small>{companion.remaining}/{companion.max} {tr("übrig · ohne Platz", "remaining · No slot required")}</small>
               </button>
-              {slots.map(r => <button key={r.key} disabled={claimingRecovery || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
+              {slots.map(r => <button key={r.key} disabled={claimingRecovery || slotsBlocked || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
                 onClick={() => payAuto ? void summonCompanion(r, { shownAuto: true }) : pickSlot(r)}>
                 <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
               </button>)}
@@ -4133,13 +4187,15 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           <div className="sh-sheet tall" role="dialog" aria-label={tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)} data-slot-mode={payAuto ? "auto" : "manual"} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)}{castFeat && " · " + resourceName(grantFor(castSource)?.key ?? "")}</h3><button className="sh-x" aria-label={tr("Schließen", "Close")} onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
             <p className="muted">{!castFeat && pactOnly(castFor) ? tr("Buch der uralten Geheimnisse · nur als Ritual", "Book of Ancient Secrets · Ritual only") : castFeat || castGrant?.remaining ? tr("Wähle eine Art zu wirken", "Choose a casting method") : tr("Wähle den Zauberplatzgrad", "Choose a slot level")}{!lineageOnly(castSource) && castInfo?.higherLevels ? tr(" – höherer Grad verstärkt den Zauber:", " – a higher level enhances the spell:") : ":"}</p>
-            {!payAuto && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
-            {slotStale && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
+            {!payAuto && !slotsBlocked && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
+            {slotStale && !campaignGone && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
+            {campaignGone && <p className="sh-error" role="alert" data-testid="slot-pay-unavailable">{new CampaignUnavailableError().message}</p>}
+            {!slotsLoaded && <p className="muted" role="status" data-testid="slot-pay-loading">{tr("Kampagnenregeln werden geladen …", "Loading campaign rules …")}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             {!lineageOnly(castSource) && castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
             <div className="sh-slotpick">
               {slots.filter((r) => !lineageOnly(castSource) && (castFeat || !pactOnly(castFor)) && r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
-                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
+                <button key={r.key} disabled={claimingRecovery || slotsBlocked || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
                   onClick={() => payAuto ? void castWith(castFor, r, castSource, undefined, { shownAuto: true }) : pickSlot(r)}>
                   <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
                 </button>

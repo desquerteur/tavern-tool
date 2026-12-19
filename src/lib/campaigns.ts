@@ -13,6 +13,7 @@ import {
   addDoc, arrayRemove, arrayUnion, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, onSnapshot,
   query, runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where,
 } from "firebase/firestore";
+import { STALE_LINK_FIELDS } from "./staleLink";
 import type { User } from "firebase/auth";
 import { db } from "./firebase";
 import type { Campaign, Character, SavedMap } from "./types";
@@ -467,9 +468,7 @@ export const repairRefs = (id: string, missing: CharacterRef[]) =>
 
 /** Clears a character's link to a campaign the owner can no longer read (left, removed or deleted). */
 export const detachStale = (uid: string, characterId: string) =>
-  updateDoc(doc(db, "users", uid, "characters", characterId), {
-    campaignId: deleteField(), landRestCampaign: deleteField(), pendingLevelUp: deleteField(), pendingEdit: deleteField(),
-  });
+  updateDoc(doc(db, "users", uid, "characters", characterId), Object.fromEntries(STALE_LINK_FIELDS.map((key) => [key, deleteField()])));
 
 // Play state that a copy starts fresh with.
 const PLAY_STATE = ["campaignId", "pendingEdit", "pendingLevelUp", "pendingHitDiceRecovery", "hitDiceSpent",
