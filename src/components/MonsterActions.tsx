@@ -9,9 +9,10 @@ import { srdSource, useSrdSnapshot } from "../lib/useSrdSnapshot";
 import { fmtMod, type Combatant } from "../lib/types";
 import { term } from "../i18n/terms";
 import {
-  applyGate, monsterApplyPlan, monsterAttacks, monsterCombatStats, monsterSeesInvisible, rollMonsterAttack, targetAttackPlan, toCombatant,
+  applyGate, monsterApplyPlan, monsterAttacks, monsterCombatStats, monsterRecharges, monsterSeesInvisible, rollMonsterAttack,
+  rollRecharge, targetAttackPlan, toCombatant,
   type ApplyBlock, type AttackModeChoice, type HitDecision, type MonsterAttack, type MonsterAttackRoll, type MonsterAutomation,
-  type MonsterSection, type SrdMonster, type TargetDistance,
+  type MonsterRecharge, type MonsterSection, type SrdMonster, type TargetDistance,
 } from "../lib/monsterActions";
 import type { Modifier } from "../lib/spellDamage";
 import type { Ruleset } from "../rules";
@@ -79,6 +80,10 @@ export interface MonsterActionsProps {
 }
 
 interface LastRoll { id: string; attack: MonsterAttack; roll: MonsterAttackRoll; targetId?: string; targetName?: string; targetAc?: number }
+/** The last recharge check the DM asked for; display only – spent/available is never stored. */
+interface LastRecharge { recharge: MonsterRecharge; value: number; success: boolean; hidden: boolean }
+
+const rechargeFaces = (r: MonsterRecharge) => (r.min === 6 ? "6" : `${r.min}–6`);
 type ApplyView = { id: string; state: "pending" | "failed" | "applied"; amount?: number };
 
 const DECISIONS: [HitDecision, () => string][] = [["hit", () => tr("Treffer", "Hit")], ["miss", () => tr("Verfehlt", "Miss")]];
@@ -110,6 +115,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const [targetId, setTargetId] = useState("");
   const [hidden, setHidden] = useState(false);
   const [last, setLast] = useState<LastRoll>();
+  const [lastRecharge, setLastRecharge] = useState<LastRecharge>();
   // Hit decision and per-type damage adjustments belong to one roll; a new roll starts from the suggestion.
   const [decision, setDecision] = useState<{ id: string; value: HitDecision; ac: number | undefined }>();
   const [modifiers, setModifiers] = useState<{ id: string; value: Record<string, Modifier> }>();
@@ -129,7 +135,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
   // The distance is never assumed and belongs to one attacker/target pair: reset it when either changes.
   const select = (m: SrdMonster) => {
     if (gate.pending()) return;
-    setSelectedId(m.id); setQuery(""); setLast(undefined); setDistance("");
+    setSelectedId(m.id); setQuery(""); setLast(undefined); setLastRecharge(undefined); setDistance("");
   };
   const pickTarget = (id: string) => { setTargetId(id); setDistance(""); };
   const sees = monster ? monsterSeesInvisible(monster) : false;
@@ -154,6 +160,15 @@ export default function MonsterActions({ edition, automation, campaignId, target
     emitRoll({ ...base, result: roll.attack, label, kind: "attack" });
     for (const { part, result } of roll.damage) emitRoll({ ...base, result, label: `${label} · ${part.type}`, kind: "damage" });
     setLast({ id: crypto.randomUUID(), attack, roll, targetId: target?.id, targetName: target?.name, targetAc: target?.ac });
+  };
+
+  // Only when the DM asks: one d6, shown and logged like any roll. Whether the action is spent stays with the DM.
+  const checkRecharge = (recharge: MonsterRecharge) => {
+    if (!automatic || !monster) return;
+    const { result, success } = rollRecharge(recharge);
+    emitRoll({ result, label: `${monster.name}: ${recharge.name} (${recharge.label})`, kind: "other",
+      characterName: monster.name, campaignId: campaignId ?? null, edition, hidden });
+    setLastRecharge({ recharge, value: result.total, success, hidden });
   };
 
   // The roll keeps its own target: picking another one afterwards never redirects the damage.
@@ -193,6 +208,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
   const attacks = monster ? monsterAttacks(monster) : [];
   const stats = monster ? monsterCombatStats(monster) : undefined;
   const sections = [...new Set(attacks.map((a) => a.section))];
+  const recharges = monster ? monsterRecharges(monster) : [];
 
   return (
     <section className="card monster-actions" aria-label={tr("Monsteraktionen", "Monster actions")}>
@@ -229,8 +245,9 @@ export default function MonsterActions({ edition, automation, campaignId, target
             {automatic && onAddCombatant && <button type="button" onClick={add}>{tr("＋ Zur Initiative", "＋ Add to initiative")}</button>}
           </div>
 
-          {automatic && attacks.length > 0 && (
+          {automatic && (attacks.length > 0 || recharges.length > 0) && (
             <div className="monster-options">
+              {attacks.length > 0 && <>
               <label>{tr("Wurf", "Roll")}
                 <select value={choice} onChange={(e) => setChoice(e.target.value as AttackModeChoice)}>
                   <option value="auto">{conditionsEnabled
@@ -255,6 +272,7 @@ export default function MonsterActions({ edition, automation, campaignId, target
                   </select>
                 </label>
               )}
+              </>}
               {campaignId && <label className="monster-hidden"><input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
                 {tr("Verdeckt würfeln", "Roll hidden")}</label>}
             </div>
@@ -288,6 +306,39 @@ export default function MonsterActions({ edition, automation, campaignId, target
             </div>
           ))}
           {!attacks.length && <p className="muted">{tr("Keine Angriffe mit Angriffswurf – siehe Werteblock.", "No attacks with an attack roll – see the stat block.")}</p>}
+
+          {recharges.length > 0 && (
+            <div className="monster-section monster-recharge" aria-label={tr("Aufladung", "Recharge")}>
+              <h3>{tr("Aufladung", "Recharge")}</h3>
+              {recharges.map((recharge, i) => (
+                <div key={`${recharge.name}-${i}`} className="monster-attack">
+                  <div>
+                    <strong>{recharge.name}</strong>
+                    <small>{recharge.label} · {SECTION_LABELS[recharge.section]()}</small>
+                  </div>
+                  {automatic
+                    ? <button type="button" data-recharge={recharge.name} onClick={() => checkRecharge(recharge)}>
+                      {tr("Aufladung würfeln", "Roll recharge")}</button>
+                    : <code className="monster-manual-dice">{tr("1W6", "1d6")}: {rechargeFaces(recharge)}</code>}
+                </div>
+              ))}
+              {automatic && lastRecharge && (
+                <p className={`monster-recharge-result ${lastRecharge.success ? "ok" : "miss"}`} role="status"
+                  data-recharge-result={lastRecharge.success ? "success" : "failure"}>
+                  <strong>{lastRecharge.recharge.name}: {fmt(lastRecharge.value)}</strong>{" "}
+                  {lastRecharge.success
+                    ? tr(`– aufgeladen (${rechargeFaces(lastRecharge.recharge)})`, `– recharged (${rechargeFaces(lastRecharge.recharge)})`)
+                    : tr(`– nicht aufgeladen (${rechargeFaces(lastRecharge.recharge)} nötig)`, `– not recharged (needs ${rechargeFaces(lastRecharge.recharge)})`)}
+                  {lastRecharge.hidden && <small className="muted"> {tr("· verdeckt", "· hidden")}</small>}
+                </p>
+              )}
+              <small className="muted">{automatic
+                ? tr("Nur auf Anfrage: ein W6. Ob die Aktion verbraucht oder verfügbar ist, verfolgt die SL – es wird nichts gespeichert.",
+                  "Only on request: one d6. Whether the action is spent or available is tracked by the GM – nothing is stored.")
+                : tr("Solange die Aktion verbraucht ist, würfle zu Beginn des Monsterzugs selbst 1W6; bei der angegebenen Augenzahl ist sie wieder verfügbar.",
+                  "While the action is spent, roll 1d6 yourself at the start of the monster's turn; on the listed faces it is available again.")}</small>
+            </div>
+          )}
 
           {last && (
             <div className={`monster-result${last.roll.critical ? " crit" : ""}${last.roll.hit === false ? " miss" : ""}`} role="status">

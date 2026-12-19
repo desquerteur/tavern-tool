@@ -5,11 +5,13 @@ First slice of campaign automation area `monsters` (README "Campaign automation 
 ## Files
 - `src/lib/monsterActions.ts` – pure helpers: `monsterAttacks(monster)`, `monsterCombatStats(monster)`,
   `rollMonsterAttack(attack, { mode, targetAc, rng })`, `toCombatant(monster, id, rng)`,
-  `monsterAutomation(campaignId, loadedCampaignId, policy)` → `"solo" | "loading" | "on" | "off"`.
+  `monsterAutomation(campaignId, loadedCampaignId, policy)` → `"solo" | "loading" | "on" | "off"`,
+  `monsterRecharges(monster)`, `rollRecharge(recharge, rng)`.
 - `src/components/MonsterActions.tsx` (+ `.css`) – standalone panel: search an SRD monster of the campaign
   edition, add it to initiative, roll an attack (Normal/Advantage/Disadvantage, optional target AC), emit
   attack and damage rolls through `emitRoll` (3D dice + campaign roll log), optional hidden roll in a campaign.
 - `tests/monster-actions.test.ts` – `node --import ./tests/ts-hooks.mjs --test tests/monster-actions.test.ts`.
+- `tests/monster-recharge.test.ts` – Recharge X–6 parsing (all four datasets) and the d6 check.
 
 ## Tracker integration
 The tracker is keyed by campaign ID and receives settings directly from the
@@ -48,6 +50,18 @@ initiative manually. An initiative entry is shared even if rolls are hidden.
   hits" without AC (doubled dice were never rolled), alternative and conditional riders. `applyGate()` writes
   each roll at most once: double clicks and new rolls wait while a write is pending; a failed or throwing
   write keeps the same amount for a retry (no reroll). Tests: `tests/monster-apply.test.ts`.
-- Not yet: saving-throw actions (DC/half damage), Multiattack sequencing, Recharge tracking, legendary action
+- Recharge check (DM-triggered only): `monsterRecharges` lists every entry that *starts* with
+  `<Name> (Recharge X–6).` / `<Name> (Aufladung X–6):` with X 2–5, or `(Recharge 6)` / `(Aufladung 6)`; en dash
+  or ASCII hyphen. Anything else is ignored, never guessed: rest-based recharges ("Recharges after a Short or
+  Long Rest", "Aufladung nach einer kurzen oder langen Rast"), a single face other than 6, ranges not ending at 6,
+  markers mid-sentence. Coverage (test-enforced): 66 entries in SRD 5.1 and 86 in SRD 5.2.1 (actions, bonus
+  actions, reactions), English and German identical per monster (faces 4, 5, 6). The panel's "Recharge" section
+  lists them; "Roll recharge" (`data-recharge="<name>"`) rolls exactly one d6 via `emitRoll` (`kind: "other"`,
+  label `<Monster>: <Action> (Recharge 5–6)`, the "Roll hidden" choice is respected) and shows
+  `.monster-recharge-result` (`data-recharge-result="success" | "failure"`) with the action name, the face and
+  the needed faces. The app never stores or assumes whether an action is spent or available and never rolls on
+  its own at the start of a turn – the DM tracks the spent state and asks for the check. Off: no button, the
+  panel shows `1d6: 5–6` per action and a hint to roll at the start of the monster's turn while it is spent.
+- Not yet: saving-throw actions (DC/half damage), Multiattack sequencing, spent/available Recharge state, legendary action
   counts, conditions on hit (area "conditions"), stored resistances per combatant (the DM picks them per roll).
   No Firestore operations were added; combatants keep the existing `Combatant` shape.

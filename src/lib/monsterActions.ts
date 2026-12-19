@@ -342,6 +342,49 @@ export function applyGate() {
   };
 }
 
+/**
+ * An action that recharges on a d6 ("Recharge 5–6", "Aufladung 6"). The app only rolls the check the DM
+ * asks for; whether the action is spent or available is never stored or assumed – the DM tracks it.
+ */
+export interface MonsterRecharge {
+  /** Entry name without the marker ("Acid Breath", "Säure versprühen"). */
+  name: string;
+  section: MonsterSection;
+  /** Lowest d6 face that recharges the action (4, 5 or 6 in the SRD). */
+  min: number;
+  /** The marker in the dataset's language, normalized to an en dash ("Recharge 5–6", "Aufladung 6"). */
+  label: string;
+  /** The whole stat block entry, for display. */
+  text: string;
+}
+
+// Only an entry that starts with "<Name> (Recharge X–6)." / "<Name> (Aufladung X–6):" with X 2–5, or "6" alone.
+// Rest-based recharges and anything mid-sentence are not d6 recharges and are left out.
+const RECHARGE = /^([^().:\n]{1,80}?) \((Recharge|Aufladung) (?:([2-5])[–-]6|(6))\)[.:]/;
+
+/** Every Recharge X–6 entry of the stat block, in order. */
+export function monsterRecharges(monster: Pick<SrdMonster, "statBlock">): MonsterRecharge[] {
+  const result: MonsterRecharge[] = [];
+  let section: MonsterSection = "traits";
+  for (const line of entries(monster.statBlock)) {
+    if (line in SECTIONS) { section = SECTIONS[line]; continue; }
+    const m = RECHARGE.exec(line);
+    if (!m) continue;
+    const min = Number(m[3] ?? m[4]);
+    result.push({ name: m[1].trim(), section, min, label: `${m[2]} ${min === 6 ? "6" : `${min}–6`}`, text: line });
+  }
+  return result;
+}
+
+/** One d6 for a recharge check the DM asked for; success when it shows the recharge's lowest face or more. */
+export function rollRecharge(recharge: Pick<MonsterRecharge, "min">, rng: Die = randomDie): { result: RollResult; success: boolean } {
+  const value = rng(6);
+  return {
+    result: { expression: "1d6", mode: "normal", total: value, rolls: [{ sides: 6, value, kept: true }], modifier: 0, nat20: false, nat1: false },
+    success: value >= recharge.min,
+  };
+}
+
 /** A new initiative entry in exactly the existing Combatant shape, plus the initiative roll to emit. */
 export function toCombatant(monster: SrdMonster, id: string, rng: Die = randomDie): { combatant: Combatant; roll: RollResult } {
   const stats = monsterCombatStats(monster);
