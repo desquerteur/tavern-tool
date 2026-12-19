@@ -78,6 +78,10 @@ import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
 import { handsSelfEffect, healingButtonLabel, healingManualNote, windManualDetail, wholenessManualDetail } from "./healingControls";
+import {
+  isStalePolicy, offerManualNote, rushManualDetail, staleReplacementDetail, tempHpActionLabel, tempHpManualNote,
+  tirelessFormula, tirelessManualDetail,
+} from "./temporaryHpControls";
 import { clericChannel, type ChannelAction } from "../rules/clericChannel";
 import { channelPatch, claimChannel } from "../lib/clericChannelPlay";
 import { channelResult, sparkFormula } from "../rules/channelResult";
@@ -351,7 +355,8 @@ function CharacterSheet() {
   const [formFor, setFormFor] = useState<{ id: string; sheet: Sheet; room: boolean }>();
   const [breathFor, setBreathFor] = useState<{ id: string; sheet: Sheet }>();
   const [giantFor, setGiantFor] = useState<{ id: string; sheet: Sheet; critical: boolean }>();
-  const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet }>();
+  // stale: why the previous choice was dropped (campaign temporary HP mode changed); does not block a new one.
+  const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet; stale?: string }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
@@ -725,6 +730,13 @@ function CharacterSheet() {
   const healingAuto = activeArea("healing", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
   const healingLoaded = slotsLoaded;
   const healingMode = healingAuto ? "auto" : "manual";
+  // Campaign "temporaryHp" area: off means Adrenaline Rush and Tireless only spend the use (no dice,
+  // roll event or temporary HP); the player records temporary HP in the Hit Points dialog. Solo and
+  // demo are automatic, a missing campaign is manual, and nothing is claimed while the policy loads.
+  // Each claim passes the mode of the render it was clicked in; the transaction rechecks it live.
+  const tempHpAuto = activeArea("temporaryHp", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  const tempHpLoaded = slotsLoaded;
+  const tempHpMode = tempHpAuto ? "auto" : "manual";
   // Owner only: never offered in the DM view or for a sheet whose ownerId is someone else.
   const mayDetach = campaignGone && ownSheet && !isDm && c.ownerId === user?.uid;
   const payDialog = castFor ? "cast:" + castSource + ":" + castFor : companionFor === id ? "companion" : "";
@@ -1921,19 +1933,34 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const rushSource = rushFor?.id === channelId ? rushFor.sheet : undefined;
   const openingRush = rushSource && adrenalineRush(rushSource);
   const dash = rushSource ? R.exhaustionSpeed(rushSource.speed, rushSource.exhaustion ?? 0) : 0;
-  const applyRush = async (choice: "keep" | "replace") => {
-    if (!canEdit || !rushSource || !openingRush?.available || recoveryBusy.current || castError) return;
+  // Auto: the dialog's keep/replace. Manual: the row (no dialog) or the dialog after a live switch;
+  // it only spends the use, the Dash stays and temporary HP are left to the player.
+  const applyRush = async (choice: "keep" | "replace" | "manual", row?: Sheet) => {
+    const source = row ?? rushSource;
+    const pool = source && adrenalineRush(source);
+    const inDialog = !row;
+    if (!canEdit || !source || !pool?.available || recoveryBusy.current || (inDialog && castError) || !tempHpLoaded) return;
+    const speed = R.exhaustionSpeed(source.speed, source.exhaustion ?? 0);
     recoveryBusy.current = true;
     setClaimingRecovery(true);
+    if (!inDialog) setCastError("");
     try {
-      if (isDemo) patch(adrenalinePatch(rushSource, choice));
-      else if (ownerUid) await claimAdrenaline(characterRef(ownerUid, id), rushSource, choice);
+      // Demo is always automatic; its manual branch only exists for completeness.
+      if (isDemo) patch(choice === "manual" ? { usesUsed: { ...source.usesUsed, [ADRENALINE_KEY]: pool.used + 1 } } : adrenalinePatch(source, choice));
+      else if (ownerUid) await claimAdrenaline(characterRef(ownerUid, id), source, choice);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       setRushFor(undefined);
-      const hp = choice === "keep" ? rushSource.tempHp : openingRush.max;
-      showToast({ label: noticeRule(ADRENALINE_KEY), detail: notice(`Spurt · +${dash} ft · ${hp} temp. TP`, `Dash · +${dash} ft · ${hp} temp. HP`) });
+      if (choice === "manual") showToast({ label: noticeRule(ADRENALINE_KEY), detail: rushManualDetail({ dash: speed, amount: pool.max }) });
+      else {
+        const hp = choice === "keep" ? source.tempHp : pool.max;
+        showToast({ label: noticeRule(ADRENALINE_KEY), detail: notice(`Spurt · +${speed} ft · ${hp} temp. TP`, `Dash · +${speed} ft · ${hp} temp. HP`) });
+      }
     } catch (e) {
-      setCastError((e as Error).message || tr("Adrenalinrausch nicht verfügbar.", "Adrenaline Rush unavailable."));
+      const message = (e as Error).message || tr("Adrenalinrausch nicht verfügbar.", "Adrenaline Rush unavailable.");
+      // Stale mode: nothing was saved. Reopen on the current sheet in the current mode, with the reason.
+      if (isStalePolicy(e)) setRushFor({ id: channelId, sheet: c, stale: message });
+      else if (inDialog) setCastError(message);
+      else showToast({ label: notice("Adrenalinrausch nicht eingesetzt", "Adrenaline Rush not used"), detail: message });
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -1941,15 +1968,15 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   };
   const endurance = tireless(c);
   const rollTireless = async () => {
-    if (!canEdit || !endurance?.available || recoveryBusy.current || tempOffer) return;
-    const roll = rollDice("1d8" + fmtMod(endurance.wis));
-    const face = roll.rolls[0].value;
-    const total = Math.max(1, roll.total);
+    if (!canEdit || !endurance?.available || recoveryBusy.current || tempOffer || !tempHpLoaded) return;
+    // Manual temporary HP: no dice and no face – the claim only spends the use.
+    const roll = tempHpAuto ? rollDice(tirelessFormula(endurance.wis)) : undefined;
+    const face = roll ? roll.rolls[0].value : null;
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     setCastError("");
     try {
-      if (isDemo) patch(tirelessPatch(c, face));
+      if (isDemo) patch(face === null ? { usesUsed: { ...c.usesUsed, [TIRELESS_KEY]: endurance.used + 1 } } : tirelessPatch(c, face));
       else if (ownerUid) await claimTireless(characterRef(ownerUid, id), c, face);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
     } catch (e) {
@@ -1959,13 +1986,19 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       recoveryBusy.current = false;
       setClaimingRecovery(false);
     }
+    if (!roll || face === null) {
+      showToast({ label: noticeRule("Tireless"), detail: tirelessManualDetail(endurance.wis) });
+      return;
+    }
+    const total = Math.max(1, roll.total);
     announce({ ...roll, total }, "Tireless", "hp");
     // Rolling consumes the use. Declining a replacement never refunds it.
     if (c.tempHp > 0) setTempOffer({ id: channelId, sheet: c, face, total });
     else rollToast({ label: noticeRule("Tireless"), total, detail: joinCopy(roll.expression, notice("Temporäre TP erhalten", "Gained temporary HP")) });
   };
   const replaceTireless = async () => {
-    if (!canEdit || !tempOffer || recoveryBusy.current || castError) return;
+    // Replacing is a temporary HP write: only while the campaign mode is (still) automatic.
+    if (!canEdit || !tempOffer || recoveryBusy.current || castError || !tempHpAuto || !tempHpLoaded) return;
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     try {
@@ -1975,7 +2008,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setTempOffer(undefined);
       showToast({ label: noticeRule("Tireless"), total: tempOffer.total, detail: notice("Temporäre TP ersetzt", "Temporary HP replaced") });
     } catch (e) {
-      setCastError((e as Error).message || tr("Temporäre TP konnten nicht ersetzt werden.", "Couldn’t replace temporary HP."));
+      // Stale mode: the replacement is dropped and the spent use is never refunded.
+      if (isStalePolicy(e)) {
+        setTempOffer(undefined);
+        showToast({ label: noticeRule("Tireless"), detail: joinCopy(staleReplacementDetail(), (e as Error).message) });
+      } else setCastError((e as Error).message || tr("Temporäre TP konnten nicht ersetzt werden.", "Couldn’t replace temporary HP."));
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -2894,7 +2931,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                     : tr("Keine eindeutige Abstammung · Nutzungen manuell verwalten", "No clear ancestry · Track uses manually")}</small>}
                   {isGiant && <small>{giant ? rule(giant.choice.name) : tr("Keine eindeutige Auswahl · Nutzungen manuell verwalten", "No clear choice · Track uses manually")}</small>}
                   {isRush && <small>{u.max} {tr("temporäre TP · nicht kumulativ", "temporary HP · don’t stack")}</small>}
+                  {isRush && tempHpLoaded && !tempHpAuto && <small data-testid="temporary-hp-manual-note">{readCopy(tempHpManualNote("rush", String(u.max)))}</small>}
                   {isTireless && endurance && <small>{tr("Magie-Aktion · 1d8", "Magic action · 1d8")}{fmtMod(endurance.wis)} {tr("· mindestens 1 temp. TP", "· minimum 1 temporary HP")}</small>}
+                  {isTireless && endurance && tempHpLoaded && !tempHpAuto && <small data-testid="temporary-hp-manual-note">{readCopy(tempHpManualNote("tireless", tirelessFormula(endurance.wis)))}</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && tr(" TP · mindestens 1 TP", " HP · minimum 1 HP")}
                     {c.currentHp === 0 ? tr(" · Bei 0 TP nicht verfügbar", " · Unavailable at 0 HP") : c.currentHp >= effectiveMaxHp ? tr(" · TP voll", " · Full HP") : ""}</small>}
                   {isBody && body && healingLoaded && !healingAuto && <small data-testid="healing-manual-note">{readCopy(healingManualNote(bodyHeal))}</small>}
@@ -2944,15 +2983,21 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {canEdit && isGiant && giant && <button className="sh-mini" aria-label={tr("Riesische Abstammung einsetzen", "Use Giant Ancestry")}
                   disabled={claimingRecovery || !giant.available}
                   onClick={() => { setCastError(""); setGiantFor({ id: channelId, sheet: c, critical: false }); }}>{tr("Einsetzen", "Use")}</button>}
-                {canEdit && isRush && <button className="sh-mini" aria-label={tr("Adrenalinrausch einsetzen", "Use Adrenaline Rush")}
-                  disabled={claimingRecovery || !rush?.available}
-                  onClick={() => { setCastError(""); setRushFor({ id: channelId, sheet: c }); }}>{tr("Spurt", "Dash")}</button>}
+                {canEdit && isRush && <button className="sh-mini" aria-label={tempHpActionLabel("rush", tempHpAuto)}
+                  data-temporary-hp={tempHpMode} disabled={claimingRecovery || !rush?.available || !tempHpLoaded}
+                  onClick={() => {
+                    setCastError("");
+                    // Manual: spend at once, no keep/replace choice to make.
+                    if (tempHpAuto) setRushFor({ id: channelId, sheet: c });
+                    else void applyRush("manual", c);
+                  }}>{tr("Spurt", "Dash")}</button>}
                 {canEdit && isEndurance && <button className="sh-mini" aria-label={tr("Durchhaltevermögen: Schaden eingeben", "Relentless Endurance: enter damage")}
                   disabled={used >= u.max || c.currentHp <= 0 || exhaustion >= 6 || deathSaves.fail >= 3}
                   onClick={() => setSheet("hp")}>{tr("Schaden", "Damage")}</button>}
                 {isRage && rageButton(u.key === "Persistent Rage")}
-                {canEdit && isTireless && <button className="sh-mini" aria-label={tr("Unermüdlichkeit einsetzen", "Use Tireless")}
-                  disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>{tr("Einsetzen", "Use")}</button>}
+                {canEdit && isTireless && <button className="sh-mini" aria-label={tempHpActionLabel("tireless", tempHpAuto)}
+                  data-temporary-hp={tempHpMode} disabled={claimingRecovery || !endurance?.available || !!tempOffer || !tempHpLoaded}
+                  onClick={() => void rollTireless()}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && isBody && <button className="sh-mini" aria-label={healingAuto ? tr("Mit Unversehrtheit des Körpers heilen", "Heal with Wholeness of Body") : tr("Unversehrtheit des Körpers einsetzen", "Use Wholeness of Body")}
                   data-healing={healingMode} disabled={claimingRecovery || !body?.available || !healingLoaded}
                   onClick={() => void healBody()}>{healingButtonLabel("body", healingAuto, body?.level ?? 0)}</button>}
@@ -4134,18 +4179,25 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
 
       {rushSource && openingRush && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setRushFor(undefined); }}>
-          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={rule(ADRENALINE_KEY)} onClick={e => e.stopPropagation()}>
+          {/* Renders in the live mode: a switch to manual mid-dialog leaves only the spend; the Dash stays. */}
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={rule(ADRENALINE_KEY)} data-temporary-hp={tempHpMode}
+            onClick={e => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{rule(ADRENALINE_KEY)}</h3></div>
             <p>{tr("Spurt als Bonusaktion ·", "Dash as a bonus action ·")} <strong>+{dash} {tr("ft", "ft")}</strong> {tr("in diesem Zug. Bewegung am Tisch ausführen.", "this turn. Move at the table.")}</p>
             <div className="sh-sheet-hp"><strong>{openingRush.max}</strong> {tr("temporäre TP", "temporary HP")}</div>
-            {!!rushSource.tempHp && <p>{tr("Du hast bereits", "You already have")} {rushSource.tempHp} {tr("temporäre TP. Die Werte werden nicht addiert. Auch wenn du die bisherigen TP behältst, verbrauchst du eine Nutzung.", "temporary HP. The amounts don’t stack. Even if you keep your current temporary HP, you expend a use.")}</p>}
+            {!!rushSource.tempHp && tempHpAuto && <p>{tr("Du hast bereits", "You already have")} {rushSource.tempHp} {tr("temporäre TP. Die Werte werden nicht addiert. Auch wenn du die bisherigen TP behältst, verbrauchst du eine Nutzung.", "temporary HP. The amounts don’t stack. Even if you keep your current temporary HP, you expend a use.")}</p>}
+            {tempHpLoaded && !tempHpAuto && <p className="muted" data-testid="temporary-hp-dialog-note">{readCopy(tempHpManualNote("rush", String(openingRush.max)))}</p>}
             <p>{tr("Übrig:", "Remaining:")} {openingRush.max - openingRush.used} {tr("von", "of")} {openingRush.max} {tr("· Zurück nach kurzer oder langer Rast", "· Restored after a short or long rest")}</p>
+            {rushFor?.stale && !castError && <p className="sh-error" role="status">{rushFor.stale}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             <div className="sh-sheet-btns">
-              {!!rushSource.tempHp && <button disabled={claimingRecovery || !!castError}
-                onClick={() => void applyRush("keep")}>{tr("Behalten", "Keep")}</button>}
-              <button className="primary" disabled={claimingRecovery || !!castError}
-                onClick={() => void applyRush("replace")}>{rushSource.tempHp ? tr("Ersetzen", "Replace") : tr("Einsetzen", "Use")}</button>
+              {tempHpAuto ? <>
+                {!!rushSource.tempHp && <button disabled={claimingRecovery || !!castError || !tempHpLoaded}
+                  onClick={() => void applyRush("keep")}>{tr("Behalten", "Keep")}</button>}
+                <button className="primary" disabled={claimingRecovery || !!castError || !tempHpLoaded}
+                  onClick={() => void applyRush("replace")}>{rushSource.tempHp ? tr("Ersetzen", "Replace") : tr("Einsetzen", "Use")}</button>
+              </> : <button className="primary" disabled={claimingRecovery || !!castError || !tempHpLoaded}
+                onClick={() => void applyRush("manual")}>{tempHpActionLabel("rush", false)}</button>}
               <button disabled={claimingRecovery} onClick={() => setRushFor(undefined)}>{tr("Abbrechen", "Cancel")}</button>
             </div>
           </div>
@@ -4154,14 +4206,17 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
 
       {tempOffer && canEdit && (
         <div className="sh-sheet-backdrop">
-          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={tr("Unermüdlichkeit", "Tireless")}>
+          <div className="sh-sheet tall sh-inspiration" role="dialog" aria-label={tr("Unermüdlichkeit", "Tireless")} data-temporary-hp={tempHpMode}>
             <div className="sh-sheet-head"><h3>{tr("Unermüdlichkeit", "Tireless")}</h3></div>
             <div className="sh-sheet-hp"><strong data-testid="tireless-amount">{tempOffer.total}</strong> {tr("neue temporäre TP", "new temporary HP")}</div>
             <p>{tr("Du hattest", "You had")} {tempOffer.sheet.tempHp} {tr("temporäre TP. Die Werte werden nicht addiert. Die Nutzung ist bereits verbraucht.", "temporary HP. The amounts don’t stack. The use has already been expended.")}</p>
+            {/* The switch turned off mid-offer: the roll stands, but replacing would write temporary HP. */}
+            {tempHpLoaded && !tempHpAuto && <p className="muted" data-testid="temporary-hp-dialog-note">{readCopy(offerManualNote(tempOffer.total))}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             <div className="sh-sheet-btns">
               <button disabled={claimingRecovery} onClick={() => setTempOffer(undefined)}>{tr("Behalten", "Keep")}</button>
-              <button className="primary" disabled={claimingRecovery || !!castError} onClick={() => void replaceTireless()}>{tr("Ersetzen", "Replace")}</button>
+              <button className="primary" disabled={claimingRecovery || !!castError || !tempHpAuto || !tempHpLoaded}
+                onClick={() => void replaceTireless()}>{tr("Ersetzen", "Replace")}</button>
             </div>
           </div>
         </div>
