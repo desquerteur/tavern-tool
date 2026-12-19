@@ -3675,7 +3675,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       </div>
 
       {sheet === "hp" && canEdit && (
-        <HitPointDialog key={channelId} current={c} rules={R} close={() => setSheet("")}
+        <HitPointDialog key={channelId} current={c} rules={R} rollBenefits={traitOn ? "auto" : "manual"} close={() => setSheet("")}
           commit={async (expected, action, options) => {
             if (!isDemo && !ownerUid) throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
             const result = isDemo ? resolveHpChange(c, R, action, options)

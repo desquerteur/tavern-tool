@@ -14,6 +14,8 @@ const hooks = registerHooks({
     if (url === import.meta.resolve("firebase/firestore")) return {
       format: "module", shortCircuit: true,
       source: `
+        // Only Eldritch Mind saves read a campaign; a Barbarian never does.
+        export const doc = () => { throw new Error("unexpected campaign read"); };
         export const runTransaction = async (db, callback) => {
           const run = () => callback({
             get: async () => ({ data: () => db.current }),

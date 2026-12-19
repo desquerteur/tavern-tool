@@ -82,6 +82,29 @@ test("only a revised Warlock's tagged Eldritch Mind grants advantage; any disadv
   assert.deepEqual(concentrationCheck(secondary("Warlock", 1, ["Eldritch Mind"]), revised, damage(1)), save);
 });
 
+test("with campaign roll benefits off, Eldritch Mind applies only on the player's opt-in", () => {
+  const warlock = secondary("Warlock", 1, [mind]);
+  const off = { ...situational, benefits: "manual" as const };
+  const plain = { ...save, eldritchMind: true };
+  const advantage = { ...plain, mode: "adv" };
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(1), off), plain);
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(1), { ...off, eldritchMind: false }), plain);
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(1), { ...off, eldritchMind: true }), advantage);
+  // Explicit "auto" equals the previous default; an opt-in adds nothing there.
+  for (const s of [{ ...situational, benefits: "auto" as const }, { ...situational, benefits: "auto" as const, eldritchMind: true }]) {
+    assert.deepEqual(concentrationCheck(warlock, revised, damage(1), s), advantage);
+  }
+  // Other modifiers, exhaustion and disadvantage still combine as before.
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(1), { ...off, eldritchMind: true, disadvantage: true }), plain);
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(1), { ...off, advantage: true }), advantage);
+  assert.deepEqual(concentrationCheck({ ...warlock, exhaustion: 1 }, revised, damage(1), { ...off, eldritchMind: true, bonus: 3 }),
+    { ...advantage, bonus: 3 });
+  // The opt-in never grants Advantage without the invocation or outside revised rules.
+  assert.deepEqual(concentrationCheck(sheet, revised, damage(1), { ...off, eldritchMind: true }), save);
+  assert.deepEqual(concentrationCheck({ ...warlock, ruleset: classic.id }, classic, damage(1), { ...off, eldritchMind: true }), save);
+  assert.deepEqual(concentrationCheck(warlock, revised, damage(107), { ...off, eldritchMind: true }), { kind: "end", spell: "Haste" });
+});
+
 test("damage and edition are checked by HP rules; situational bonus must be an integer from -99 through 99", () => {
   assert.throws(() => concentrationCheck(sheet, classic, damage(1)));
   assert.throws(() => concentrationCheck(sheet, revised, damage(0)));

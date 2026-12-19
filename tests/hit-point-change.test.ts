@@ -98,9 +98,16 @@ const hooks = registerHooks({
     if (url === import.meta.resolve("firebase/firestore")) return {
       format: "module", shortCircuit: true,
       source: `
+        export const doc = (db, ...path) => ({ firestore: db, path: path.join("/") });
         export const runTransaction = async (db, callback) => {
           const run = () => callback({
-            get: async ref => ({ data: () => ref.firestore.current }),
+            get: async ref => {
+              if (!ref.path) return { data: () => ref.firestore.current };
+              // Campaign reads: record them so tests can prove unrelated writes never wait on the policy.
+              (ref.firestore.reads ??= []).push(ref.path);
+              if (ref.firestore.campaignError) throw ref.firestore.campaignError;
+              return { data: () => ref.firestore.campaigns?.[ref.path] };
+            },
             update: (ref, data) => ref.firestore.writes.push(data),
           });
           if (db.retry) await run();
@@ -201,4 +208,108 @@ test("falling to zero ends Draconic Flight without refunding or changing other r
   const old = db({ ...flying, ruleset: classic.id });
   await claimHpChange(old.ref, { ...flying, ruleset: classic.id }, classic, damage(10));
   assert.equal(old.writes[0]["usesUsed." + active], undefined);
+});
+
+// Eldritch Mind (SRD 5.2.1) as a campaign roll benefit: the transaction rechecks the live "rolls" area.
+const mind = "Eldritch Mind (Eldritch Invocation)";
+const warlock: SurvivalSheet = { ...focused, className: "Warlock", features: [mind] };
+const situation = { bonus: 0, advantage: false, disadvantage: false };
+const auto = { ...situation, benefits: "auto" as const };
+const manual = { ...situation, benefits: "manual" as const };
+const policy = (defaultOn: boolean) => ({ settings: { automation: { defaultOn, overrides: {} } } });
+function party(current: SurvivalSheet, campaign?: unknown) {
+  const store = db({ ...current, campaignId: "party" });
+  Object.assign(store.ref.firestore, { campaigns: campaign === undefined ? {} : { "campaigns/party": campaign }, reads: [] });
+  return { ...store, reads: (store.ref.firestore as unknown as { reads: string[] }).reads };
+}
+const member = { ...warlock, campaignId: "party" };
+
+test("Eldritch Mind stays automatic in solo play and in campaigns with roll benefits on", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const solo = db(warlock);
+  for (const options of [undefined, auto]) {
+    const result = await claimHpChange(solo.ref, warlock, revised, damage(1), options);
+    assert.equal(result.roll?.mode, "adv");
+  }
+  const on = party(warlock, policy(true));
+  const result = await claimHpChange(on.ref, member, revised, damage(1), auto);
+  assert.equal(result.roll?.mode, "adv");
+  assert.deepEqual(on.reads, ["campaigns/party"]);
+  assert.equal(on.writes.length, 1);
+  const rolled = party(warlock, { settings: { automation: { defaultOn: false, overrides: { rolls: true } } } });
+  assert.equal((await claimHpChange(rolled.ref, member, revised, damage(1), auto)).roll?.mode, "adv");
+  assert.equal(random.mock.callCount(), 8, "four Advantage saves, two dice each");
+});
+
+test("with roll benefits off, Eldritch Mind needs the opt-in and rolls once on retry", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  // Off by default, off by override, or a deleted campaign (the sheet then shows manual, too).
+  for (const campaign of [policy(false), { settings: { automation: { defaultOn: true, overrides: { rolls: false } } } }, undefined]) {
+    const plain = party(warlock, campaign);
+    assert.equal((await claimHpChange(plain.ref, member, revised, damage(1), manual)).roll?.mode, "normal");
+    const armed = party(warlock, campaign);
+    Object.assign(armed.ref.firestore, { retry: true });
+    const before = random.mock.callCount();
+    const result = await claimHpChange(armed.ref, member, revised, damage(1), { ...manual, eldritchMind: true });
+    assert.equal(result.roll?.mode, "adv");
+    assert.equal(random.mock.callCount() - before, 2, "two dice once, never rerolled on a retry");
+    assert.equal(armed.writes.length, 2);
+    assert.deepEqual(armed.reads, ["campaigns/party", "campaigns/party"]);
+  }
+});
+
+test("a stale roll benefits mode or an unreadable campaign blocks the Eldritch Mind save with no writes", async () => {
+  const cases: [SurvivalSheet, unknown, object][] = [
+    [member, policy(false), auto], [member, policy(false), {}], [member, undefined, auto],
+    [member, policy(true), manual], [member, policy(true), { ...manual, eldritchMind: true }],
+  ];
+  for (const [expected, campaign, options] of cases) {
+    const store = party(warlock, campaign);
+    await assert.rejects(claimHpChange(store.ref, expected, revised, damage(1), { ...situation, ...options }), /roll benefits|Wurfvorteile/);
+    assert.deepEqual(store.writes, []);
+  }
+  // Solo play is always automatic; a manual mode shown there is stale too.
+  const solo = db(warlock);
+  await assert.rejects(claimHpChange(solo.ref, warlock, revised, damage(1), manual));
+  assert.deepEqual(solo.writes, []);
+  for (const code of ["permission-denied", "unavailable"]) {
+    const store = party(warlock, policy(false));
+    Object.assign(store.ref.firestore, { campaignError: Object.assign(new Error(code), { code }) });
+    await assert.rejects(claimHpChange(store.ref, member, revised, damage(1), manual), /campaign|Kampagne/);
+    assert.deepEqual(store.writes, []);
+  }
+});
+
+test("an Eldritch Mind opt-in is rejected when it cannot apply, before any roll", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const armed = { ...manual, eldritchMind: true };
+  for (const [expected, options] of [
+    [member, { ...auto, eldritchMind: true }], [{ ...focused, campaignId: "party" }, armed],
+    [{ ...member, ruleset: classic.id }, armed], [{ ...member, concentration: "" }, armed],
+  ] as [SurvivalSheet, object][]) {
+    const store = party(expected, policy(false));
+    await assert.rejects(claimHpChange(store.ref, expected, expected.ruleset === classic.id ? classic : revised, damage(1), options),
+      /Eldritch Mind|Schauerlicher Verstand/);
+    assert.deepEqual(store.writes, []);
+  }
+  assert.equal(random.mock.callCount(), 0);
+  for (const bad of [{ ...manual, benefits: "maybe" }, { ...manual, eldritchMind: "yes" }]) {
+    await assert.rejects(claimHpChange(party(warlock, policy(false)).ref, member, revised, damage(1), bad as never));
+  }
+});
+
+test("heals, corrections, ending checks and other casters never read or wait on the roll policy", async () => {
+  const offline = Object.assign(new Error("offline"), { code: "unavailable" });
+  for (const [current, action, options] of [
+    [warlock, heal(1), undefined], [warlock, correct(5), undefined], [warlock, temp(2), undefined],
+    [warlock, damage(10), manual], [{ ...warlock, concentration: "" }, damage(1), manual],
+    [focused, damage(1), manual], [focused, damage(1), auto], [{ ...warlock, ruleset: classic.id }, damage(1), manual],
+  ] as [SurvivalSheet, HpAction, object | undefined][]) {
+    const store = party(current, policy(true));
+    Object.assign(store.ref.firestore, { campaignError: offline });
+    const R = current.ruleset === classic.id ? classic : revised;
+    await claimHpChange(store.ref, { ...current, campaignId: "party" }, R, action, options as never);
+    assert.deepEqual(store.reads, []);
+    assert.equal(store.writes.length, 1);
+  }
 });

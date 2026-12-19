@@ -5,14 +5,16 @@ import { useRef, useState } from "react";
 import type { RulesEngine } from "../rules/index";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { hpPatch, type HpAction } from "../rules/hitPointChange";
-import { concentrationCheck } from "../rules/concentration";
+import { concentrationCheck, type RollBenefits } from "../rules/concentration";
 import { canEndure } from "../rules/relentlessEndurance";
 import { relentlessRage } from "../rules/relentlessRage";
-import type { SaveOptions } from "../lib/hitPointPlay";
+import { RollBenefitsError, type SaveOptions } from "../lib/hitPointPlay";
 
 type Props = {
   current: SurvivalSheet;
   rules: RulesEngine;
+  /** Live campaign roll benefits: "auto" in solo, demo and enabled campaigns; "manual" offers an Eldritch Mind opt-in. */
+  rollBenefits: RollBenefits;
   close: () => void;
   commit: (expected: SurvivalSheet, action: HpAction, options?: SaveOptions) => Promise<void>;
 };
@@ -21,7 +23,7 @@ function whole(value: string) {
   return value !== "" && Number.isSafeInteger(Number(value)) && Number(value) >= 0;
 }
 
-export function HitPointDialog({ current, rules, close, commit }: Props) {
+export function HitPointDialog({ current, rules, rollBenefits, close, commit }: Props) {
   // Retain the state the player opened, even when another device edits the sheet.
   const [expected] = useState(current);
   const [amount, setAmount] = useState("");
@@ -33,6 +35,10 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const [bonus, setBonus] = useState("");
   const [advantage, setAdvantage] = useState(false);
   const [disadvantage, setDisadvantage] = useState(false);
+  // Eldritch Mind opt-in (roll benefits off): valid only for the policy, campaign and spell it was ticked under.
+  const [eldritchFor, setEldritchFor] = useState<string>();
+  const eldritchKey = JSON.stringify([rollBenefits, expected.campaignId ?? null, expected.concentration ?? ""]);
+  const eldritchArmed = rollBenefits === "manual" && eldritchFor === eldritchKey;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -47,24 +53,31 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
   const ready = valid && n > 0 && !dead && hp <= max;
   const damage: HpAction = { kind: "damage", amount: n, critical };
   const validBonus = Number.isInteger(Number(bonus)) && Math.abs(Number(bonus)) <= 99;
-  const options = { bonus: validBonus ? Number(bonus) : 0, advantage, disadvantage };
+  const options: SaveOptions = { bonus: validBonus ? Number(bonus) : 0, advantage, disadvantage,
+    benefits: rollBenefits, eldritchMind: eldritchArmed };
   let check: ReturnType<typeof concentrationCheck> = null;
   let rage: ReturnType<typeof relentlessRage> = null;
   let offerEndurance = false;
   let invalidDamage = false;
+  /** This damage needs a concentration save with Eldritch Mind; with roll benefits off it shows the opt-in. */
+  let eldritch = false;
   const submit = async (choice: HpAction) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
+      // The opt-in travels only with the save it was offered for.
+      const base = { ...options, eldritchMind: eldritch && eldritchArmed };
       let save: SaveOptions | undefined;
-      if (offerEndurance && endure) save = { ...options, endurance: true };
-      else if (rage && attempt) save = { ...options, relentless: true };
-      else if (check?.kind === "save") save = options;
+      if (offerEndurance && endure) save = { ...base, endurance: true };
+      else if (rage && attempt) save = { ...base, relentless: true };
+      else if (check?.kind === "save") save = base;
       await commit(expected, choice, choice.kind === "damage" ? save : undefined);
       close();
     } catch (e) {
+      // A policy switch between showing and saving: the player decides again in the new mode.
+      if (e instanceof RollBenefitsError) setEldritchFor(undefined);
       setError((e as Error).message || tr("TP konnten nicht gespeichert werden.", "Couldn’t save HP."));
     } finally {
       pending.current = false;
@@ -87,6 +100,11 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
             `After damage: ${after.currentHp ?? hp} HP · ${after.tempHp ?? expected.tempHp ?? 0} temporary.`);
     } catch (e) { invalidDamage = true; preview = (e as Error).message; }
   }
+  eldritch = check?.kind === "save" && check.eldritchMind;
+  // A changed policy, campaign or check drops the opt-in (adjusting state during render), so it never returns on its own.
+  if (eldritchFor !== undefined && !busy && (eldritchFor !== eldritchKey || !eldritch)) setEldritchFor(undefined);
+  const eldritchOn = eldritch && (rollBenefits === "auto" || eldritchArmed);
+  const eldritchLabel = term("Eldritch Mind", rules.id);
   const save = check?.kind === "save" ? check : attempt ? rage : null;
   return (
     <div className="sh-sheet-backdrop" onClick={dismiss}>
@@ -108,7 +126,7 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
             </label>
           </>}
         <input type="number" inputMode="numeric" min={0} step={1} autoFocus={hp > 0} value={amount} placeholder={tr("Betrag", "Amount")}
-          aria-label={tr("Betrag", "Amount")} disabled={busy} onChange={e => { setAmount(e.target.value); setSurvival(null); }} />
+          aria-label={tr("Betrag", "Amount")} disabled={busy} onChange={e => { setAmount(e.target.value); setSurvival(null); setEldritchFor(undefined); }} />
         {amount && !valid ? <p className="sh-error">{tr("Nur ganze Zahlen ab 0.", "Enter a whole number of 0 or more.")}</p>
           : preview && <p className="sh-hp-preview" aria-live="polite">{preview}</p>}
         {offerEndurance && <section className="sh-focus-check" aria-label={enduranceLabel}>
@@ -139,7 +157,17 @@ export function HitPointDialog({ current, rules, close, commit }: Props) {
           {save && <>
             <p aria-live="polite">{term("CON")} {save.bonus >= 0 ? "+" : ""}{save.bonus}{!rage && tr(" · SG ", " · DC ") + save.dc}
               {save.mode === "adv" ? tr(" · Vorteil", " · Advantage") : save.mode === "dis" ? tr(" · Nachteil", " · Disadvantage") : tr(" · Normal", " · Normal")}
-              {check?.kind === "save" && check.eldritchMind && " · " + term("Eldritch Mind", rules.id)}</p>
+              {eldritchOn && " · " + eldritchLabel}</p>
+            {eldritch && (rollBenefits === "auto"
+              ? <small data-testid="eldritch-mind-mode" data-mode="auto">{eldritchLabel} · {tr("Vorteil automatisch.", "Advantage applies automatically.")}</small>
+              : <div data-testid="eldritch-mind-mode" data-mode="manual">
+                <label className="sh-hp-critical">
+                  <input type="checkbox" data-testid="manual-eldritch-mind" checked={eldritchArmed} disabled={busy}
+                    onChange={e => setEldritchFor(e.target.checked ? eldritchKey : undefined)} />
+                  {eldritchLabel} · {tr("Vorteil auf diesen Konzentrationswurf", "Advantage on this Concentration save")}
+                </label>
+                <small>{tr("Wurfvorteile der Kampagne sind aus. Gilt nur für diesen Schaden.", "Campaign roll benefits are off. Applies to this damage only.")}</small>
+              </div>)}
             <div className="sh-focus-options">
               <label className="sh-temp-edit">{tr("Situativer Bonus", "Situational bonus")}
                 <input type="number" step={1} min={-99} max={99} placeholder="0" value={bonus}
