@@ -77,7 +77,7 @@ import { claimHpChange, resolveHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
-import { handsSelfEffect, healingButtonLabel, healingManualNote, windManualDetail, wholenessManualDetail } from "./healingControls";
+import { handsSelfEffect, healingButtonLabel, healingManualNote, metabolismChoice, metabolismManualDetail, windManualDetail, wholenessManualDetail } from "./healingControls";
 import {
   isStalePolicy, offerManualNote, rushManualDetail, staleReplacementDetail, tempHpActionLabel, tempHpManualNote,
   tirelessFormula, tirelessManualDetail,
@@ -358,7 +358,8 @@ function CharacterSheet() {
   // stale: why the previous choice was dropped (campaign temporary HP mode changed); does not block a new one.
   const [rushFor, setRushFor] = useState<{ id: string; sheet: Sheet; stale?: string }>();
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
-  const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
+  // stale: why the previous choice was dropped (campaign healing mode changed); does not block a new one.
+  const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number; stale?: string }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
   // round remounts the dialog after a stale healing mode; stale carries the reason.
   const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet; round?: number; stale?: string }>();
@@ -2102,10 +2103,13 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const applyMonk = async (kind: MonkChoice["kind"]) => {
     const pool = openingMonk;
     if (!canEdit || !pool || !monkFor || recoveryBusy.current || castError
-      || !(kind === "perfect" ? pool.perfect : pool.metabolism)) return;
+      || !(kind === "perfect" ? pool.perfect : pool.metabolism) || (kind === "metabolism" && !healingLoaded)) return;
     const source = monkFor.sheet;
-    const result = kind === "metabolism" ? rollDice("1d" + pool.die + "+" + pool.level) : undefined;
-    const choice: MonkChoice = result ? { kind: "metabolism", rolled: result.rolls[0].value } : { kind: "perfect" };
+    // Uncanny Metabolism follows the campaign healing switch: manual restores Focus and marks the use
+    // without a die (rolled: null). Perfect Focus / Perfect Self never heal and ignore the switch.
+    const autoHeal = healingAuto;
+    const result = kind === "metabolism" && autoHeal ? rollDice("1d" + pool.die + "+" + pool.level) : undefined;
+    const choice: MonkChoice = kind === "perfect" ? { kind: "perfect" } : metabolismChoice(autoHeal, () => result!.rolls[0].value);
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     try {
@@ -2117,7 +2121,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setRageFor(prev => prev?.id === channelId && prev.sheet === source
         ? { ...prev, sheet: { ...source, ...changes } } : prev);
       setMonkFor(undefined);
-      if (result) {
+      if (kind === "metabolism" && !result) {
+        showToast({ label: noticeRule(METABOLISM_KEY), detail: metabolismManualDetail(pool.spent, pool.die, pool.level) });
+      } else if (result) {
         const healed = (changes.currentHp ?? source.currentHp) - source.currentHp;
         const label = METABOLISM_KEY;
         announce(result, label, "hp");
@@ -2127,7 +2133,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         showToast({ label: pool.old ? noticeRule("Perfect Self") : noticeRule("Perfect Focus"), detail: defer(monkGain, pool.perfect, pool.old) });
       }
     } catch (e) {
-      setCastError((e as Error).message || tr("Erholung nicht verfügbar.", "Recovery unavailable."));
+      // HealingPolicyError: the campaign healing mode changed under the dialog and nothing was saved.
+      // Reopen on the current sheet in the current mode with the reason; the initiative stays shown.
+      if ((e as { stale?: unknown }).stale === true) {
+        setMonkFor({ id: channelId, sheet: c, initiative: monkFor.initiative, stale: (e as Error).message });
+      } else setCastError((e as Error).message || tr("Erholung nicht verfügbar.", "Recovery unavailable."));
     } finally {
       recoveryBusy.current = false;
       setClaimingRecovery(false);
@@ -4230,6 +4240,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
 
       {openingMonk && monkFor && canEdit && (
         <MonkInitiativeDialog pool={openingMonk} initiative={monkFor.initiative} busy={claimingRecovery}
+          autoHeal={healingAuto} loaded={healingLoaded} stale={monkFor.stale}
           error={castError} close={() => { setCastError(""); setMonkFor(undefined); }} choose={kind => void applyMonk(kind)} />
       )}
 
