@@ -872,8 +872,8 @@ const summaries = new Map<string, [de: string, en: string]>([
     "Origin feat: Learn two cantrips and one 1st-level spell from the same list.",
   ]],
   ["Origin Feat: Waffenschaden einmal pro Zug zweimal würfeln.", [
-    "Herkunftstalent: Würfle einmal pro Zug den Waffenschaden zweimal und wähle das bessere Ergebnis.",
-    "Origin feat: Once per turn, roll your weapon’s damage dice twice and use the better result.",
+    "Herkunftstalent: Einmal pro Zug kannst du bei einem Treffer die Schadenswürfel der Waffe zweimal werfen und einen der beiden Würfe wählen.",
+    "Origin feat: Once per turn when you hit, you can roll the weapon’s damage dice twice and use either result.",
   ]],
   ["Origin Feat: drei Skills oder Tools nach Wahl.", [
     "Herkunftstalent: Wähle drei Fertigkeiten oder Werkzeuge, in denen du Übung erhältst.",
@@ -893,9 +893,9 @@ const summaries = new Map<string, [de: string, en: string]>([
     "Wähle zwei Zaubertricks und einen Zauber des 1. Grades aus der Zauberliste der Kleriker, Druiden oder Magier.",
     "Choose two cantrips and one 1st-level spell from the Cleric, Druid or Wizard spell list.",
   ]],
-  ["Einmal pro Zug den Waffenschaden zweimal würfeln und das bessere Ergebnis nehmen.", [
-    "Würfle einmal pro Zug den Waffenschaden zweimal und wähle das bessere Ergebnis.",
-    "Once per turn, roll your weapon’s damage dice twice and use the better result.",
+  ["Einmal pro Zug die Schadenswürfel der Waffe zweimal werfen und ein Ergebnis wählen.", [
+    "Einmal pro Zug kannst du bei einem Treffer die Schadenswürfel der Waffe zweimal werfen und einen der beiden Würfe wählen.",
+    "Once per turn when you hit, you can roll the weapon’s damage dice twice and use either result.",
   ]],
   ["Proficiency in drei Skills oder Werkzeugen deiner Wahl.", [
     "Du erhältst Übung in drei Fertigkeiten oder Werkzeugen deiner Wahl.",
