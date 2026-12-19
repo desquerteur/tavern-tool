@@ -1,5 +1,6 @@
 // Pure engine for area damage spells in the initiative tracker (campaign automation area "damage").
-// The DM picks the targets explicitly; nothing is inferred from a map. One damage roll counts for
+// The DM picks the targets explicitly; nothing is inferred from a map (cones, cubes, lines and
+// spheres are shown as text only; Thunderwave's push is shown, never moved). One damage roll counts for
 // the whole group, every target makes its own saving throw, and the DM can override each outcome.
 // It rolls and computes only: it never writes HP, never expends spell slots (players do that on
 // their sheets) and never adds conditions. The caller applies all hits in one atomic batch.
@@ -14,26 +15,37 @@ import type { Modifier, Rng } from "./spellDamage";
 
 export type { Modifier, Rng } from "./spellDamage";
 
+export type AreaSave = "Dexterity" | "Constitution";
+export type AreaShape = "sphere20" | "line100x5" | "cone15" | "cube15" | "cone60";
+
 export interface AreaSpell {
   name: string;
   level: number;
-  save: "Dexterity";
+  save: AreaSave;
   dice: number;
   sides: number;
   type: string;          // SRD damage type, English
   perSlot: number;       // extra dice per slot level above `level`
   /** Shape for display only; targets are always the DM's explicit choice. */
-  area: "sphere20" | "line100x5";
+  area: AreaShape;
+  /** Feet a creature is pushed away on a failed save (Thunderwave). Shown only; nothing is moved. */
+  failPush?: number;
 }
 
 const fireball: AreaSpell = { name: "Fireball", level: 3, save: "Dexterity", dice: 8, sides: 6, type: "fire", perSlot: 1, area: "sphere20" };
 const lightningBolt: AreaSpell = { name: "Lightning Bolt", level: 3, save: "Dexterity", dice: 8, sides: 6, type: "lightning", perSlot: 1, area: "line100x5" };
+const burningHands: AreaSpell = { name: "Burning Hands", level: 1, save: "Dexterity", dice: 3, sides: 6, type: "fire", perSlot: 1, area: "cone15" };
+const thunderwave: AreaSpell = { name: "Thunderwave", level: 1, save: "Constitution", dice: 2, sides: 8, type: "thunder", perSlot: 1, area: "cube15", failPush: 10 };
+const coneOfCold: AreaSpell = { name: "Cone of Cold", level: 5, save: "Constitution", dice: 8, sides: 8, type: "cold", perSlot: 1, area: "cone60" };
 
-/** SRD 5.1 pp. 241 (Fireball) and 255 (Lightning Bolt); SRD 5.2.1 spell chapter. The numbers agree
- *  in both editions; the entries stay per ruleset so an edition difference can't be copied across. */
+/** SRD 5.1 spell chapter (Fireball p. 241, Lightning Bolt p. 255, Burning Hands, Thunderwave, Cone of
+ *  Cold) and SRD 5.2.1 spell chapter. The numbers agree in both editions; the entries stay
+ *  per ruleset so an edition difference can't be copied across. Fireball stays first: it is the
+ *  panel's default. */
+const ALL = [fireball, lightningBolt, burningHands, thunderwave, coneOfCold];
 export const AREA_SPELLS: Readonly<Record<Ruleset, readonly AreaSpell[]>> = {
-  "5e-2014": [fireball, lightningBolt],
-  "5e-2024": [{ ...fireball }, { ...lightningBolt }],
+  "5e-2014": ALL,
+  "5e-2024": ALL.map(s => ({ ...s })),
 };
 
 export const areaSpell = (ruleset: Ruleset, name: string) => AREA_SPELLS[ruleset].find(s => s.name === name);
@@ -47,11 +59,14 @@ export function areaDice(spell: AreaSpell, slotLevel: number | undefined): numbe
   return spell.dice + spell.perSlot * (slotLevel - spell.level);
 }
 
+/** The slot levels the spell can be cast with: its own level up to 9. */
+export const slotLevels = (spell: AreaSpell) => Array.from({ length: 10 - spell.level }, (_, i) => spell.level + i);
+
 export type SaveMode = "normal" | "advantage" | "disadvantage";
 export type SaveOutcome = "fail" | "success";
 
 export interface SaveSuggestion {
-  /** The Dexterity save fails automatically (no roll). */
+  /** The save fails automatically (no roll). Only for Dexterity saves. */
   autoFail: boolean;
   failCondition?: string;
   mode: SaveMode;
@@ -62,20 +77,23 @@ export interface SaveSuggestion {
 
 const AUTO_FAIL_ORDER = ["Paralyzed", "Petrified", "Stunned", "Unconscious"];
 
-/** What a target's tracked conditions suggest for a Dexterity save (SRD 5.1 / 5.2.1 conditions):
- *  Paralyzed, Petrified, Stunned and Unconscious fail it automatically (conditionPlay "failStrDex"),
- *  Petrified gives Resistance to all damage ("resistAll"), Restrained gives Disadvantage on
- *  Dexterity saves. Only suggestions; the DM can override each. Off: nothing is suggested. */
-export function saveSuggestion(conditions: readonly string[], ruleset: Ruleset, enabled: boolean): SaveSuggestion {
+/** What a target's tracked conditions suggest for the spell's save (SRD 5.1 / 5.2.1 conditions).
+ *  Dexterity: Paralyzed, Petrified, Stunned and Unconscious fail it automatically (conditionPlay
+ *  "failStrDex"), Restrained gives Disadvantage. Constitution: none of these apply. Any save:
+ *  Petrified gives Resistance to all damage ("resistAll"). Only suggestions; the DM can override
+ *  each. Off: nothing is suggested. */
+export function saveSuggestion(conditions: readonly string[], ruleset: Ruleset, enabled: boolean,
+  save: AreaSave = "Dexterity"): SaveSuggestion {
   const out: SaveSuggestion = { autoFail: false, mode: "normal", modifier: "none" };
   if (!enabled) return out;
   const effects = conditionEffects([...conditions], ruleset);
-  if (effects.includes("failStrDex")) {
+  const dex = save === "Dexterity";
+  if (dex && effects.includes("failStrDex")) {
     out.autoFail = true;
     const c = AUTO_FAIL_ORDER.find(x => conditions.includes(x));
     if (c) out.failCondition = c;
   }
-  if (conditions.includes("Restrained")) {
+  if (dex && conditions.includes("Restrained")) {
     out.mode = "disadvantage";
     out.modeCondition = "Restrained";
   }
@@ -88,7 +106,7 @@ export function saveSuggestion(conditions: readonly string[], ruleset: Ruleset, 
 
 export interface AreaTargetInput {
   id: string;
-  /** Dexterity save bonus; without it the DM decides the save. */
+  /** Save bonus for the spell's ability; without it the DM decides the save. */
   bonus?: number;
   mode?: SaveMode;
   /** The save fails automatically (explicit DM choice, usually from saveSuggestion). */
@@ -125,7 +143,7 @@ export interface AreaCast {
 
 const MODES: readonly SaveMode[] = ["normal", "advantage", "disadvantage"];
 
-/** Rolls the damage once for the group, then one Dexterity save per target, in target order.
+/** Rolls the damage once for the group, then one saving throw (the spell's ability) per target, in target order.
  *  Invalid explicit input throws a short code (slot-level, save-dc, no-targets, duplicate-target,
  *  save-bonus, save-mode) instead of guessing. */
 export function castAreaSpell(input: AreaCastInput, rng: Rng): AreaCast {

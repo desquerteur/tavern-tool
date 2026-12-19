@@ -1,10 +1,11 @@
-// DM panel for area damage spells (Fireball, Lightning Bolt) in the initiative tracker, campaign
-// automation area "damage". The DM ticks the targets explicitly – nothing is inferred from a map.
-// The pure engine in src/lib/areaDamage.ts rolls the damage once for the whole group and one
-// Dexterity save per target; the DM can override every outcome and damage adjustment. All hits go
-// out in one atomic onApply batch on an explicit click. Spell slots stay on the players' sheets;
-// with condition automation on, known conditions preset automatic failure, Disadvantage and
-// Resistance. See style.md.
+// DM panel for area damage spells (Fireball, Lightning Bolt, Burning Hands, Thunderwave, Cone of Cold)
+// in the initiative tracker, campaign automation area "damage". The DM ticks the targets explicitly –
+// nothing is inferred from a map. The pure engine in src/lib/areaDamage.ts rolls the damage once for
+// the whole group and one save per target (Dexterity or Constitution, as the spell says); the DM can
+// override every outcome and damage adjustment. All hits go out in one atomic onApply batch on an
+// explicit click. Spell slots stay on the players' sheets;
+// with condition automation on, known conditions preset automatic failure and Disadvantage (Dexterity
+// saves only) and Resistance (any save). Thunderwave's push is shown, never moved. See style.md.
 import { useRef, useState } from "react";
 import { tr, formatLocale } from "../i18n/locale";
 import { term } from "../i18n/terms";
@@ -14,8 +15,8 @@ import { emitRoll } from "../lib/rollEvents";
 import type { Combatant } from "../lib/types";
 import type { Ruleset } from "../rules/types";
 import {
-  AREA_SPELLS, areaDamageRollResult, castAreaSpell, planApply, resolveArea, saveRollResults, saveSuggestion,
-  type ApplyPlan, type AreaCast, type AreaRow, type Hit, type Modifier, type SaveMode, type SaveOutcome, type SaveSuggestion,
+  AREA_SPELLS, areaDamageRollResult, castAreaSpell, planApply, resolveArea, saveRollResults, saveSuggestion, slotLevels,
+  type ApplyPlan, type AreaShape, type AreaCast, type AreaRow, type Hit, type Modifier, type SaveMode, type SaveOutcome, type SaveSuggestion,
   type TargetChoice,
 } from "../lib/areaDamage";
 import "./AreaDamagePanel.css";
@@ -51,9 +52,14 @@ const modifierLabel = (m: Modifier) => m === "resistant" ? tr("Resistenz (halbie
   : m === "vulnerable" ? tr("Anfälligkeit (doppelt)", "Vulnerability (double)")
   : m === "immune" ? tr("Immunität (kein Schaden)", "Immunity (no damage)") : tr("keine", "none");
 
-const areaText = (area: "sphere20" | "line100x5") => area === "sphere20"
-  ? tr("Kugel mit 6 m (20 ft) Radius", "20-foot-radius Sphere")
-  : tr("Linie, 30 m (100 ft) lang und 1,5 m (5 ft) breit", "100-foot-long, 5-foot-wide Line");
+const areaText = (area: AreaShape) => area === "sphere20" ? tr("Kugel mit 6 m (20 ft) Radius", "20-foot-radius Sphere")
+  : area === "line100x5" ? tr("Linie, 30 m (100 ft) lang und 1,5 m (5 ft) breit", "100-foot-long, 5-foot-wide Line")
+  : area === "cone15" ? tr("Kegel von 4,5 m (15 ft), von dir ausgehend", "15-foot Cone from the caster")
+  : area === "cube15" ? tr("Würfel mit 4,5 m (15 ft) Kantenlänge, von dir ausgehend", "15-foot Cube from the caster")
+  : tr("Kegel von 18 m (60 ft), von dir ausgehend", "60-foot Cone from the caster");
+
+/** Feet to the metres the German SRD uses (5 ft = 1,5 m). */
+const metres = (feet: number) => (feet * 0.3).toLocaleString("de-DE", { maximumFractionDigits: 1 });
 
 const errorText = (code: string) => code === "slot-level" ? tr("Bitte den verbrauchten Zauberplatz wählen.", "Choose the expended spell slot.")
   : code === "save-dc" ? tr("Bitte den Zauberrettungswurf-SG (1–40) eingeben.", "Enter the spell save DC (1–40).")
@@ -82,13 +88,23 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
 
   const n = (v: number) => v.toLocaleString(formatLocale());
   const byId = new Map(combatants.map(c => [c.id, c]));
-  const suggestion = (c: Combatant) => saveSuggestion(c.conditions, ruleset, conditionsEnabled);
+  const suggestion = (c: Combatant) => saveSuggestion(c.conditions, ruleset, conditionsEnabled, spell.save);
   const modeOf = (c: Combatant) => Object.hasOwn(manualMode, c.id) ? manualMode[c.id] : suggestion(c).mode;
   const failOf = (c: Combatant) => Object.hasOwn(manualFail, c.id) ? manualFail[c.id] : suggestion(c).autoFail;
   const busy = applyState?.state === "pending";
   const label = spellName(spell.name, ruleset);
   const typeLabel = (type: string) => term(type[0].toUpperCase() + type.slice(1), ruleset);
-  const saveLabel = term("Dexterity", ruleset);
+  const saveLabel = term(spell.save, ruleset);
+
+  const pickSpell = (name: string) => {
+    const next = spells.find(s => s.name === name) ?? spells[0];
+    setSpellKey(next.name);
+    setShown(undefined);
+    // A slot below the new spell's level can't cast it; the DM chooses again.
+    setSlot(s => { const l = num(s); return l !== undefined && l < next.level ? "" : s; });
+    // Presets and manual save choices belong to one ability: no Dexterity choice carries into a Constitution save.
+    if (next.save !== spell.save) { setManualMode({}); setManualFail({}); }
+  };
 
   const toggle = (id: string, on: boolean) =>
     setPicked(p => (on ? (p.includes(id) ? p : [...p, id]) : p.filter(x => x !== id)));
@@ -160,14 +176,14 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
         <div className="add-form">
           <label className="half">{tr("Zauber", "Spell")}
             <select data-testid="area-spell" value={spell.name} disabled={busy}
-              onChange={e => { setSpellKey(e.target.value); setShown(undefined); }}>
+              onChange={e => pickSpell(e.target.value)}>
               {spells.map(s => <option key={s.name} value={s.name}>{spellName(s.name, ruleset)}</option>)}
             </select>
           </label>
           <label className="half">{tr("Verbrauchter Zauberplatz", "Expended slot")}
             <select data-testid="area-slot" value={slot} disabled={busy} onChange={e => setSlot(e.target.value)} required>
               <option value="">{tr("Grad wählen", "Choose level")}</option>
-              {Array.from({ length: 10 - spell.level }, (_, i) => spell.level + i).map(l =>
+              {slotLevels(spell).map(l =>
                 <option key={l} value={l}>{tr(`Grad ${l}`, `Level ${l}`)}</option>)}
             </select>
           </label>
@@ -178,6 +194,9 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
           <p className="area-damage-note wide">
             {tr(`${label}: ${areaText(spell.area)}. Kreuze die Kreaturen im Bereich selbst an – Karten werden nicht ausgewertet.`,
               `${label}: ${areaText(spell.area)}. Tick the creatures in the area yourself – maps are not read.`)}
+            {spell.failPush !== undefined && <span data-testid="area-push-note">{" "}{tr(
+              `Bei misslungenem Rettungswurf wird eine Kreatur ${metres(spell.failPush)} m (${spell.failPush} ft) von dir weggestoßen – verschiebe sie selbst.`,
+              `On a failed save a creature is pushed ${spell.failPush} feet away from the caster – move it yourself.`)}</span>}
           </p>
 
           <fieldset className="area-damage-targets wide" disabled={busy}>
@@ -217,9 +236,9 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
                       {(sug.failCondition || sug.modeCondition || sug.resistCondition) && (
                         <small className="muted area-damage-reason">
                           {[sug.failCondition && tr(`${term(sug.failCondition, ruleset)}: ${saveLabel}-Rettungswurf scheitert automatisch`,
-                              `${sug.failCondition}: fails Dexterity saves automatically`),
+                              `${sug.failCondition}: fails ${spell.save} saves automatically`),
                             sug.modeCondition && tr(`${term(sug.modeCondition, ruleset)}: Nachteil bei ${saveLabel}-Rettungswürfen`,
-                              `${sug.modeCondition}: Disadvantage on Dexterity saves`),
+                              `${sug.modeCondition}: Disadvantage on ${spell.save} saves`),
                             sug.resistCondition && tr(`${term(sug.resistCondition, ruleset)}: Resistenz gegen jeden Schaden`,
                               `${sug.resistCondition}: Resistance to all damage`),
                           ].filter(Boolean).join(" · ")}
@@ -280,6 +299,11 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
                       </select>
                     </div>
                     {row.overridden && <small className="muted">{tr("Ergebnis manuell geändert", "Outcome changed manually")}</small>}
+                    {row.outcome === "fail" && shown.cast.spell.failPush !== undefined && (
+                      <small className="muted" data-testid={`area-push-${row.id}`}>{tr(
+                        `Weggestoßen: ${metres(shown.cast.spell.failPush)} m (${shown.cast.spell.failPush} ft) – bitte selbst verschieben`,
+                        `Pushed ${shown.cast.spell.failPush} feet away – move it yourself`)}</small>
+                    )}
                     {shown.suggestions[row.id]?.modifier !== "none" && row.modifier !== shown.suggestions[row.id]?.modifier && (
                       <small className="muted">{tr("Anpassung manuell geändert", "Adjustment changed manually")}</small>
                     )}

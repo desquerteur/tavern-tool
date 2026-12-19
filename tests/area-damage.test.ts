@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   AREA_SPELLS, areaSpell, areaDice, saveSuggestion, castAreaSpell, areaAmount, resolveArea, areaHits,
-  saveRollResults, areaDamageRollResult, planApply, type Rng,
+  saveRollResults, areaDamageRollResult, planApply, slotLevels, type Rng,
 } from "../src/lib/areaDamage.ts";
 
 /** Deterministic dice: a d20 shows the next value of `d20s` (cycling), every damage die shows `dmg`. */
@@ -15,9 +15,16 @@ const load = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta
   { name: string; level: number; description: string; higherLevels?: string; save?: string }[];
 const SRD = { "5e-2014": load("../src/data/srd51/spells.json"), "5e-2024": load("../src/data/spells.json") } as const;
 
-test("Fireball and Lightning Bolt match the repository's open SRD text in both rulesets", () => {
+test("every area spell matches the repository's open SRD text in both rulesets", () => {
+  // Fireball stays first: it is the panel's default spell.
+  const names = ["Fireball", "Lightning Bolt", "Burning Hands", "Thunderwave", "Cone of Cold"];
+  const shapes: Record<string, [string, ...string[]]> = {
+    "Fireball": ["sphere20", "20-foot-radius sphere"],
+    "Lightning Bolt": ["line100x5", "line 100 feet long and 5 feet wide", "100-foot-long, 5-foot-wide line"],
+    "Burning Hands": ["cone15", "15-foot cone"], "Thunderwave": ["cube15", "15-foot cube"], "Cone of Cold": ["cone60", "60-foot cone"],
+  };
   for (const ruleset of ["5e-2014", "5e-2024"] as const) {
-    assert.deepEqual(AREA_SPELLS[ruleset].map(s => s.name), ["Fireball", "Lightning Bolt"]);
+    assert.deepEqual(AREA_SPELLS[ruleset].map(s => s.name), names);
     for (const s of AREA_SPELLS[ruleset]) {
       const src = SRD[ruleset].find(x => x.name === s.name);
       assert.ok(src, `${ruleset} ${s.name}`);
@@ -25,11 +32,23 @@ test("Fireball and Lightning Bolt match the repository's open SRD text in both r
       assert.equal(src.save, s.save);
       const text = src.description.toLowerCase();
       assert.ok(text.includes(`${s.dice}d${s.sides} ${s.type}`), `${ruleset} ${s.name} damage`);
-      assert.ok(text.includes("dexterity saving throw"), `${ruleset} ${s.name} save`);
+      assert.ok(text.includes(`${s.save.toLowerCase()} saving throw`), `${ruleset} ${s.name} save`);
       assert.ok(text.includes("half as much damage"), `${ruleset} ${s.name} half`);
       assert.ok((src.higherLevels ?? "").toLowerCase().includes(`${s.perSlot}d${s.sides} for each`), `${ruleset} ${s.name} scaling`);
+      assert.equal(s.area, shapes[s.name][0], `${ruleset} ${s.name} shape`);
+      assert.ok(shapes[s.name].slice(1).some(x => text.includes(x)), `${ruleset} ${s.name} shape text`);
+      // Only Thunderwave pushes, and only on a failed save; the panel says so but moves nothing.
+      assert.equal(s.failPush, s.name === "Thunderwave" ? 10 : undefined, `${ruleset} ${s.name} push`);
+      if (s.failPush) assert.ok(text.includes(`pushed ${s.failPush} feet away`), `${ruleset} ${s.name} push text`);
     }
   }
+  assert.deepEqual(AREA_SPELLS["5e-2014"].map(s => [s.name, s.level, s.save, `${s.dice}d${s.sides}`, s.type, s.perSlot]), [
+    ["Fireball", 3, "Dexterity", "8d6", "fire", 1], ["Lightning Bolt", 3, "Dexterity", "8d6", "lightning", 1],
+    ["Burning Hands", 1, "Dexterity", "3d6", "fire", 1], ["Thunderwave", 1, "Constitution", "2d8", "thunder", 1],
+    ["Cone of Cold", 5, "Constitution", "8d8", "cold", 1],
+  ]);
+  // The rulesets keep their own objects so an edition difference can't leak across.
+  for (const name of names) assert.notEqual(areaSpell("5e-2014", name), areaSpell("5e-2024", name));
   assert.equal(areaSpell("5e-2014", "Fireball")!.type, "fire");
   assert.equal(areaSpell("5e-2024", "Lightning Bolt")!.type, "lightning");
   assert.equal(areaSpell("5e-2024", "Fire Bolt"), undefined);
@@ -62,6 +81,61 @@ test("conditions suggest automatic failure, Disadvantage and resistance only whe
   // Condition automation off: nothing is suggested.
   assert.deepEqual(saveSuggestion(["Petrified", "Restrained"], "5e-2024", false),
     { autoFail: false, mode: "normal", modifier: "none" });
+});
+
+test("new area spells scale per slot from their own level, in both rulesets", () => {
+  for (const ruleset of ["5e-2014", "5e-2024"] as const) {
+    const hands = areaSpell(ruleset, "Burning Hands")!;
+    const wave = areaSpell(ruleset, "Thunderwave")!;
+    const cone = areaSpell(ruleset, "Cone of Cold")!;
+    assert.deepEqual([1, 2, 5, 9].map(l => areaDice(hands, l)), [3, 4, 7, 11]);
+    assert.deepEqual([1, 2, 5, 9].map(l => areaDice(wave, l)), [2, 3, 6, 10]);
+    assert.deepEqual([5, 6, 9].map(l => areaDice(cone, l)), [8, 9, 12]);
+    assert.throws(() => areaDice(hands, 0), /slot-level/);
+    assert.throws(() => areaDice(cone, 4), /slot-level/);
+    assert.throws(() => areaDice(cone, 10), /slot-level/);
+    assert.deepEqual(slotLevels(hands), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.deepEqual(slotLevels(cone), [5, 6, 7, 8, 9]);
+    assert.deepEqual(slotLevels(areaSpell(ruleset, "Fireball")!), [3, 4, 5, 6, 7, 8, 9]);
+  }
+});
+
+test("a Constitution save gets no Dexterity presets; Petrified still suggests resistance", () => {
+  for (const ruleset of ["5e-2014", "5e-2024"] as const) {
+    for (const c of ["Paralyzed", "Stunned", "Unconscious", "Restrained", "Prone", "Grappled"]) {
+      assert.deepEqual(saveSuggestion([c], ruleset, true, "Constitution"), { autoFail: false, mode: "normal", modifier: "none" }, c);
+    }
+    assert.deepEqual(saveSuggestion(["Petrified", "Restrained", "Stunned"], ruleset, true, "Constitution"),
+      { autoFail: false, mode: "normal", modifier: "resistant", resistCondition: "Petrified" });
+    assert.deepEqual(saveSuggestion(["Petrified"], ruleset, false, "Constitution"), { autoFail: false, mode: "normal", modifier: "none" });
+    // Explicit Dexterity is the same as the default.
+    assert.deepEqual(saveSuggestion(["Restrained", "Stunned"], ruleset, true, "Dexterity"),
+      saveSuggestion(["Restrained", "Stunned"], ruleset, true));
+    assert.equal(saveSuggestion(["Stunned"], ruleset, true, areaSpell(ruleset, "Burning Hands")!.save).autoFail, true);
+    assert.equal(saveSuggestion(["Stunned"], ruleset, true, areaSpell(ruleset, "Thunderwave")!.save).autoFail, false);
+    assert.equal(saveSuggestion(["Restrained"], ruleset, true, areaSpell(ruleset, "Cone of Cold")!.save).mode, "normal");
+  }
+});
+
+test("a Constitution area spell rolls its own dice once and one save per target", () => {
+  const wave = areaSpell("5e-2024", "Thunderwave")!;
+  const cast = castAreaSpell({ spell: wave, slotLevel: 3, dc: 13, targets: [
+    { id: "a", bonus: 4 },                       // 9 + 4 = 13 → success
+    { id: "b", bonus: 1, mode: "advantage" },    // 2 / 11 → 11 + 1 = 12 → fail
+  ] }, dice([9, 2, 11], 5));
+  assert.deepEqual(cast.damage, { dice: 4, sides: 8, values: [5, 5, 5, 5], total: 20 });
+  assert.deepEqual(cast.saves.map(s => s.rolled), ["success", "fail"]);
+  assert.equal(areaDamageRollResult(cast).expression, "4d8");
+  assert.deepEqual(resolveArea(cast, {}).map(r => r.amount), [10, 20]);
+  const cone = castAreaSpell({ spell: areaSpell("5e-2014", "Cone of Cold")!, slotLevel: 7, dc: 17, targets: [{ id: "x", bonus: 0 }] },
+    dice([17], 3));
+  assert.deepEqual([cone.damage.dice, cone.damage.sides, cone.damage.total, cone.saves[0].rolled], [10, 8, 30, "success"]);
+  assert.equal(resolveArea(cone, { x: { modifier: "resistant" } })[0].amount, 7);
+  const hands = castAreaSpell({ spell: areaSpell("5e-2014", "Burning Hands")!, slotLevel: 1, dc: 12, targets: [{ id: "y", bonus: 1 }] },
+    dice([4], 6));
+  assert.deepEqual([hands.damage.dice, hands.damage.sides, hands.damage.total, hands.saves[0].rolled], [3, 6, 18, "fail"]);
+  assert.throws(() => castAreaSpell({ spell: areaSpell("5e-2014", "Cone of Cold")!, slotLevel: 4, dc: 15, targets: [{ id: "x" }] },
+    dice([10], 1)), /slot-level/);
 });
 
 test("one damage roll for the whole group; a save per target with bonus, mode and automatic failure", () => {
