@@ -11,11 +11,14 @@ const admin = { idToken: "owner" };
 const face = d => (d - 0.5) / 20;
 const mind = "Eldritch Mind (Eldritch Invocation)";
 
+// Vary only roll benefits: these cases exercise Eldritch Mind on an in-app save.
+const automation = on => ({ defaultOn: true, overrides: on ? {} : { rolls: false } });
+
 async function campaign(owner, id, on) {
   // Only seed as admin; the sheet reads it as the signed-in member.
   await request("campaigns/" + id, admin, {
     ownerId: owner.localId, members: [owner.localId], memberNames: {}, name: id, level: 13,
-    createdAt: Date.now(), settings: { ruleset: "5e-2024", automation: { defaultOn: on, overrides: {} } },
+    createdAt: Date.now(), settings: { ruleset: "5e-2024", automation: automation(on) },
   });
   return id;
 }
@@ -23,7 +26,7 @@ async function campaign(owner, id, on) {
 async function benefits(id, on) {
   // Another client (the DM) flips the switch while the dialog stays open.
   await request("campaigns/" + id + "?updateMask.fieldPaths=settings.automation", admin,
-    { settings: { automation: { defaultOn: on, overrides: {} } } });
+    { settings: { automation: automation(on) } });
 }
 
 async function character(owner, id, campaignId, features = ["Pact Magic", mind]) {
@@ -195,9 +198,15 @@ async function removedMember(page, owner) {
   await page.getByTestId("campaign-unavailable").waitFor();
   const d = await dialog(page, 3);
   await mode(d, "manual");
-  await apply(page, d, [12]);
-  assert.equal(await page.evaluate(() => window.mindEvents[0].campaignId), null);
+  await d.getByTestId("concentration-success").waitFor();
+  assert(await b(d, "Damage").isDisabled());
+  await d.getByTestId("concentration-success").check();
+  await page.evaluate(() => { window.mindRandom = [0.05, 0.1]; });
+  await b(d, "Damage").click();
+  await d.waitFor({ state: "hidden" });
   await stored(owner, pact.path, 87);
+  assert.deepEqual(await page.evaluate(() => window.mindEvents), [], "no local or campaign roll for a removed member");
+  assert.deepEqual(await page.evaluate(() => window.mindRandom), [0.05, 0.1], "the removed member rolls at the table");
 }
 
 async function solo(page, owner) {

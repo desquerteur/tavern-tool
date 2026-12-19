@@ -80,7 +80,7 @@ try {
     const area = wizard.getByRole("switch", { name: "Spell slot spending" });
     await area.waitFor();
     assert.equal(await area.isChecked(), !on);
-    assert.equal(await wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch").count(), 10);
+    assert.equal(await wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch").count(), 11);
     if (on) await area.check();
     else await area.uncheck();
     assert(await wizard.getByRole("switch", { name: "Rest recovery" }).isChecked(), "only slots may change");

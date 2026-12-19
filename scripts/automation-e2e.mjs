@@ -47,10 +47,10 @@ try {
     assert.equal(await switchRolls.isChecked(), choice !== "All off");
     const areaSwitches = wizard.getByRole("group", { name: "Automation", exact: true }).getByRole("switch");
     const states = await areaSwitches.evaluateAll(nodes => nodes.map(node => node.checked));
-    assert.equal(states.length, 10);
+    assert.equal(states.length, 11);
     // New areas append after the existing ones, so older order-based checks stay valid.
     const names = await areaSwitches.evaluateAll(nodes => nodes.map(node => node.closest("label")?.querySelector("b")?.textContent));
-    assert.deepEqual(names.slice(-4), ["Rest recovery", "Spell slot spending", "Class self-healing", "Temporary HP grants"]);
+    assert.deepEqual(names.slice(-5), ["Rest recovery", "Spell slot spending", "Class self-healing", "Temporary HP grants", "Concentration saves on damage"]);
     if (choice === "rolls") await shot(dmPage, "automation", wizard.getByRole("group", { name: "Automation", exact: true }));
     assert.equal(states.filter(Boolean).length, choice === "rolls" ? 1 : choice === "All on" ? states.length : 0);
     await wizard.locator(".wiz-steps button").nth(5).click();
