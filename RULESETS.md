@@ -6,6 +6,9 @@ a conversion tool: create a new character to switch editions. Campaign creation
 and solo character creation choose the edition first; campaign builders inherit
 it. Firestore rejects mismatched attachment and edition changes, including DM
 changes. Legacy tagging is documented in ops/RULESET-MIGRATION.md.
+The older stored tag `2014` keeps the original Hunter choices and does not
+unlock revised Wizard rest exchanges or Human Versatile spell grants.
+See `scripts/legacy-edition-e2e.mjs` for pre-migration sheets.
 
 ## Coverage matrix
 
@@ -1258,7 +1261,11 @@ When conditions are enabled, spell and monster attack panels suggest roll
 modes. Confirm distance before counting close-range critical hits against
 Paralyzed or Unconscious targets. Manually check sight ranges and any
 untracked sources of advantage. A failed spell damage write can be retried
-without rolling again. Moving back and forward does not restart a turn.
+without rolling again. For spell attacks and monster hits, a change to the
+target’s AC (including Shield) requires a fresh decision before applying damage.
+The tracker checks AC again when saving. Saving throws do not depend on AC.
+An applied spell attack keeps the AC and outcome it was confirmed against.
+Moving back and forward does not restart a turn.
 Area targets are selected by the DM, not inferred from tokens. Resolve each
 Dexterity or Constitution save separately and review adjustments before applying damage.
 Switching save abilities clears typed save bonuses and overrides. Thunderwave

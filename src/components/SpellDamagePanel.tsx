@@ -53,7 +53,9 @@ export interface SpellDamagePanelProps {
 const num = (value: string) => (value.trim() === "" ? undefined : Number(value));
 
 interface Shown {
-  id: string; result: CastResult; targetId: string; casterName: string; applied: boolean;
+  id: string; result: CastResult; targetId: string; casterName: string;
+  /** Freeze the confirmed target once saved. Later AC changes affect future attacks only. */
+  appliedTarget?: Combatant;
   /** Condition suggestions at cast time, frozen with the roll. */
   reasons: SituationReason[]; suggestedModifier: Modifier;
 }
@@ -110,7 +112,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
 
   const target = combatants.find(c => c.id === targetId);
   const caster = combatants.find(c => c.id === casterId);
-  const shownTarget = shown && combatants.find(c => c.id === shown.targetId);
+  const shownTarget = shown && (shown.appliedTarget ?? combatants.find(c => c.id === shown.targetId));
   // The shown roll against the target's latest effective AC; never rerolled.
   const applyPlan = shown && spellApplyPlan(shown.result, { target: shownTarget, modifier,
     choice: choice?.id === shown.id ? choice : undefined });
@@ -155,7 +157,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
       }
       emitRoll({ result: damageRollResult(result), label: `${spell.name} · ${spell.type}`, kind: "damage",
         characterName: who, campaignId: campaignId ?? null });
-      setShown({ id: crypto.randomUUID(), result, targetId: target.id, casterName, applied: false,
+      setShown({ id: crypto.randomUUID(), result, targetId: target.id, casterName,
         reasons: situation.reasons, suggestedModifier: situation.modifier });
       setChoice(undefined);
       setModifier(situation.modifier);
@@ -170,7 +172,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
   };
 
   const apply = async () => {
-    if (!shown || !applyPlan || shown.applied || applyPlan.blocked || amount === undefined) return;
+    if (!shown || !shownTarget || !applyPlan || shown.appliedTarget || applyPlan.blocked || amount === undefined) return;
     if (applied.current.has(shown.id) || pending.current) return;
     const { id, targetId: to } = shown;
     const { guard } = applyPlan;
@@ -181,7 +183,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
     if (ok) {
       applied.current.add(id);
       // Functional update: only the cast that was applied is marked, never a newer one.
-      setShown(s => (s && s.id === id ? { ...s, applied: true } : s));
+      setShown(s => (s && s.id === id ? { ...s, appliedTarget: shownTarget } : s));
       setApplyState(s => (s?.id === id ? undefined : s));
     } else {
       setApplyState({ id, state: "failed" });
@@ -304,7 +306,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
 
         {r && shown && applyPlan && (
           <div className="spell-damage-result" aria-live="polite" data-spell-result
-            data-state={shown.applied ? "applied" : busy ? "pending" : failed ? "failed" : "open"}>
+            data-state={shown.appliedTarget ? "applied" : busy ? "pending" : failed ? "failed" : "open"}>
             <strong>{shown.casterName ? `${shown.casterName}: ` : ""}{spellName(r.spell.name, rules)}
               {r.slotLevel ? tr(` (Grad ${r.slotLevel})`, ` (level ${r.slotLevel})`) : ""} → {shownTarget?.name ?? "?"}</strong>
             {r.attack && (
@@ -327,7 +329,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
             )}
             <span>{tr("Schaden", "Damage")}: {diceText(r)} [{r.damage.values.map(n).join(", ")}] = {n(r.damage.total)} {typeLabel}
               {outcome && isCritical(r, outcome) ? tr(" (Würfel verdoppelt)", " (dice doubled)") : ""}</span>
-            {!shown.applied && applyPlan.review && shownTarget && (
+            {!shown.appliedTarget && applyPlan.review && shownTarget && (
               <p className="spell-damage-stale" role="status" data-testid="spell-reconfirm" data-spell-review data-spell-stale>
                 {tr(`RK geändert (jetzt ${acText(applyPlan.currentAc)}) – der Wurf bleibt ${n(r.attack?.total ?? 0)}, nichts wird neu gewürfelt. Ergebnis bitte neu bestätigen`,
                   `AC changed (now ${acText(applyPlan.currentAc)}) – the roll stays ${n(r.attack?.total ?? 0)}, nothing is rerolled. Confirm the outcome again`)}
@@ -335,14 +337,14 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
                   : tr(" – ohne RK entscheidest du.", " – without AC, you decide.")}
               </p>
             )}
-            {!shown.applied && !applyPlan.review && applyPlan.acChanged && (
+            {!shown.appliedTarget && !applyPlan.review && applyPlan.acChanged && (
               <small className="muted spell-damage-stale" data-spell-stale>{tr(
                 `RK seit dem Wurf geändert (${acText(applyPlan.rolledAc)} → ${acText(applyPlan.currentAc)}) – Ergebnis für die neue RK bestätigt.`,
                 `AC changed since the roll (${acText(applyPlan.rolledAc)} → ${acText(applyPlan.currentAc)}) – outcome confirmed for the new AC.`)}</small>
             )}
             <div className="spell-damage-choices" role="radiogroup" aria-label={tr("Ergebnis", "Outcome")}>
               {outcomes.map(([key, text]) => (
-                <button key={key} type="button" role="radio" aria-checked={outcome === key} disabled={shown.applied || busy}
+                <button key={key} type="button" role="radio" aria-checked={outcome === key} disabled={!!shown.appliedTarget || busy}
                   data-spell-outcome={key} data-suggested={applyPlan.suggested === key || undefined}
                   className={outcome === key ? "chip on" : "chip"}
                   onClick={() => setChoice({ id: shown.id, value: key, ac: applyPlan.currentAc })}>
@@ -351,7 +353,7 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
               ))}
             </div>
             <label>{tr("Schadensanpassung des Ziels", "Target’s damage adjustment")}
-              <select value={modifier} disabled={shown.applied || busy} onChange={e => setModifier(e.target.value as Modifier)}>
+              <select value={modifier} disabled={!!shown.appliedTarget || busy} onChange={e => setModifier(e.target.value as Modifier)}>
                 <option value="none">{tr("keine", "none")}</option>
                 <option value="resistant">{tr("Resistenz (halbiert)", "Resistance (half)")}</option>
                 <option value="vulnerable">{tr("Anfälligkeit (doppelt)", "Vulnerability (double)")}</option>
@@ -372,9 +374,9 @@ export function SpellDamagePanel({ combatants, automation, conditionsEnabled = t
               ? <small className="muted" data-spell-blocked="no-hp">{tr("Ziel hat keine TP-Werte – Schaden bitte manuell eintragen.", "Target has no HP – apply the damage manually.")}</small>
               : (
                 <button type="button" className="primary spell-damage-apply" aria-busy={busy || undefined} data-spell-apply
-                  data-blocked={shown.applied ? undefined : applyPlan.blocked}
-                  disabled={shown.applied || busy || amount === undefined || !!applyPlan.blocked} onClick={apply}>
-                  {shown.applied ? tr("✓ Angewendet", "✓ Applied")
+                  data-blocked={shown.appliedTarget ? undefined : applyPlan.blocked}
+                  disabled={!!shown.appliedTarget || busy || amount === undefined || !!applyPlan.blocked} onClick={apply}>
+                  {shown.appliedTarget ? tr("✓ Angewendet", "✓ Applied")
                     : busy ? tr("Wird angewendet…", "Applying…")
                     : amount === undefined ? tr("Ergebnis wählen", "Choose an outcome")
                     : failed ? tr(`Erneut versuchen: ${n(amount)} Schaden auf ${shownTarget.name}`, `Retry: apply ${n(amount)} damage to ${shownTarget.name}`)

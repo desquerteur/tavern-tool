@@ -759,3 +759,9 @@ rows. The result names the action, die face and outcome in text. It wraps
 anywhere on surface-2, with 8px 12px padding, 10px corners and a 4px left
 border (ok for success, muted otherwise). The action and face use font-head
 at 16px, weight 800. No change to the palette or imagery.
+
+### Spell attack review
+The attack result shows rolled and current AC separated by an arrow when they
+differ. A gold (weight 700) status asks for a fresh outcome. The suggested
+outcome is marked in words, not just color. Once confirmed, the note uses
+muted text at weight 400. These reuse the tracker’s existing palette and chips.

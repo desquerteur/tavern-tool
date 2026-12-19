@@ -497,6 +497,13 @@ try {
   assert(await boltApply.isDisabled());
   assert.equal((await trackerHp())[0], 55 - boltAmount, "the fresh Hit applies once to the latest HP");
   await fighter.locator(".hp-info").getByText(new RegExp("\\b" + (55 - boltAmount) + " / 100")).waitFor();
+  // Shield expiring later must not rewrite a completed hit or reopen its Apply button.
+  await request(encounter, dm, scoutAt(55 - boltAmount, 17));
+  await fighter.locator(".ac-shield").filter({ hasText: /17/ }).waitFor();
+  assert.equal(await boltAc.getAttribute("data-current-ac"), "22");
+  assert.equal(await chip("hit").getAttribute("aria-checked"), "true");
+  assert(await boltApply.isDisabled());
+  assert.deepEqual(await rolled(), first);
   assert.deepEqual(errors, []);
   console.log("PASS live campaign changes, one-shot choice, isolation, reload and spell Shield review");
 } finally {
