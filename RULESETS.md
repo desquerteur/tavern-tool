@@ -1056,8 +1056,8 @@ a death save or for a damage-triggered Concentration save. Neither choice
 arms the other, and neither uses the checkbox for checks and Initiative.
 The setting controls Advantage, not the saving throw DC, bonuses, or the
 effects of the result. It never changes an earlier roll.
-If a Warlock loses campaign access, Eldritch Mind saves require manual
-selection and stay out of the campaign roll log. A network error blocks
+A character who loses campaign access must resolve Concentration saves
+manually. This includes the choice to use Eldritch Mind. No roll is logged. A network error blocks
 the write instead of assuming the character was removed.
 See `scripts/defy-death-e2e.mjs` and `scripts/eldritch-mind-e2e.mjs`.
 
@@ -1217,6 +1217,12 @@ sources cancel. Natural 1 and 20 do not override the total. HP and spell
 loss commit together; only a committed roll goes to the normal save log.
 A changed spell, recast count or save input requires reopening the dialog.
 
+With **Concentration saves on damage** off, the sheet still shows the DC,
+bonus and roll mode. Neither outcome is preselected. Changing damage,
+modifiers or policy invalidates a pending choice. The manual result and
+damage commit together. This does not add a save when none is required
+or change Relentless Rage. See `scripts/concentration-policy-e2e.mjs`.
+
 HP corrections, healing and setting temporary HP do not trigger checks.
 Resolve other causes of incapacitation, spells ending outside this dialog,
 damage prevention and special exceptions at the table. Use the spell
@@ -1319,6 +1325,7 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
 | Class self-healing | Second Wind, Wholeness of Body, self-targeted Lay on Hands and Uncanny Metabolism apply healing when spending the resource. | Spend the use or points and restore Focus for Metabolism. Roll any required dice separately and enter healing through Hit Points. HP and death saves stay unchanged until you record the healing. |
 | Temporary HP grants | Tireless rolls and Adrenaline Rush offers the proficiency bonus. Keep or replace existing temporary HP; the amounts do not stack. | Spend a use without rolling or changing temporary HP. Record the chosen amount manually. Dash is unaffected. Potion of Heroism follows Item effects. |
+| Concentration saves on damage | Sheet damage rolls the required Constitution save and ends the spell on failure. | Roll at the table and explicitly select success or failure before applying damage. No die is rolled or logged by the sheet. |
 | Spell slot spending | A sheet spell with a single payment option can spend a slot directly. The app rolls eligible Spell Recall dice. | Select and confirm a slot, including for Wild Companion. Enter your own Spell Recall d4 where eligible. Cancel to leave the spell and resources untouched. |
 
 Class self-healing does not change Tactical Mind, Lay on Hands on another

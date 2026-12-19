@@ -23,8 +23,8 @@ attribution continue to apply.
 Design decision, rollout in progress: automate every supported rule that can be
 resolved from known information. Each campaign defaults to maximum automation.
 The DM can choose all on, all off, or individual areas: roll benefits and rerolls, damage and targeting,
-conditions, reactions, monster actions, item effects, rest recovery, spell slot spending, class self-healing
-and temporary HP grants.
+conditions, reactions, monster actions, item effects, rest recovery, spell slot spending, class self-healing,
+temporary HP grants and Concentration saves on damage.
 All off includes future areas unless the DM opts back in. Movement and visibility
 are planned, not selectable yet.
 
@@ -38,6 +38,12 @@ With **Temporary HP grants** off, Tireless and Adrenaline Rush spend a use
 without changing temporary HP. Roll Tireless yourself. Choose whether to keep
 or replace existing temporary HP, never add the amounts together. Adrenaline
 Rush still grants its Dash. Potions follow **Item effects** instead.
+
+With **Concentration saves on damage** off, roll at the table using the DC
+and modifiers in the Hit Points dialog. Choose success or failure before
+applying damage. This records the HP change and whether the spell continues
+together, without creating an app roll. **Roll benefits and rerolls** controls
+Eldritch Mind separately.
 
 Under **Rest & play**, turn off **Rest recovery** to replace group updates
 with a temporary DM checklist. On a sheet, select the effects to apply;

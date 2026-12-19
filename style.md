@@ -839,3 +839,10 @@ recovery choice. In manual mode, show the Martial Arts die and Monk level
 as instructions, not a rolled result. Keep the alternative Perfect Focus
 or Perfect Self action independent of the healing setting. Use the existing
 sheet dialog typography and spacing; do not add another campaign switch.
+
+## Concentration saves on damage
+
+Use the existing campaign switch row. In the Hit Points dialog, keep the DC
+and modifiers visible above the manual outcome. Group two unselected radio
+buttons under an accessible label and reuse the critical-hit label spacing.
+Show both the outcome and its effect on the spell in text, not color alone.
