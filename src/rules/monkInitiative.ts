@@ -4,7 +4,11 @@ import { getRuleset } from "./index";
 import { projectClass } from "./multiclass";
 
 export const METABOLISM_KEY = "Uncanny Metabolism";
-export type MonkChoice = { kind: "perfect" } | { kind: "metabolism"; rolled: number };
+/**
+ * `rolled: null` is manual Uncanny Metabolism (campaign healing off or unreadable): Focus is
+ * restored and the use is marked, but no die is rolled and HP stays with the player.
+ */
+export type MonkChoice = { kind: "perfect" } | { kind: "metabolism"; rolled: number | null };
 
 /** Revised Monk Martial Arts die, shared by class and subclass healing. */
 export function martialArtsDie(level: number) {
