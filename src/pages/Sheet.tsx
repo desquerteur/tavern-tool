@@ -839,6 +839,7 @@ function CharacterSheet() {
     campaignId: isDemo || localOnly ? null : c.campaignId ?? null,
   });
   const channelId = ownerUid + "/" + id;
+  const concentrationAuto = activeArea("concentration", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
   const rollBenefits = activeArea("rolls", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
   const luck = halflingTrait(c);
   // Solo play remains opt-in. The player can always decline the optional campaign reroll.
@@ -3763,14 +3764,21 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       </div>
 
       {sheet === "hp" && canEdit && (
-        <HitPointDialog key={channelId} current={c} rules={R} rollBenefits={traitOn ? "auto" : "manual"} close={() => setSheet("")}
+        <HitPointDialog key={channelId} current={c} rules={R} concentrationAuto={concentrationAuto} rollBenefits={traitOn ? "auto" : "manual"} close={() => setSheet("")}
           commit={async (expected, action, options) => {
             if (!isDemo && !ownerUid) throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
             const result = isDemo ? resolveHpChange(c, R, action, options)
               : await claimHpChange(characterRef(ownerUid!, id), expected, R, action, options);
             if (isDemo) patch(result.patch);
             const { check, roll, relentless } = result;
-            if (result.endurance && !roll) {
+            if (result.concentrationResult) {
+              showToast({
+                label: result.concentrationResult === "success" ? notice("Konzentration gehalten", "Concentration maintained")
+                  : notice("Konzentration verloren", "Concentration lost"),
+                detail: result.endurance ? joinCopy(noticeRule(RELENTLESS_ENDURANCE_KEY), notice("1 TP · Verbraucht bis zur langen Rast", "1 HP · Expended until your long rest"))
+                  : notice("Manuell entschieden", "Resolved manually"),
+              });
+            } else if (result.endurance && !roll) {
               showToast({ label: noticeRule(RELENTLESS_ENDURANCE_KEY), detail: notice("1 TP statt 0 · Verbraucht bis zur langen Rast", "1 HP instead of 0 · Expended until your long rest") });
             }
             if (roll) {
