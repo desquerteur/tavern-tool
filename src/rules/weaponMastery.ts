@@ -7,6 +7,7 @@
 import { tr } from "../i18n/locale";
 import { mod, type Abilities } from "../lib/types";
 import type { Ruleset } from "./types";
+import { normalizeRuleset } from "./index";
 
 export type MasteryProperty = "Cleave" | "Graze" | "Nick" | "Push" | "Sap" | "Slow" | "Topple" | "Vex";
 
@@ -44,7 +45,7 @@ export const MASTERY_CLASSES = ["Barbarian", "Fighter", "Paladin", "Ranger", "Ro
 
 /** Number of weapon kinds per class and level (Weapon Mastery column / feature text); 0 = no feature. */
 export function masteryCount(ruleset: Ruleset | undefined, className: string, level: number): number {
-  if (ruleset === "5e-2014") return 0;
+  if (normalizeRuleset(ruleset) === "5e-2014") return 0;
   const l = Math.max(1, Math.min(20, Math.floor(level) || 1));
   if (className === "Fighter") return l >= 16 ? 6 : l >= 10 ? 5 : l >= 4 ? 4 : 3;
   if (className === "Barbarian") return l >= 10 ? 4 : l >= 4 ? 3 : 2;

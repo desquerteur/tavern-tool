@@ -138,7 +138,7 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     }
   }
   if (current.laterInitiates || after.laterInitiates || "features" in fields) checkLaterInitiates(current, after, "review");
-  if (after.humanOriginFeat !== undefined && (after.species !== "Human" || after.ruleset === "5e-2014"
+  if (after.humanOriginFeat !== undefined && (after.species !== "Human" || getRuleset(after) === "5e-2014"
     || humanOriginProblem(after.humanOriginFeat, after.background, after.features, after.skillProficiencies, classTools(after.className)))) throw invalidEdit();
   if (rules && ["features", "className", "level", "background", "skillProficiencies", "humanOriginFeat", "species", "expertise"].some(k => k in fields)) {
     checkSkilled(rules, current, after, "review");
@@ -193,12 +193,12 @@ export function pendingEditFields(current: Character, reviewed: PendingEdit, own
     fields.landTerrain = undefined;
   }
   if (current.landBonusCantrip
-    && !(after.ruleset === "5e-2014" && after.className === "Druid" && after.subclass === LAND_CIRCLE && after.level >= 2)) {
+    && !(getRuleset(after) === "5e-2014" && after.className === "Druid" && after.subclass === LAND_CIRCLE && after.level >= 2)) {
     fields.landBonusCantrip = undefined;
   }
   if (after.sporesPackId !== undefined && (!isSporesPackId(after.sporesPackId) || after.className !== "Druid"
     || after.subclass !== SPORES_CIRCLE || !Number.isInteger(after.level)
-    || after.level < (after.ruleset === "5e-2014" ? 2 : 3) || after.level > 20)) {
+    || after.level < (getRuleset(after) === "5e-2014" ? 2 : 3) || after.level > 20)) {
     if (Object.hasOwn(request.changes, "sporesPackId")) throw invalidEdit();
     fields.sporesPackId = undefined;
   }

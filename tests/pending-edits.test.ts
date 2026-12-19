@@ -214,3 +214,24 @@ test("rebuilds retract wings on lost eligibility or zero HP, not on unrelated or
   }
   assert.deepEqual(formRebuildFields({ ...current, usesUsed: {} }, { species: "Elf" }), {});
 });
+
+test("approving an unrelated change preserves legacy Land cantrips and level-two Spores references", () => {
+  const request = makeRequest({ skillProficiencies: ["History"] });
+  for (const ruleset of ["2014", "5e-2014"] as const) {
+    for (const fields of [
+      { subclass: LAND_CIRCLE, landBonusCantrip: "Guidance" },
+      { subclass: "Circle of Spores", sporesPackId: "testpack".padEnd(20, "1") },
+    ]) {
+      const current = makeSheet(request, { ...fields, level: 2, ruleset: ruleset as Character["ruleset"],
+        landTerrain: undefined, landRestCampaign: undefined });
+      assert.deepEqual(pendingEditFields(current, request, "player"), request.changes);
+    }
+  }
+});
+
+test("old-tagged 2014 Humans cannot receive a 2024 Versatile feat in review", () => {
+  const request = makeRequest({ humanOriginFeat: { feat: "Alert" } });
+  const current = makeSheet(request, { species: "Human", ruleset: "2014" as Character["ruleset"],
+    landTerrain: undefined, landRestCampaign: undefined });
+  assert.throws(() => pendingEditFields(current, request, "player"), /ungültige Felder/);
+});

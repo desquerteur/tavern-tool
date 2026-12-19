@@ -111,3 +111,10 @@ test("a queued rebuild drops choices the new class or level does not allow", () 
   assert.throws(() => pendingEditFields({ ...current, pendingEdit: req({ weaponMasteries: ["longbow"], className: "Barbarian" }) },
     req({ weaponMasteries: ["longbow"], className: "Barbarian" }), "u"));
 });
+
+test("old-tagged 2014 Fighters never acquire or activate revised weapon masteries", () => {
+  const sheet = { className: "Fighter", level: 5, ruleset: "2014" as Character["ruleset"], weaponMasteries: ["longsword"] };
+  assert.equal(masteryCount(sheet.ruleset, "Fighter", 5), 0);
+  assert.deepEqual(chosenMasteries(sheet), []);
+  assert.equal(validMasteries(sheet), false);
+});
