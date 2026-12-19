@@ -4,6 +4,8 @@ import { characterText } from "../i18n/characterText";
 import { useConfirm } from "../components/useConfirm";
 import { pactRecovery, pactRecoveryPatch } from "../rules/pactRecovery";
 import { claimPactRecovery } from "../lib/pactRecoveryPlay";
+import { PrivateSpellEditor } from "./PrivateSpellEditor";
+import { claimPrivateCantrip, privateSpell, savePrivateSpell, type PrivateSpell } from "../lib/privateSpells";
 import { SpellPreparation, type PreparationClass } from "./SpellPreparation";
 import { checkedDivinePreparation } from "../rules/divinePreparation";
 import { checkedPreparation } from "../rules/wizardPreparation";
@@ -206,7 +208,7 @@ const isInitiate = (source: SpellSource): source is InitiateSource => source !==
 interface SpellInfo {
   name: string; level: number; school: string; castingTime: string; range: string; components: string; material?: string;
   duration: string; concentration: boolean; ritual: boolean; description: string; higherLevels?: string;
-  damage?: string; save?: string; attack?: "melee" | "ranged"; homebrew?: boolean;
+  damage?: string; save?: string; attack?: "melee" | "ranged"; homebrew?: boolean; privateCard?: PrivateSpell;
 }
 
 function basicActions(legacy: boolean): [string, string][] {
@@ -335,6 +337,7 @@ function CharacterSheet() {
   const [initiateDraft, setInitiateDraft] = useState<Partial<MagicInitiate>>();
   const [initiateBusy, setInitiateBusy] = useState(false);
   const [initiateError, setInitiateError] = useState("");
+  const [privateDraft, setPrivateDraft] = useState<{ expected: Sheet; name: string }>();
   const [detailSource, setDetailSource] = useState<SpellSource>("class");
   const detailFeat = isInitiate(detailSource) || detailSource === "lineage";
   const [castSource, setCastSource] = useState<SpellSource>("class");
@@ -1636,19 +1639,35 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   }
 
   // ---- Spells ----
-  const hbFor = (name: string) => homebrew.find((e) => e.name === name);
+  const permittedSpells = allowHomebrew && ownSheet ? homebrew.filter((e): e is ContentEntry & { level: number } =>
+    e.level !== undefined && Number.isInteger(e.level) && e.level >= 0 && e.level <= 9) : [];
+  const hbFor = (name: string) => permittedSpells.find((e) => e.name === name);
+  const mayEditCards = canEdit && ownSheet && c.ownerId === ownerUid && c.campaignId == null;
+  const manualSpellNote = tr("Grad und Konzentration fehlen. Zauberplätze und Wirkung am Tisch klären.",
+    "Level and concentration unknown. Resolve slots and effects at the table.");
   const info = (name: string): SpellInfo | undefined => {
     const s = R.getSpell(name);
     if (s) return s;
     const e = hbFor(name);
-    if (!e) return undefined;
+    if (!e) {
+      const card = mayEditCards && spells.includes(name) && privateSpell(c, name);
+      if (!card) return undefined;
+      return {
+        ...card, privateCard: card, school: tr("Eigener Zauber", "Personal spell"), ritual: false,
+        castingTime: "", range: "", components: "", duration: "",
+        description: tr("Schaden und weitere Effekte am Tisch klären.", "Resolve damage and other effects at the table."),
+      };
+    }
     return {
-      name: e.name, level: e.level ?? 1, school: e.school ?? "", castingTime: e.info["Zeitaufwand"] ?? "", range: e.info["Reichweite"] ?? "",
+      name: e.name, level: e.level, school: e.school ?? "", castingTime: e.info["Zeitaufwand"] ?? "", range: e.info["Reichweite"] ?? "",
       components: e.info["Komponenten"] ?? "", duration: e.info["Dauer"] ?? "", concentration: /concentration/i.test(e.info["Dauer"] ?? ""),
       ritual: false, description: entryText(e), homebrew: true,
     };
   };
-  const levelOf = (name: string) => info(name)?.level ?? 1;
+  // A missing grade is neither a cantrip nor a leveled spell.
+  const levelOf = (name: string) => info(name)?.level ?? -1;
+  const resolved = (name: string) => levelOf(name) >= 0;
+  const leveled = (name: string) => levelOf(name) > 0;
   const maxSpellLevel = R.spellSlots(sourceClass.className, sourceClass.level).reduce((m, r) => Math.max(m, r.spellLevel), 0);
   const isWizard = sourceClass.className === "Wizard";
   const prepTrack = sourceClass.className === "Wizard" || sourceClass.className === "Cleric" || sourceClass.className === "Druid"
@@ -1658,14 +1677,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const savantSpells = hasEvocationSavant(sourceClass) ? Object.values(sourceClass.savantSpells ?? {}) : [];
   const spellbook = [...new Set([...spells, ...savantSpells])];
   // The legacy default still applies to ordinary entries, never to Savant additions.
-  const prepared = (sourceClass.preparedSpells ?? spells.filter((s) => levelOf(s) > 0)).filter(s => !isWizard || spellbook.includes(s));
+  const prepared = (sourceClass.preparedSpells ?? spells.filter(leveled)).filter(s => !isWizard || spellbook.includes(s));
   const styleCantrips = warriorCantrips(R.id, sourceClass);
   const blessed = sourceClass.className === "Paladin";
-  const castable = [...new Set([...spellbook.filter((s) => levelOf(s) === 0 || !isWizard || prepared.includes(s)), ...gains.prepared, ...loreSpells,
+  const castable = [...new Set([...spellbook.filter((s) => resolved(s) && (levelOf(s) === 0 || !isWizard || prepared.includes(s))), ...gains.prepared, ...loreSpells,
     ...styleCantrips, ...invocations.cantrips, ...invocations.rituals, ...(invocations.familiar ? ["Find Familiar"] : [])])];
   const pactOnly = (name: string) => legacyRules && invocations.rituals.includes(name) && !spells.includes(name);
   const chainCast = (name: string) => !legacyRules && invocations.familiar && name === "Find Familiar";
-  const potent = (s: SpellInfo, feat: boolean) => !feat && castingPower && castable.includes(s.name)
+  const potent = (s: SpellInfo, feat: boolean) => !feat && !s.privateCard && castingPower && castable.includes(s.name)
     ? potentEffect(sourceClass, castingPower, s, mod(abil.wis), c.level) : undefined;
   const spellRange = (s: SpellInfo, feat: boolean) => feat ? s.range
     : potent(s, feat)?.range ?? invocations.range(s.name, s.range);
@@ -1701,24 +1720,24 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const { count: prepMax, kind: spellCountKind } = R.spellCount(sourceClass.className, sourceClass.level, abil);
   const spellCountLabel = spellCountKind === "known" ? tr("Bekannt", "Known") : tr("Vorbereitet", "Prepared");
   const bookMax = 6 + 2 * (sourceClass.level - 1);
-  const secrets = bardSecrets(R, sourceClass.className, sourceClass.level, abil, spells, levelOf);
+  const secrets = bardSecrets(R, sourceClass.className, sourceClass.level, abil, spells.filter(resolved), levelOf);
   const cantripCount = secrets?.cantrips ?? spells.filter((s) => levelOf(s) === 0).length;
-  const leveledCount = isWizard ? prepared.length : secrets?.known ?? spells.filter((s) => levelOf(s) > 0).length;
-  const bookCount = spells.filter((s) => levelOf(s) > 0).length;
+  const leveledCount = isWizard ? prepared.filter(leveled).length : secrets?.known ?? spells.filter(leveled).length;
+  const bookCount = spells.filter(leveled).length;
   const isCaster = !!spellClass?.caster || spells.length > 0 || !!originList || origins.length > 0 || !!lineage;
   // Spell picker: during a pending level-up it works on the draft (new level, draft spell list).
   const pLevel = lvlDraft?.level ?? classLevel;
   const pGains = subclassSpellBenefits(R, c.className, pLevel, lvlDraft?.subclass ?? c.subclass, c.landTerrain, c.landBonusCantrip, spores?.spores);
   const pSpells = (lvlDraft?.spells ?? spells).filter((s) => !pGains.fixed.has(s));
-  const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter((s) => levelOf(s) > 0)) : prepared;
+  const pPrepared = lvlDraft ? (lvlDraft.preparedSpells ?? pSpells.filter(leveled)) : prepared;
   const pMaxSpellLevel = lvlDraft ? R.spellSlots(c.className, pLevel).reduce((m, r) => Math.max(m, r.spellLevel), 0) : maxSpellLevel;
   const pCantripMax = R.cantrips(c.className, pLevel) + orderExtra(orderFor(R.id, c.className, features));
   const pPrepMax = R.spellCount(c.className, pLevel, abil).count;
   const pBookMax = 6 + 2 * (pLevel - 1);
-  const pSecrets = lvlDraft ? bardSecrets(R, c.className, pLevel, abil, pSpells, levelOf) : starterCasting ? secrets : undefined;
+  const pSecrets = lvlDraft ? bardSecrets(R, c.className, pLevel, abil, pSpells.filter(resolved), levelOf) : starterCasting ? secrets : undefined;
   const pCantripCount = pSecrets?.cantrips ?? pSpells.filter((s) => levelOf(s) === 0).length;
-  const pBookCount = pSpells.filter((s) => levelOf(s) > 0).length;
-  const pLeveledCount = isWizard ? pPrepared.length : pSecrets?.known ?? pBookCount;
+  const pBookCount = pSpells.filter(leveled).length;
+  const pLeveledCount = isWizard ? pPrepared.filter(leveled).length : pSecrets?.known ?? pBookCount;
   // Adding/removing spells outside a level-up is locked for players in a DM-controlled campaign.
   const spellsLocked = editLocked && !lvlDraft;
   const spellPickFull = (name: string, level: number) => pSecrets ? !pSecrets.allows(name, level)
@@ -1729,7 +1748,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   // The 2014 Infernal Legacy grants one casting, not access through class slots.
   const lineageOnly = (source: SpellSource) => source === "lineage" && legacyTiefling;
   const slotOptions = (name: string, source: SpellSource) => {
-    if (lineageOnly(source)) return [];
+    if (lineageOnly(source) || !resolved(name)) return [];
     const l = Math.max(1, levelOf(name));
     return slots.filter((r) => r.spellLevel >= l && free(r) > 0);
   };
@@ -2335,6 +2354,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const feat = isInitiate(source) || source === "lineage";
     const mystic = source === "arcanum";
     if (!canEdit || recoveryBusy.current) return;
+    const s = info(name);
+    if (!s || (row && (s.level === 0 || row.spellLevel < s.level))) return;
+    if (s.privateCard && (source !== "class" || spend || (!row && s.level > 0))) return;
     const grant = spend === "grant" ? grantForSpell(name, source) : undefined;
     if (spend === "grant" && (row || !grant?.remaining)) return;
     if (mystic && (row || spend || !mayCastArcanum(name))) return;
@@ -2358,8 +2380,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const recall = face === undefined ? undefined : { total: face };
     const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
     const freeCast = grant ? grant.name : mystic ? arcanumKey(levelOf(name)) : spend === "patron" ? CONTACT_PATRON : spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? grantFor(source)?.key : undefined;
-    const s = info(name);
-    const lvl = s?.level ?? 1;
+    const lvl = s.level;
     const p: Partial<Sheet> = {};
     if (row && !saved) p.slotsUsed = { ...(c.slotsUsed ?? {}), [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
     if (s?.concentration) p.concentration = name;
@@ -2379,7 +2400,10 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         previousConcentration = await claimSlotCast(characterRef(ownerUid, id), c, {
           spell: name, row, shownAuto, concentration: !!s?.concentration, recall: recall?.total,
           slotsOf: sheet => sheetClasses(sheet as Sheet, R).slots,
-          allowed: source === "lineage" ? sheet => lineageSpells(sheet as Sheet).includes(name) : undefined,
+          allowed: s.privateCard ? sheet => {
+            const live = privateSpell(sheet, name);
+            return live?.level === s.level && live.concentration === s.concentration;
+          } : source === "lineage" ? sheet => lineageSpells(sheet as Sheet).includes(name) : undefined,
         });
       } catch (e) {
         if (e instanceof SlotModeError) { paidStale(name, source); return; }
@@ -2396,21 +2420,23 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         recoveryBusy.current = false;
         setClaimingRecovery(false);
       }
-    } else if (freeCast) {
+    } else if (freeCast || s.privateCard) {
       recoveryBusy.current = true;
       setClaimingRecovery(true);
       setCastError("");
       try {
         const ref = characterRef(ownerUid, id);
-        previousConcentration = (grant?.className === null ? await claimLineageCast(ref, c, name, !!s?.concentration)
+        previousConcentration = (s.privateCard ? await claimPrivateCantrip(ref, c, name)
+          : grant?.className === null ? await claimLineageCast(ref, c, name, !!s?.concentration)
           : grant ? await claimGrantedCast(ref, c, grant.className, name)
           : mystic ? await claimArcanum(ref, c, R, name) : spend === "patron"
           ? await claimContactPatron(ref, c) : spend === "recovery"
           ? await claimNaturalRecovery(ref, name, lvl, !!s?.concentration)
           : await claimMagicInitiate(ref, name, !!s?.concentration, isInitiate(source) ? source : "feat")) ?? "";
       } catch (e) {
-        const message = (e as Error).message || tr(`${resourceName(freeCast)} konnte nicht gespeichert werden.`, `Couldn’t save ${resourceName(freeCast)}.`);
-        if (mystic) showToast({ label: noticeRule(freeCast), detail: message });
+        const message = (e as Error).message || tr("Zauber konnte nicht gespeichert werden.", "Couldn’t save the spell.");
+        if (s.privateCard) showToast({ label: defer(spellLabel, name), detail: message });
+        else if (mystic && freeCast) showToast({ label: noticeRule(freeCast), detail: message });
         else setCastError(message);
         return;
       } finally {
@@ -2443,14 +2469,16 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     if (!canEdit) return;
     const s = info(name);
     const feat = isInitiate(source) || source === "lineage";
-    if ((s?.level ?? 1) === 0 || (!feat && chainCast(name))) { void castWith(name, undefined, source); return; }
+    if (!s || (s.privateCard && source !== "class")) return;
+    if (s.level === 0 || (!feat && chainCast(name))) { void castWith(name, undefined, source); return; }
     const opts = slotOptions(name, source);
     const freeCast = isInitiate(source) ? mayInitiateCast(name, source) : (source === "class" && mayRecoverCast(name)) || mayContactPatron(name, source) || !!grantForSpell(name, source)?.remaining;
     // One click spends the only usable slot only while slot spending is automatic.
     if (opts.length === 1 && !s?.ritual && !freeCast && slotsAuto) { void castWith(name, opts[0], source, undefined, { shownAuto: true }); return; }
     if (opts.length || s?.ritual || freeCast) { setCastError(""); setCastSource(source); setCastFor(name); }
   };
-  const canCast = (name: string, source: SpellSource = "class") => canEdit && (levelOf(name) === 0 || slotOptions(name, source).length > 0
+  const canCast = (name: string, source: SpellSource = "class") => canEdit && resolved(name)
+    && (source !== "class" || castable.includes(name)) && (levelOf(name) === 0 || slotOptions(name, source).length > 0
     || !!info(name)?.ritual || (isInitiate(source) ? mayInitiateCast(name, source) : (source === "class" && mayRecoverCast(name)) || mayContactPatron(name, source) || !!grantForSpell(name, source)?.remaining));
 
   const damageExpr = (s: SpellInfo, feat: boolean, source?: SpellSource) => {
@@ -2483,7 +2511,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     patch(next);
   };
   const togglePrepared = (name: string) => {
-    if (!pPrepared.includes(name) && pPrepared.length >= pPrepMax) return;
+    if (!pPrepared.includes(name) && pLeveledCount >= pPrepMax) return;
     const next = { preparedSpells: pPrepared.includes(name) ? pPrepared.filter((x) => x !== name) : [...pPrepared, name] };
     if (lvlDraft) setLvlDraft({ ...lvlDraft, ...next }); else patch(next);
   };
@@ -3103,8 +3131,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   );
 
   const spellGroups = new Map<number, string[]>();
+  const manualSpells = new Set(spellbook.filter(name => !resolved(name)));
+  const unpreparedCards = spellbook.filter(name => info(name)?.privateCard && !castable.includes(name));
   for (const s of castable) {
     const l = levelOf(s);
+    if (l < 0) { manualSpells.add(s); continue; }
     spellGroups.set(l, [...(spellGroups.get(l) ?? []), s].sort((a, b) => spellLabel(a).localeCompare(spellLabel(b), formatLocale())));
   }
   const pact = slots.find((r) => r.key === "pact");
@@ -3120,6 +3151,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const copy = si && displaySpell(si);
     const dmg = si ? damageExpr(si, feat, source) : undefined;
     const n = spellCasts[s] ?? 0;
+    const canEditCard = source === "class" && mayEditCards && spells.includes(s) && (!si || si.privateCard);
+    const summary = !si ? manualSpellNote : si.privateCard
+      ? [si.school, si.level === 0 ? tr("Zaubertrick", "Cantrip") : tr(`Grad ${si.level}`, `Level ${si.level}`),
+        si.concentration && tr("Konzentration", "Concentration")].filter(Boolean).join(" · ")
+      : `${!feat && chainCast(s) ? tr("Magie-Aktion", "Magic action") : copy?.castingTime} · ${displayRange(si, feat)}`;
     return (
       <div key={s} className={`sh-spell ${conc === s ? "conc" : ""}`} data-spell-source={source === "lineage" ? lineageId : mystic ? "mystic-arcanum" : source === "human" ? "human-initiate" : source === "feat" ? "magic-initiate" : feat ? "initiate-" + source : warrior ? "warrior-style" : undefined}>
         <button className="sh-cast" aria-label={mystic ? tr(`Mystisches Arkanum: ${spellLabel(s)} wirken`, `Mystic Arcanum: cast ${spellLabel(s)}`) : undefined}
@@ -3142,9 +3178,12 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           {grant && <small>{rule(grant.name)} · {grant.remaining ? grant.remaining + tr("× ohne Platz", "× without a slot") : tr("verbraucht", "expended")}</small>}
           {patronGrant(s, source) && <small>{tr("Schutzherrn kontaktieren ·", "Contact Patron ·")} {mayContactPatron(s, source) ? tr("1× ohne Platz", "1× without a slot") : tr("verbraucht", "expended")}</small>}
           {mystic && <small>{tr("Grad", "Level")} {levelOf(s)} · {usesUsed[arcanumKey(levelOf(s))] ? tr("verbraucht", "expended") : tr("verfügbar", "available")}</small>}
-          <small>{isInitiate(source) && (si?.level === 0 ? tr("Talent-Zaubertrick · ", "Feat cantrip · ") : tr("Immer vorbereitet · ", "Always prepared · "))}{si ? `${!feat && chainCast(s) ? tr("Magie-Aktion", "Magic action") : copy?.castingTime} · ${displayRange(si, feat)}` : tr("Kein SRD-Zauber", "Not an SRD spell")}{spellNote(s, feat) && " · " + spellNote(s, feat)}{n ? tr(` · ${n}× gewirkt`, ` · Cast ${n}×`) : ""}</small>
+          <small>{isInitiate(source) && (si?.level === 0 ? tr("Talent-Zaubertrick · ", "Feat cantrip · ") : tr("Immer vorbereitet · ", "Always prepared · "))}{summary}{spellNote(s, feat) && " · " + spellNote(s, feat)}{n ? tr(` · ${n}× gewirkt`, ` · Cast ${n}×`) : ""}</small>
         </button>
-        {si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(isInitiate(source) ? `${s} (Magic Initiate)` : s), atk, "spell", { attackSource: "spell" })}>{fmtMod(atk)}</button>
+        {canEditCard ? <button className="sh-mini" data-testid="private-spell-edit"
+          aria-label={tr(`Zauberkarte bearbeiten: ${s}`, `Edit spell card: ${s}`)}
+          onClick={() => setPrivateDraft({ expected: c, name: s })}>{si ? tr("Bearbeiten", "Edit") : tr("Einrichten", "Set up")}</button>
+          : si?.attack ? <button className="sh-roll sm" onClick={() => d20(rollLabel.spellAttack(isInitiate(source) ? `${s} (Magic Initiate)` : s), atk, "spell", { attackSource: "spell" })}>{fmtMod(atk)}</button>
           : si?.save ? <span className="sh-dc sm">{tr("SG", "DC")} {dc}<small>{rule(si.save.slice(0, 3).toUpperCase())}</small></span> : <span />}
         {dmg ? <button className="sh-roll sm dmg" onClick={() => rollExpr(rollLabel.spellDamage(s), dmg, undefined, "spell", 0)}>{dmg}</button> : <span />}
       </div>
@@ -3278,6 +3317,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           </div>
         );
       })}
+      {unpreparedCards.length > 0 && <div className="sh-level">
+        <h4 className="sh-sub">{tr("Zauberbuch · nicht vorbereitet", "Spellbook · Not prepared")}</h4>
+        {unpreparedCards.map(s => spellRow(s))}
+      </div>}
+      {manualSpells.size > 0 && <div className="sh-level">
+        <h4 className="sh-sub">{tr("Manuell wirken", "Resolve manually")}</h4>
+        {[...manualSpells].map(s => spellRow(s))}
+      </div>}
       {slots.length > 0 && <small className="muted">{tr("Angekreuzt = verbraucht. Wirken markiert den Zauberplatz automatisch.", "Checked means expended. Casting automatically checks the slot.")}</small>}
     </div>
   );
@@ -3526,6 +3573,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const legacyRebuke = lineageOnly(detailSource) && detail === "Hellish Rebuke";
   const castGrant = castFor ? grantForSpell(castFor, castSource) : undefined;
   const castInfo = castFor ? info(castFor) : undefined;
+  // Drop a stale payment dialog when a spell loses its data or becomes a cantrip.
+  if (castFor && (!castInfo || castInfo.level === 0)) setCastFor(undefined);
   const xpNext = XP_TABLE[Math.min(19, c.level)];
   const xpPrev = XP_TABLE[c.level - 1] ?? 0;
   const xpPct = c.level >= 20 ? 100 : Math.max(0, Math.min(100, ((xp - xpPrev) / (xpNext - xpPrev)) * 100));
@@ -3534,10 +3583,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const pickLevels = Array.from({ length: pMaxSpellLevel + 1 }, (_, l) => l).filter((l) => l > 0 || pCantripMax > 0);
   const q = search.trim().toLocaleLowerCase(getLocale());
   const pickable = (pSecrets?.pool ?? subclassSpellChoices(R, c.className, pGains, pSpells)).filter(s => !loreSpells.includes(s.name));
-  const hbSpells = homebrew.filter((e) => !loreSpells.includes(e.name) && !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && (e.level ?? 1) <= pMaxSpellLevel
+  const hbSpells = permittedSpells.filter((e) => !loreSpells.includes(e.name) && !pGains.prepared.has(e.name) && !pickable.some((s) => s.name === e.name) && e.level <= pMaxSpellLevel
     && `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className));
 
-  const unavailableSpells = pSpells.filter(n => !info(n) || (pSecrets
+  const personalSpells = pSpells.filter(n => info(n)?.privateCard);
+  const unavailableSpells = pSpells.filter(n => !info(n) || (!personalSpells.includes(n) && pSecrets
     && !pickable.some(s => s.name === n) && !hbSpells.some(e => e.name === n)));
 
   return (
@@ -3983,20 +4033,33 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {hbSpells.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => (
                     <div key={e.name} className="sh-pick">
                       <label className="sh-pick-main">
-                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked || (!pSpells.includes(e.name) && spellPickFull(e.name, e.level ?? 1))} onChange={() => togglePick(e.name, e.level ?? 1)} />
+                        <input type="checkbox" checked={pSpells.includes(e.name)} disabled={spellsLocked || (!pSpells.includes(e.name) && spellPickFull(e.name, e.level))} onChange={() => togglePick(e.name, e.level)} />
                         <span>{e.name}<span className="sh-badge hb">{tr("HB", "HB")}</span><small>{tr("Grad", "Level")} {e.level ?? "?"} · {e.source}</small></span>
                       </label>
                     </div>
                   ))}
                 </div>
               )}
+              {personalSpells.length > 0 && <div>
+                <h4 className="sh-sub">{tr("Eigene Zauber", "Personal spells")}</h4>
+                {personalSpells.filter(s => !q || s.toLocaleLowerCase(getLocale()).includes(q)).map(s => (
+                  <div key={s} className="sh-pick">
+                    <span className="sh-pick-main">{s}</span>
+                    {isWizard && leveled(s) && <button className={`sh-toggle sm ${pPrepared.includes(s) ? "on" : ""}`}
+                      disabled={!pPrepared.includes(s) && pLeveledCount >= pPrepMax} onClick={() => togglePrepared(s)}>
+                      {pPrepared.includes(s) ? tr("Vorbereitet", "Prepared") : tr("Vorbereiten", "Prepare")}
+                    </button>}
+                    <button className="sh-mini" disabled={spellsLocked} onClick={() => togglePick(s, levelOf(s))}>{tr("Entfernen", "Remove")}</button>
+                  </div>
+                ))}
+              </div>}
               {unavailableSpells.length > 0 && (
                 <div>
-                  <h4 className="sh-sub">{tr("Nicht mehr erlaubt", "No longer allowed")}</h4>
+                  <h4 className="sh-sub">{mayEditCards ? tr("Ohne Zauberdaten", "Missing spell data") : tr("Nicht mehr erlaubt", "No longer allowed")}</h4>
                   {unavailableSpells.map((s) => (
                     <div key={s} className="sh-pick">
                       <span className="sh-pick-main">{spellLabel(s)}</span>
-                      <button className="sh-mini" disabled={spellsLocked} onClick={() => togglePick(s, 1)}>{tr("Entfernen", "Remove")}</button>
+                      <button className="sh-mini" disabled={spellsLocked} onClick={() => togglePick(s, levelOf(s))}>{tr("Entfernen", "Remove")}</button>
                     </div>
                   ))}
                 </div>
@@ -4428,7 +4491,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         </div>
       )}
 
-      {castFor && (
+      {castFor && castInfo && castInfo.level > 0 && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>
           <div className="sh-sheet tall" role="dialog" aria-label={tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)} data-slot-mode={payAuto ? "auto" : "manual"} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)}{castFeat && " · " + resourceName(grantFor(castSource)?.key ?? "")}</h3><button className="sh-x" aria-label={tr("Schließen", "Close")} onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
@@ -4440,7 +4503,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             {!lineageOnly(castSource) && castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
             <div className="sh-slotpick">
-              {slots.filter((r) => !lineageOnly(castSource) && (castFeat || !pactOnly(castFor)) && r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
+              {slots.filter((r) => !lineageOnly(castSource) && (castFeat || !pactOnly(castFor)) && r.spellLevel >= castInfo.level).map((r) => (
                 <button key={r.key} disabled={claimingRecovery || slotsBlocked || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
                   onClick={() => payAuto ? void castWith(castFor, r, castSource, undefined, { shownAuto: true }) : pickSlot(r)}>
                   <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
@@ -4472,6 +4535,13 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         </div>
       )}
 
+      {privateDraft && mayEditCards && ownerUid && spells.includes(privateDraft.name)
+        && !R.getSpell(privateDraft.name) && !hbFor(privateDraft.name) && (
+        <PrivateSpellEditor name={privateDraft.name} initial={privateSpell(privateDraft.expected, privateDraft.name)}
+          onClose={() => setPrivateDraft(undefined)}
+          onSave={entry => savePrivateSpell(characterRef(ownerUid, id), privateDraft.expected, entry)} />
+      )}
+
       {detail && (
         <div className="sh-sheet-backdrop" onClick={() => setDetail(undefined)}>
           <div className="sh-sheet tall" role="dialog" aria-label={spellLabel(detail)} onClick={(e) => e.stopPropagation()}>
@@ -4486,7 +4556,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {detailInfo.concentration && <span className="sh-badge">{tr("K", "C")}</span>}{detailInfo.ritual && <span className="sh-badge r">{tr("R", "R")}</span>}
                   {detailInfo.homebrew && <span className="sh-badge hb">{tr("HB", "HB")}</span>}
                 </div>
-                <dl className="sh-dl">
+                {!detailInfo.privateCard && <dl className="sh-dl">
                   <dt>{tr("Zeitaufwand", "Casting Time")}</dt><dd>{detailInfo.castingTime || "–"}</dd>
                   <dt>{tr("Reichweite", "Range")}</dt><dd>{displayRange(detailSourceInfo!, detailFeat) || "–"}</dd>
                   <dt>{tr("Komponenten", "Components")}</dt><dd>{detailInfo.components || "–"}{detailInfo.material ? ` (${detailInfo.material})` : ""}</dd>
@@ -4494,7 +4564,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {detailInfo.save && <><dt>{tr("Rettungswurf", "Save")}</dt><dd>{rule(detailInfo.save)} {tr("· SG", "· DC")} {detailGrant?.dc ?? spellDc}</dd></>}
                   {detailInfo.attack && <><dt>{tr("Angriff", "Attack")}</dt><dd>{detailInfo.attack === "melee" ? tr("Nahkampf", "Melee") : tr("Fernkampf", "Ranged")} {tr("Zauberangriff", "Spell Attack")} {fmtMod(detailGrant?.atk ?? spellAtk)}</dd></>}
                   {detailInfo.damage && <><dt>{tr("Schaden", "Damage")}</dt><dd>{damageExpr(detailSourceInfo!, detailFeat, detailSource) ? [damageExpr(detailSourceInfo!, detailFeat, detailSource), ...detailInfo.damage.split(" ").slice(1).map(damageType)].join(" ") : detailInfo.damage}{spellNote(detail, detailFeat) && " · " + spellNote(detail, detailFeat)}</dd></>}
-                </dl>
+                </dl>}
                 <p className="sh-desc">{legacyRebuke && <strong>{tr("Grundzauber (Grad 1; über dein Erbe 3W10 statt 2W10): ", "Base spell (level 1; your legacy deals 3d10 instead of 2d10): ")}</strong>}{detailInfo.description}</p>
                 {!lineageOnly(detailSource) && detailInfo.higherLevels && <p className="sh-desc"><strong>{detailInfo.level === 0 ? tr("Verbesserung des Zaubertricks.", "Cantrip Upgrade.") : tr("Mit einem Zauberplatz höheren Grades.", "Using a Higher-Level Spell Slot.")}</strong> {detailInfo.higherLevels}</p>}
                 {detailSource === "arcanum" ? (
@@ -4502,9 +4572,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 ) : (detailFeat ? detailGrant?.spells ?? [] : castable).includes(detail) && canCast(detail, detailSource) && (
                   <button className="primary" onClick={() => { const n = detail; setDetail(undefined); cast(n, detailSource); }}>{tr("Wirken", "Cast")}</button>
                 )}
-                <small className="muted">{detailInfo.homebrew ? tr("Homebrew aus deinem Inhaltspaket.", "Homebrew from your content pack.") : `${R.srd}, CC-BY-4.0.`}</small>
+                <small className="muted">{detailInfo.privateCard ? tr("Eigene Angaben für diesen Solo-Charakter.", "Personal settings for this solo character.") : detailInfo.homebrew ? tr("Homebrew aus deinem Inhaltspaket.", "Homebrew from your content pack.") : `${R.srd}, CC-BY-4.0.`}</small>
               </div>
-            ) : <p className="muted">{tr("Für diesen Zauber liegen keine SRD-Daten vor.", "No SRD data available for this spell.")}</p>}
+            ) : <p className="muted">{manualSpellNote}</p>}
           </div>
         </div>
       )}
@@ -4518,8 +4588,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           featsAllowed={settings ? settings.feats !== false : true}
           allowImported={mayUseImports}
           imported={imported}
-          homebrewSpells={homebrew.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
-            .map((e) => ({ name: e.name, level: e.level ?? 1 }))}
+          homebrewSpells={permittedSpells.filter((e) => `${JSON.stringify(e.info)} ${e.entriesText}`.includes(c.className))
+            .map((e) => ({ name: e.name, level: e.level }))}
           ruleset={wizard.expected.ruleset}
           multiclassPolicy={{ multiclass: !c.campaignId || settings?.multiclass === true, allowedClasses: settings?.allowedClasses }}
           rollHp={rollHpDie}
