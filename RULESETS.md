@@ -986,19 +986,23 @@ Tests: `stonecunning`, `dwarven-toughness`, `roll-text`, `class-resources`,
 
 ## Halfling sheet rolls
 
-SRD 5.1 Lightfoot Halfling and SRD 5.2.1 Halfling (p. 86): under Saving
-Throws, opt into rerolling a natural 1 for sheet attacks, checks, skills,
-initiative and saves. This is a player preference for the open sheet, not
-an always-on rule. The replacement stands, even on another 1. With Advantage
-or Disadvantage only one die is replaced, even if both show 1. Compare the
-replacement with the other original die. The log shows discarded dice
-and only the final kept die determines criticals and the total.
+SRD 5.1 Lightfoot Halfling and SRD 5.2.1 Halfling (p. 86): the Saving
+Throws panel controls rerolls on attacks, checks, skills, initiative and
+saving throws, including death saves. With campaign roll benefits on,
+Luck starts enabled and the player can decline it. With benefits off,
+the player can opt into a single roll. Solo sheets start with Luck off.
+
+Replace one natural 1 at most, even if both dice show 1. Keep the replacement
+even on another 1. With Advantage or Disadvantage, compare the replacement
+with the other original die. The log retains the discarded die. Only the kept
+die determines the total and the death save outcome. A retried write uses the
+same dice. Private death saves stay out of the shared feed.
 
 Brave is a one-save choice: select it before rolling to resist fear.
-Automatic saves, death saves, the dice tray, movement through other
-creatures and the conditions for hiding remain manual for these traits.
+Other automatic saves, the dice tray, movement through other creatures
+and the conditions for hiding remain manual for these traits.
 
-Tests: `halfling.test.ts`, `scripts/halfling-e2e.mjs`.
+Tests: `halfling.test.ts`, `halfling-death-save.test.ts`, `scripts/halfling-e2e.mjs`.
 
 ## Tiefling legacies
 

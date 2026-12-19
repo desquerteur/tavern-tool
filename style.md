@@ -634,6 +634,8 @@ Keep both checkboxes directly below saving throws, inside the existing
 deep-background helper panel with 10px corners, 10px/12px padding and a
 6px gap. Use full wrapping labels and 13px muted help. No blocking prompts.
 The result notice shows the replaced die and replacement, not a second roll.
+Death saves use the same checkbox and include that detail in the existing
+outcome notice, without opening a second dialog.
 
 ## Campaign automation
 The rest and progression step groups the available automation switches in a single
