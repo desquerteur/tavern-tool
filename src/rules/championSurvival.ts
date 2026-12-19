@@ -3,6 +3,7 @@ import type { RollResult } from "../lib/dice";
 import { mod } from "../lib/types";
 import type { SheetCharacter } from "../pages/sheetData";
 import { d20Mode, rollD20 } from "./fighterChampion";
+import { halflingTrait, luckyRoll } from "./halfling";
 import { effectiveAbilities, rollBonuses, sum } from "./items";
 import { projectClass } from "./multiclass";
 import type { RulesEngine } from "./types";
@@ -64,18 +65,29 @@ export function rollDeathSave(c: SurvivalSheet, R: RulesEngine): RollResult {
 
 type DeathSavePatch = { currentHp?: number; deathSaves: { success: number; fail: number } };
 
-/** Recheck the original roll on transaction retries; never reroll or promote 18/19 to a natural 20. */
-export function deathSavePatch(c: SurvivalSheet, R: RulesEngine, roll: RollResult): DeathSavePatch {
+/** Recheck the original roll on transaction retries; never reroll or promote 18/19 to a natural 20.
+ * With `luck`, also accept one Halfling Luck/Lucky replacement exactly as luckyRoll() builds it. */
+export function deathSavePatch(c: SurvivalSheet, R: RulesEngine, roll: RollResult, luck = false): DeathSavePatch {
   const { success, fail, defy, mode, bonus } = deathSaveContext(c, R);
   const dice = roll?.rolls;
+  const base = mode === "normal" ? 1 : 2;
   const invalid = () => new Error(tr("Ungültiger Todesrettungswurf.", "Invalid death saving throw."));
-  if (!Array.isArray(dice) || roll.mode !== mode || roll.modifier !== bonus || dice.length !== (mode === "normal" ? 1 : 2)
+  const lucky = Array.isArray(dice) && dice.length === base + 1;
+  if (!Array.isArray(dice) || roll.mode !== mode || roll.modifier !== bonus || (dice.length !== base && !lucky)
     || dice.some(d => !d || d.sides !== 20 || typeof d.kept !== "boolean" || !Number.isInteger(d.value) || d.value < 1 || d.value > 20)) {
     throw invalid();
   }
+  if (lucky) {
+    // SRD 5.1 Lucky / SRD 5.2 Luck: a death saving throw is a saving throw (a D20 Test).
+    if (!luck || !halflingTrait({ species: c.species, ruleset: R.id })) throw invalid();
+    const original = dice.slice(0, base);
+    const replacement = dice[base].value;
+    const expected = luckyRoll({ ...roll, rolls: original }, undefined, () => replacement);
+    if (expected.rolls.length !== dice.length || expected.rolls.some((d, i) => d.kept !== dice[i].kept)) throw invalid();
+  }
   const kept = dice.filter(d => d.kept);
   const face = kept[0]?.value;
-  if (kept.length !== 1 || dice.some(d => mode === "adv" ? d.value > face : d.value < face)
+  if (kept.length !== 1 || (!lucky && dice.some(d => mode === "adv" ? d.value > face : d.value < face))
     || roll.total !== face + bonus || roll.nat1 !== (face === 1) || roll.nat20 !== (face === 20) || roll.criticalHit) throw invalid();
 
   if (face === 20 || (defy && face >= 18)) return { currentHp: 1, deathSaves: { success: 0, fail: 0 } };

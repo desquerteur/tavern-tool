@@ -42,7 +42,7 @@ import { hunterGroups, hunterOptionSummary, hunterPick, revisedHunter, sameHunte
 import { LandCantripChoice, TerrainChoice } from "../components/LandChoice";
 import { LAND_RECOVERY, LAND_SLOT_RECOVERY, landRecoveryBudget, landRecoveryOptions, ARCANE_RECOVERY, arcaneRecoveryBudget, arcaneRecoveryOptions, recoverRestSlots, landCantripChoices, landTerrains, revisedLand, revisedLandTrack, type LandCantrip, type LandTerrain } from "../rules/druidLand";
 import { championSurvival, rollDeathSave } from "../rules/championSurvival";
-import { claimSurvival, survivalPatch } from "../lib/survivalPlay";
+import { claimSurvival, survivalPatch, type LuckSource } from "../lib/survivalPlay";
 import { fighterAction, type FighterAction } from "../rules/fighterActions";
 import { claimFighterAction, fighterActionPatch } from "../lib/fighterActionPlay";
 import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
@@ -840,11 +840,15 @@ export default function Sheet() {
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     try {
-      const action = choice === "death" ? rollDeathSave(c, R) : choice;
-      const result = isDemo ? { patch: survivalPatch(c, R, action), logCampaign: null }
-        : ownerUid ? await claimSurvival(characterRef(ownerUid, id), c, R, action) : undefined;
+      // Luck is drawn here, before any write: a retried transaction reuses this exact roll.
+      const original = choice === "death" ? rollDeathSave(c, R) : undefined;
+      const luckSource: LuckSource | undefined = original && luck && autoLuck ? (defaultLuck ? "auto" : "manual") : undefined;
+      const action = original ? (luckSource ? luckyRoll(original) : original) : choice as "heroic" | "rally";
+      const result = isDemo ? { patch: survivalPatch(c, R, action, luckSource), logCampaign: null }
+        : ownerUid ? await claimSurvival(characterRef(ownerUid, id), c, R, action, luckSource) : undefined;
       if (!result) throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       if (isDemo) patch(result.patch);
+      if (luckSource && manualLuck) setLuckFor(undefined);
       if (action === "heroic") {
         showToast({ label: noticeRule("Heroic Warrior"), detail: notice("Heldische Inspiration erhalten", "Gained Heroic Inspiration") });
       } else if (action === "rally") {
@@ -859,7 +863,8 @@ export default function Sheet() {
         emitRoll({ edition: R.id, result: action, label, kind: "deathsave", characterId: isDemo ? undefined : id,
           characterName: c.name, campaignId: result.logCampaign });
         rollToast({ label, rollTitle: true, total: action.total, nat1: action.nat1, nat20: action.nat20,
-          detail: joinCopy("d20 (" + face + ") " + fmtMod(action.modifier), outcome) });
+          detail: joinCopy("d20 (" + face + ") " + fmtMod(action.modifier), outcome,
+            luck && action !== original ? joinCopy(noticeRule(luck), "1 → " + action.rolls[action.rolls.length - 1].value) : "") });
       }
     } catch (e) {
       showToast({ label: notice("Aktion nicht ausgeführt", "Action failed"), detail: (e as Error).message });
@@ -2374,7 +2379,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <label><input type="checkbox" checked={autoLuck} onChange={e => setLuckFor(e.target.checked !== defaultLuck ? luckKey : undefined)} /> {rule(luck)} · {manualLuck
           ? tr("Nur beim nächsten Wurf eine natürliche 1 neu würfeln", "Reroll a natural 1 on the next roll only")
           : tr("Natürliche 1 einmal neu würfeln", "Reroll a natural 1 once")}</label>
-        <small>{tr("Für Angriffe, Attributs-, Fertigkeits- und Rettungswürfe sowie Initiative auf diesem Bogen. Automatische Würfe und Todesrettungswürfe ausgenommen.", "Applies to sheet attacks, ability checks, skills, saves and initiative. Excludes automatic rolls and death saves.")}</small>
+        <small>{tr("Für Angriffe, Attributs-, Fertigkeits-, Rettungs- und Todesrettungswürfe sowie Initiative auf diesem Bogen. Automatische Würfe ausgenommen.", "Applies to sheet attacks, ability checks, skills, saves, death saves and initiative. Excludes automatic rolls.")}</small>
         <label><input type="checkbox" checked={brave} onChange={e => setBraveFor(e.target.checked ? channelId : undefined)} /> {rule("Brave")} · {tr("Nächster Rettungswurf gegen Furcht mit Vorteil", "Advantage on the next save against fear")}</label>
       </div>}
       {cunning(false)}
