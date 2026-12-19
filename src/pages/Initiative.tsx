@@ -193,8 +193,12 @@ export function InitiativeTracker({ campaignId, automation, ruleset, isDm = !cam
           campaignId={campaignId} onAddCombatant={c => update(s => withList(s, [...s.combatants, c]))} />
       </details>}
       {damageEnabled && state.combatants.length > 0 &&
-        <SpellDamagePanel conditionsEnabled={auto} combatants={targets} ruleset={ruleset} campaignId={campaignId} automation="on"
-          onApply={(id, amount) => changeHp(id, -amount)} />}
+        // Keyed like AreaDamagePanel: a campaign, edition or condition-policy change drops a shown cast.
+        // Attack spells carry the effective AC the DM confirmed; the transaction refuses the hit when
+        // the latest AC differs (Shield in between), as for monster hits. Saves keep the plain HP patch.
+        <SpellDamagePanel key={JSON.stringify([campaignId, edition, auto])} conditionsEnabled={auto} combatants={targets}
+          ruleset={ruleset} campaignId={campaignId} automation="on"
+          onApply={(id, amount, guard) => guard ? applyHits([{ id, amount, expectedAc: guard.expectedAc }]) : changeHp(id, -amount)} />}
       {damageEnabled && state.combatants.length > 0 &&
         <AreaDamagePanel key={JSON.stringify([campaignId, edition, auto])} conditionsEnabled={auto}
           combatants={targets} ruleset={edition} campaignId={campaignId} onApply={applyHits} />}

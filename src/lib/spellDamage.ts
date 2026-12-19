@@ -323,8 +323,76 @@ export const damageRollResult = (result: CastResult): RollResult => ({
   rolls: result.damage.values.map(value => ({ sides: result.damage.sides, value, kept: true })),
 });
 
-/** The caller's apply callback: void (synchronous patch) or a transactional Promise<boolean>. */
-export type ApplyDamage = (targetId: string, amount: number) => void | Promise<boolean>;
+/** The DM's outcome for one cast, with the target AC shown when it was picked (attack spells). */
+export interface SpellChoice { value: Outcome; ac: number | undefined }
+
+/** Attack spells only: the transaction refuses the hit unless the target's effective AC still
+ *  equals expectedAc (undefined = no AC), like a monster hit in groupDamageResult. */
+export interface ApplyGuard { expectedAc: number | undefined }
+
+/** no-target: removed from the encounter · no-hp: no tracked HP · review: the AC changed since the
+ *  roll or since the DM's choice, so the DM confirms the outcome again · outcome: none chosen yet. */
+export type SpellApplyBlock = "no-target" | "no-hp" | "review" | "outcome";
+
+export interface SpellApplyPlan {
+  /** AC the attack was rolled against, and the target's latest effective AC (attack spells). */
+  rolledAc?: number;
+  currentAc?: number;
+  /** The latest AC differs from the AC at the roll (known ↔ unknown counts too). */
+  acChanged: boolean;
+  /** The outcome is no longer confirmed for the latest AC; nothing applies until the DM picks again. */
+  review: boolean;
+  /** The existing roll compared with the latest AC; natural 20/1 hold. Undefined = the DM decides. */
+  suggested?: Outcome;
+  /** The outcome that applies now, if any. */
+  outcome?: Outcome;
+  amount?: number;
+  blocked?: SpellApplyBlock;
+  guard?: ApplyGuard;
+}
+
+const validOutcome = (spell: DamageSpell, o: unknown): o is Outcome => spell.form === "attack"
+  ? o === "hit" || o === "miss" : o === "success" || o === "fail";
+
+/**
+ * What one shown cast would apply to its target now, without rerolling. Attack spells compare the
+ * existing total with the target's latest effective AC (Shield, SRD 5.1 / 5.2.1, counts against the
+ * triggering attack): whenever that AC differs from the AC the outcome was settled for – the roll's
+ * own AC, or the AC shown when the DM picked an outcome – the outcome is cleared until the DM picks
+ * again, even after an earlier manual override. Save spells never look at AC and keep the DM's choice.
+ */
+export function spellApplyPlan(result: CastResult, { target, choice, modifier = "none" }: {
+  target?: { ac?: number; hp?: number }; choice?: SpellChoice; modifier?: Modifier;
+}): SpellApplyPlan {
+  const picked = choice && validOutcome(result.spell, choice.value) ? choice : undefined;
+  let plan: SpellApplyPlan;
+  if (result.attack) {
+    const a = result.attack;
+    const rolledAc = a.ac;
+    const currentAc = target && whole(target.ac, 0, 50) ? target.ac : undefined;
+    const ac = target ? currentAc : rolledAc;
+    const suggested: Outcome | undefined = a.value === 20 ? "hit" : a.value === 1 ? "miss"
+      : ac === undefined ? undefined : a.total >= ac ? "hit" : "miss";
+    const settledFor = picked ? picked.ac : rolledAc;
+    const review = !!target && settledFor !== currentAc;
+    const outcome = review ? undefined : picked ? picked.value : result.rolledOutcome;
+    plan = { ...(rolledAc !== undefined && { rolledAc }), ...(currentAc !== undefined && { currentAc }),
+      acChanged: !!target && rolledAc !== currentAc, review, ...(suggested && { suggested }), ...(outcome && { outcome }),
+      guard: { expectedAc: currentAc } };
+  } else {
+    const outcome = picked ? picked.value : result.rolledOutcome;
+    plan = { acChanged: false, review: false, ...(result.rolledOutcome && { suggested: result.rolledOutcome }), ...(outcome && { outcome }) };
+  }
+  if (plan.outcome) plan.amount = finalDamage(result, plan.outcome, modifier);
+  plan.blocked = !target ? "no-target" : target.hp === undefined ? "no-hp"
+    : plan.review ? "review" : plan.outcome === undefined ? "outcome" : undefined;
+  if (!plan.blocked) delete plan.blocked;
+  return plan;
+}
+
+/** The caller's apply callback: void (synchronous patch) or a transactional Promise<boolean>.
+ *  Attack spells pass a guard; the caller must refuse the write when the AC no longer matches. */
+export type ApplyDamage = (targetId: string, amount: number, guard?: ApplyGuard) => void | Promise<boolean>;
 
 /** Runs an apply callback and settles it to success. void and true succeed; false, a rejected
  *  promise or a thrown error fail, so the panel keeps the cast open for a retry. */

@@ -13,3 +13,6 @@
 .spell-damage-distance { display: flex; flex-direction: column; gap: 4px; }
 .spell-damage-reasons { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .spell-damage-result button[aria-busy="true"] { cursor: progress; }
+/* AC changed since the roll (e.g. Shield): same token as .monster-apply-stale. */
+.spell-damage-stale { margin: 0; color: var(--gold); font-weight: 700; }
+.spell-damage-result small.spell-damage-stale { color: var(--muted); font-weight: 400; }
