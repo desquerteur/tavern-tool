@@ -402,8 +402,103 @@ try {
   await attacks.locator(".monster-apply-done").waitFor();
   assert.equal(await applyHit.count(), 0);
   assert.deepEqual(await trackerHp(), [100 - total, 100 - Math.floor(total / 4) - amount]);
+  // A spell attack Hit confirmed against an old AC must not survive Shield or an AC edit from
+  // another client: the roll stays, HP stays, and only a fresh decision applies once to the latest HP.
+  await monsterSummary.click();
+  const scoutAt = (hp, ac, shield) => {
+    const next = structuredClone(areaFight);
+    Object.assign(next.combatants[0], { hp, ac });
+    if (shield) next.combatants[0].reaction = { used: true, effects: [{ id: "shield", bonus: 5, ends: "turn" }] };
+    return next;
+  };
+  await request(encounter, dm, scoutAt(60, 15));
+  await fighter.locator(".hp-info").getByText(/60 \/ 100/).waitFor();
+  await panel.locator("summary").click();
+  await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
+  await panel.getByLabel("Character level").fill("5");
+  await panel.getByLabel("Spell attack bonus").fill("6");
+  await panel.locator("label").filter({ hasText: /^Target/ }).locator("select").selectOption("p");
+  const bolt = panel.locator("[data-spell-result]");
+  const chip = key => bolt.locator(`button[data-spell-outcome="${key}"]`);
+  const confirmed = bolt.locator('button[data-spell-outcome][aria-checked="true"]');
+  const reconfirm = bolt.getByTestId("spell-reconfirm");
+  const boltApply = bolt.locator("button[data-spell-apply]");
+  const boltAc = bolt.locator("[data-spell-ac]");
+  const attackLine = bolt.locator("span").filter({ hasText: /^Attack/ }).first();
+  const flat = async locator => (await locator.innerText()).replace(/\s+/g, " ");
+  const rolled = async () => {
+    const attack = (await flat(attackLine)).match(/d20 .*?= \d+/)?.[0];
+    const damage = (await flat(bolt.locator("span").filter({ hasText: /^Damage/ }).first())).match(/\[[^\]]*\] = \d+/)?.[0];
+    assert(attack && damage, "the attack and damage rolls must be shown");
+    return { attack, damage };
+  };
+  const boltDamage = async () => Number((await boltApply.innerText()).match(/apply (\d+) damage to Scout/i)?.[1]);
+  // A natural 1 is a real miss under the SRD, so it is rerolled here instead of forced to Hit.
+  let first;
+  for (let attempt = 0; attempt < 6 && !first; attempt++) {
+    await panel.getByRole("button", { name: /Roll Fire Bolt/ }).click();
+    await attackLine.waitFor();
+    if (!/natural 1/.test(await flat(attackLine))) first = await rolled();
+  }
+  assert(first, "six natural 1s in a row");
+  await chip("hit").click();
+  await bolt.locator('button[data-spell-outcome="hit"][aria-checked="true"]').waitFor();
+  assert.equal(await reconfirm.count(), 0);
+  assert(await boltApply.isEnabled());
+  const boltAmount = await boltDamage();
+  assert(boltAmount > 0);
+  const stale = async (currentAc, hp, label) => {
+    await reconfirm.waitFor();
+    assert.equal(await confirmed.count(), 0, "an AC change must drop the confirmed outcome");
+    assert(await boltApply.isDisabled(), "no damage without a fresh decision");
+    assert.match(await boltApply.innerText(), /Choose an outcome/);
+    assert.match(await boltApply.getAttribute("data-blocked"), /^(review|outcome)$/);
+    assert.equal(await boltAc.getAttribute("data-rolled-ac"), "15");
+    assert.equal(await boltAc.getAttribute("data-current-ac"), String(currentAc));
+    assert.deepEqual(await rolled(), first, "an AC change must never reroll");
+    assert.equal((await trackerHp())[0], hp);
+    if (label) {
+      await fits(boltApply);
+      await shot(dmPage, label, bolt);
+    }
+  };
+  const rehit = async () => {
+    await chip("hit").click();
+    await reconfirm.waitFor({ state: "hidden" });
+    assert(await boltApply.isEnabled());
+    assert.equal(await boltDamage(), boltAmount);
+  };
+  // Shield cast on another client after the DM confirmed Hit.
+  await request(encounter, dm, scoutAt(60, 15, true));
+  await stale(20, 60, "spell-reconfirm");
+  await rehit();
+  // An explicit AC edit plus damage elsewhere: the reviewed Hit is stale again.
+  await request(encounter, dm, scoutAt(55, 17));
+  await fighter.locator(".ac-shield").filter({ hasText: /17/ }).waitFor();
+  await stale(17, 55);
+  await rehit();
+  // Shield lands between the click and the transaction: the commit retries, sees the new AC and refuses.
+  const commit = /^http:\/\/127\.0\.0\.1:8089\/.*\/documents:commit/;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await dmPage.route(commit, async route => { await gate; await route.continue(); }, { times: 1 });
+  try {
+    await Promise.all([dmPage.waitForRequest(commit, { timeout: 10000 }), boltApply.click()]);
+    await request(encounter, dm, scoutAt(55, 17, true));
+  } finally {
+    release();
+  }
+  await panel.locator('[data-spell-result][data-state="failed"]').waitFor();
+  await dmPage.getByRole("alert").filter({ hasText: "Armor Class changed. Review the hit again." }).waitFor();
+  await stale(22, 55);
+  await rehit();
+  await boltApply.dblclick();
+  await panel.locator('[data-spell-result][data-state="applied"]').waitFor();
+  assert(await boltApply.isDisabled());
+  assert.equal((await trackerHp())[0], 55 - boltAmount, "the fresh Hit applies once to the latest HP");
+  await fighter.locator(".hp-info").getByText(new RegExp("\\b" + (55 - boltAmount) + " / 100")).waitFor();
   assert.deepEqual(errors, []);
-  console.log("PASS live campaign changes, one-shot choice, isolation and reload");
+  console.log("PASS live campaign changes, one-shot choice, isolation, reload and spell Shield review");
 } finally {
   await browser.close();
 }
