@@ -4,7 +4,7 @@ import { VISIBLE_AREAS, AREAS, automationOf, setArea, setAll, enabled, activeAre
 
 test("new and legacy campaigns default to maximum without mutating saved settings", () => {
   const old = Object.freeze({});
-  assert.equal(AREAS.length, 9);
+  assert.equal(AREAS.length, 10);
   for (const area of AREAS) {
     assert.equal(enabled(undefined, area), true);
     assert.equal(enabled(old, area), true);

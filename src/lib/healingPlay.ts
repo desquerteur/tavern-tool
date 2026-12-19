@@ -1,9 +1,9 @@
 import { tr } from "../i18n/locale";
 import { doc, type DocumentReference, type Transaction } from "firebase/firestore";
-import { enabled, type Automation, type AutomationArea } from "./automation";
+import { enabled, type Automation } from "./automation";
 
 // The campaign switch for Second Wind, Wholeness of Body and self Lay on Hands healing.
-const HEALING = "healing" as AutomationArea;
+const HEALING = "healing";
 
 /** The shown healing mode no longer matches the campaign: nothing was saved; choose again. */
 export class HealingPolicyError extends Error {

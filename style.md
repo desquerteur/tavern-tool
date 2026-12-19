@@ -808,3 +808,12 @@ threshold visible whether Advantage is on or off. Use the existing
 damage dialog under the Concentration save preview. Both opt-ins use
 `sh-hp-critical`: a label at least 44px tall with a 20px accent checkbox
 and 10px gap. Explain the scope in words, not only through color.
+
+## Class self-healing
+
+Show Class self-healing as a standard switch after spell slot spending in
+Rest & play. Reuse the sheet resource row and its secondary text for the
+manual instructions. Keep the action label short and put the formula beside
+the resource name. In Lay on Hands, show the manual reminder for self-healing
+only. A manual spend has no rolled total; the confirmation explains how to
+record healing in Hit Points.
