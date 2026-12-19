@@ -34,18 +34,40 @@ interface Box {
   initialize(): Promise<void>;
   roll(notation: string): Promise<unknown>;
   clearDice(): void;
-  updateConfig(c: Record<string, unknown>): Promise<void>;
+  sounds: boolean;
+  loadSounds(): Promise<void>;
+  sounds_table: Record<string, HTMLAudioElement[]>;
+  sounds_dice: Record<string, HTMLAudioElement[]>;
 }
 
 let box: Box | null = null;
 let boxKey = "";
+let soundReady = false;
+
+// DiceBox.initialize otherwise awaits each clip's canplaythrough event in sequence.
+// Some mobile browsers defer that event indefinitely. Never delay a throw for audio,
+// and never enable a partially loaded sound bank (the library swallows clip errors).
+async function prepareSound(b: Box) {
+  try {
+    await b.loadSounds();
+    const banks = [...Object.values(b.sounds_table), ...Object.values(b.sounds_dice)];
+    if (box === b && banks.length && banks.every(bank => bank.length && bank.every(Boolean))) {
+      soundReady = true;
+    }
+  } catch {
+    // Sound is optional. This box can still show every roll.
+  }
+}
 
 /** Creates (or reuses) the box inside #dice3d-scene; recreated when the viewport size or sound changes. */
 export async function getBox(sound: boolean): Promise<Box> {
   const el = document.getElementById("dice3d-scene");
   if (!el) throw new Error("dice3d-scene missing");
   const key = `${el.clientWidth}x${el.clientHeight}:${sound}`;
-  if (box && key === boxKey) return box;
+  if (box && key === boxKey) {
+    box.sounds = sound && soundReady;
+    return box;
+  }
   if (box) {
     box.clearDice();
     el.querySelectorAll("canvas").forEach((c) => c.remove());
@@ -54,7 +76,7 @@ export async function getBox(sound: boolean): Promise<Box> {
   const short = Math.min(el.clientWidth, el.clientHeight);
   const b = new DiceBox("#dice3d-scene", {
     assetPath: "/dice/",
-    sounds: sound,
+    sounds: false,
     volume: 60,
     shadows: true,
     theme_surface: "default",
@@ -75,6 +97,8 @@ export async function getBox(sound: boolean): Promise<Box> {
   await b.initialize();
   box = b;
   boxKey = key;
+  soundReady = false;
+  if (sound) void prepareSound(b);
   return b;
 }
 

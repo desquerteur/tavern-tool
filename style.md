@@ -817,3 +817,10 @@ manual instructions. Keep the action label short and put the formula beside
 the resource name. In Lay on Hands, show the manual reminder for self-healing
 only. A manual spend has no rolled total; the confirmation explains how to
 record healing in Hit Points.
+
+## Dice tray animation setting
+
+Show the existing animation and sound controls directly below the Roll button
+in both the full-page tray and the campaign drawer. Reuse the wrapping control
+row and selected accent state. Players can re-enable animation without needing
+a result overlay to appear first.

@@ -5,6 +5,7 @@ import { useLocation } from "react-router-dom";
 import { DiceInputError, getHistory, roll, setHistory, subscribeHistory, type HistoryEntry, type RollMode, type RollResult } from "../lib/dice";
 import { afterRollShown, emitRoll } from "../lib/rollEvents";
 import { getRollContext, subscribeRollContext } from "../lib/rollLog";
+import { DiceAnimSetting } from "./Dice3DSettings";
 import "./DiceFab.css";
 
 const SIDES = [4, 6, 8, 10, 12, 20, 100];
@@ -123,6 +124,7 @@ export function DiceTray({ historyLimit = 10 }: { historyLimit?: number }) {
         {tr("Würfeln", "Roll")} <span>{built}{mode !== "normal" && ` ${rollModeText(mode, true)}`}</span>
       </button>
 
+      <DiceAnimSetting />
       <details className="dice-expr">
         <summary>{tr("Ausdruck eingeben", "Enter expression")}</summary>
         <form onSubmit={submit}>
