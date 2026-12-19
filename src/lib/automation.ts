@@ -1,8 +1,8 @@
 /** A campaign-wide baseline plus explicit exceptions. All off also covers future areas. */
-export const AREAS = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources", "slots", "healing", "movement"] as const;
+export const AREAS = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources", "slots", "healing", "temporaryHp", "movement"] as const;
 export type AutomationArea = typeof AREAS[number];
 // Expose an area only after its automatic and manual paths are connected.
-export const VISIBLE_AREAS: readonly AutomationArea[] = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources", "slots", "healing"];
+export const VISIBLE_AREAS: readonly AutomationArea[] = ["rolls", "damage", "conditions", "reactions", "monsters", "items", "resources", "slots", "healing", "temporaryHp"];
 
 export interface Automation {
   defaultOn: boolean;

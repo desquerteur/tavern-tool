@@ -1161,7 +1161,9 @@ depend on total level, including multiclass characters. Either rest restores
 all uses. The preview shows additional movement using sheet Speed adjusted
 for Exhaustion; actual movement and other situational effects stay manual.
 Keeping existing temporary HP and replacing them both spend a use. They do
-not stack. Canceling spends nothing. See tests/adrenaline-rush.test.ts and
+not stack. Canceling spends nothing. With **Temporary HP grants** off,
+spend the use and resolve temporary HP manually; Dash is unchanged.
+See tests/adrenaline-rush.test.ts and
 scripts/adrenaline-rush-e2e.mjs.
 
 ## Relentless Endurance
@@ -1276,7 +1278,9 @@ uses a Magic action to grant 1d8 + effective Wisdom modifier temporary HP,
 minimum one. The modifier also sets the number of uses per Long Rest,
 minimum one. Only Ranger levels count, including on secondary tracks.
 
-The roll spends one use. With no temporary HP the grant is immediate.
+With **Temporary HP grants** off, spend one use and roll at the table.
+Record the chosen temporary HP in the HP dialog. No roll is logged.
+Otherwise the roll spends one use. With no temporary HP the grant is immediate.
 Otherwise **Behalten** keeps the existing value and **Ersetzen** replaces it;
 the values never stack. Leaving the sheet without accepting keeps the old
 value and the use remains spent. A conflicting change to health, equipment
@@ -1291,7 +1295,7 @@ Tireless uses. Long Rests use the normal recovery rules, not a second
 Tireless reduction. No 2014 Ranger receives either benefit.
 
 Tests: `tireless`, `campaign-multiclass`, `sorcerous-restoration`,
-`multiclass-rules`, `scripts/tireless-e2e.mjs`.
+`multiclass-rules`, `scripts/tireless-e2e.mjs`, `scripts/temporary-hp-e2e.mjs`.
 
 ## Campaign automation
 A DM policy is shared through the campaign settings snapshot. A missing policy
@@ -1311,6 +1315,7 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
 | Class self-healing | Second Wind, Wholeness of Body and self-targeted Lay on Hands apply healing when spending the resource. | Spend only the use or points. Roll any required dice separately and enter healing through Hit Points. HP and death saves stay unchanged until you record the healing. |
+| Temporary HP grants | Tireless rolls and Adrenaline Rush offers the proficiency bonus. Keep or replace existing temporary HP; the amounts do not stack. | Spend a use without rolling or changing temporary HP. Record the chosen amount manually. Dash is unaffected. Potion of Heroism follows Item effects. |
 | Spell slot spending | A sheet spell with a single payment option can spend a slot directly. The app rolls eligible Spell Recall dice. | Select and confirm a slot, including for Wild Companion. Enter your own Spell Recall d4 where eligible. Cancel to leave the spell and resources untouched. |
 
 Class self-healing does not change Tactical Mind, Lay on Hands on another

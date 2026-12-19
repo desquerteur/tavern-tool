@@ -61,6 +61,7 @@ function AutomationControls({ value, onChange }: { value?: Automation; onChange:
     resources: tr("Erholung bei Rasten", "Rest recovery"),
     slots: tr("Zauberplatzverbrauch", "Spell slot spending"),
     healing: tr("Selbstheilung durch Klassenmerkmale", "Class self-healing"),
+    temporaryHp: tr("Temporäre TP gewähren", "Temporary HP grants"),
     movement: tr("Bewegung und Sicht", "Movement and visibility"),
   };
   const count = VISIBLE_AREAS.filter(key => enabled(value, key)).length;

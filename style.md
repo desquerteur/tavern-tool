@@ -817,3 +817,10 @@ manual instructions. Keep the action label short and put the formula beside
 the resource name. In Lay on Hands, show the manual reminder for self-healing
 only. A manual spend has no rolled total; the confirmation explains how to
 record healing in Hit Points.
+
+## Temporary HP grants
+
+Use the standard campaign switch immediately after Class self-healing. Keep
+the label and control together on narrow screens. In manual mode use explicit
+spend labels, not a dice icon or an automatic healing result. Keep the existing
+sheet typography, spacing and accessible button sizing.

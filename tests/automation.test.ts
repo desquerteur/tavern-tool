@@ -4,7 +4,7 @@ import { VISIBLE_AREAS, AREAS, automationOf, setArea, setAll, enabled, activeAre
 
 test("new and legacy campaigns default to maximum without mutating saved settings", () => {
   const old = Object.freeze({});
-  assert.equal(AREAS.length, 10);
+  assert.equal(AREAS.length, 11);
   for (const area of AREAS) {
     assert.equal(enabled(undefined, area), true);
     assert.equal(enabled(old, area), true);
@@ -55,7 +55,7 @@ test("the wizard exposes only integrated areas and preserves hidden policy choic
 });
 
 test("spell slot spending is its own area, shown right after rest recovery and on by default", () => {
-  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "healing", "movement"]);
+  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "healing", "temporaryHp", "movement"]);
   assert.equal(VISIBLE_AREAS[VISIBLE_AREAS.indexOf("resources") + 1], "slots");
   assert.equal(enabled(undefined, "slots"), true);
   assert.equal(enabled(automationOf({}), "slots"), true);
@@ -82,5 +82,19 @@ test("class self-healing follows the party baseline without affecting rests, slo
     assert.deepEqual(automationOf(JSON.parse(JSON.stringify(policy))), policy);
     assert.equal(enabled(policy, "healing"), !baseline);
     for (const key of ["resources", "slots", "items"] as const) assert.equal(enabled(policy, key), baseline);
+  }
+});
+
+test("temporary HP grants are independent from healing and follow existing campaign presets", () => {
+  assert.equal(VISIBLE_AREAS[VISIBLE_AREAS.indexOf("healing") + 1], "temporaryHp");
+  assert.equal(activeArea("temporaryHp", "a", "b", setAll(true)), false);
+  assert.equal(activeArea("temporaryHp", undefined, undefined, setAll(false)), true);
+  assert.equal(enabled(automationOf({ defaultOn: false, overrides: { healing: true } }), "temporaryHp"), false);
+  assert.equal(enabled(automationOf({ overrides: { healing: false } }), "temporaryHp"), true);
+  for (const baseline of [true, false]) {
+    const policy = setArea(setAll(baseline), "temporaryHp", !baseline);
+    assert.deepEqual(automationOf(JSON.parse(JSON.stringify(policy))), policy);
+    assert.equal(enabled(policy, "temporaryHp"), !baseline);
+    for (const key of ["resources", "healing", "rolls"] as const) assert.equal(enabled(policy, key), baseline);
   }
 });
