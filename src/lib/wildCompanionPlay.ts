@@ -7,6 +7,7 @@ import { classLevels, spellPools } from "../rules/multiclass";
 import { withResurgenceSlot } from "../rules/resurgenceSlots";
 import { wildCompanion } from "../rules/wildCompanion";
 import { sameCastingSource } from "./advancement";
+import { slotPolicyIn } from "./slotPayment";
 
 function slotUsed(c: SheetCharacter, row: SlotRow) {
   const slots = c.slotsUsed;
@@ -20,7 +21,7 @@ function slotUsed(c: SheetCharacter, row: SlotRow) {
 }
 
 export function claimWildCompanion(target: DocumentReference, expected: SheetCharacter, row: SlotRow | undefined,
-  recallRoll: number | undefined): Promise<void> {
+  recallRoll: number | undefined, shownAuto: boolean): Promise<void> {
   const shown = wildCompanion(expected);
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SheetCharacter | undefined;
@@ -38,6 +39,8 @@ export function claimWildCompanion(target: DocumentReference, expected: SheetCha
       }
       payment = [new FieldPath("usesUsed", "Wild Shape"), companion.used + 1];
     } else {
+      // A slot is a "slots" area payment: the dialog's mode must still match the campaign.
+      await slotPolicyIn(tx, target, current.campaignId, shownAuto);
       const rules = getRules(current.ruleset);
       const slot = withResurgenceSlot(current, spellPools(rules, classLevels(current))).find(s => s.key === row.key);
       if (!slot || slot.spellLevel !== row.spellLevel || slot.total !== row.total) {

@@ -4,7 +4,7 @@ import { VISIBLE_AREAS, AREAS, automationOf, setArea, setAll, enabled, activeAre
 
 test("new and legacy campaigns default to maximum without mutating saved settings", () => {
   const old = Object.freeze({});
-  assert.equal(AREAS.length, 8);
+  assert.equal(AREAS.length, 9);
   for (const area of AREAS) {
     assert.equal(enabled(undefined, area), true);
     assert.equal(enabled(old, area), true);
@@ -52,4 +52,21 @@ test("the wizard exposes only integrated areas and preserves hidden policy choic
   const edited = setArea(setArea(undefined, "items", false), "rolls", false);
   assert.equal(enabled(edited, "items"), false);
   assert.equal(enabled(edited, "movement"), true);
+});
+
+test("spell slot spending is its own area, shown right after rest recovery and on by default", () => {
+  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "movement"]);
+  assert.equal(VISIBLE_AREAS[VISIBLE_AREAS.indexOf("resources") + 1], "slots");
+  assert.equal(enabled(undefined, "slots"), true);
+  assert.equal(enabled(automationOf({}), "slots"), true);
+  // Turning off rest recovery leaves slot spending alone, and the other way round.
+  assert.equal(enabled(setArea(undefined, "resources", false), "slots"), true);
+  const manualSlots = setArea(undefined, "slots", false);
+  assert.equal(enabled(manualSlots, "resources"), true);
+  assert.equal(enabled(manualSlots, "slots"), false);
+  assert.deepEqual(automationOf(JSON.parse(JSON.stringify(manualSlots))), manualSlots);
+  // All off also covers the new area for existing all-off campaigns; solo play stays automatic.
+  assert.equal(enabled(automationOf({ defaultOn: false, overrides: {} }), "slots"), false);
+  assert.equal(activeArea("slots", undefined, undefined, setAll(false)), true);
+  assert.equal(activeArea("slots", "a", undefined, undefined), false);
 });

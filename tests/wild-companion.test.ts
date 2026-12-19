@@ -16,8 +16,11 @@ const hooks = registerHooks({
       source: `
         export class FieldPath { constructor(...parts) { return parts; } }
         export const increment = amount => ({ increment: amount });
+        export const doc = (db, path, id) => ({ path, id });
         export const runTransaction = (db, callback) => callback({
-          get: async () => ({ data: () => db.current }),
+          get: async ref => ref.path === "campaigns"
+            ? { exists: () => !!db.campaign, data: () => db.campaign }
+            : { data: () => db.current },
           update: (_, ...args) => db.writes.push(args),
         });
       `,
@@ -26,6 +29,8 @@ const hooks = registerHooks({
   },
 });
 const { claimWildCompanion } = await import("../src/lib/wildCompanionPlay.ts");
+const { SlotModeError } = await import("../src/lib/slotPayment.ts");
+const { setAll, setArea } = await import("../src/lib/automation.ts");
 hooks.deregister();
 
 const druid = { ownerId: "player", className: "Druid", level: 2, ruleset: "5e-2024" } as SheetCharacter;
@@ -37,11 +42,11 @@ const normal = { key: "1", label: "Level 1", spellLevel: 1, total: 3 };
 const pact = { key: "pact", label: "Pact Slots (Level 2)", spellLevel: 2, total: 2 };
 const depleted = { ...mixed, usesUsed: { "Wild Shape": 2 } };
 
-function transaction(current?: SheetCharacter) {
-  const db = { current, writes: [] as unknown[][] };
+function transaction(current?: SheetCharacter, campaign?: object) {
+  const db = { current, campaign, writes: [] as unknown[][] };
   const target = { firestore: db } as unknown as DocumentReference;
-  return { writes: db.writes, claim: (expected: SheetCharacter, row?: SlotRow, roll?: number) =>
-    claimWildCompanion(target, expected, row, roll) };
+  return { writes: db.writes, claim: (expected: SheetCharacter, row?: SlotRow, roll?: number, shownAuto = true) =>
+    claimWildCompanion(target, expected, row, roll, shownAuto) };
 }
 
 function checkWrites(writes: unknown[][], ...cost: unknown[]) {
@@ -119,4 +124,44 @@ test("Boon of Spell Recall requires an eligible slot and valid d4; a match still
   assert.deepEqual(invalid.writes, []);
   const full = { ...epic, slotsUsed: { "1": 4 } };
   await assert.rejects(transaction(full).claim(full, row, 1));
+});
+
+test("a Wild Companion slot follows the live slot policy; Wild Shape itself is not a slot payment", async () => {
+  const party = { ...depleted, campaignId: "camp", slotsUsed: { "1": 1 } } as SheetCharacter;
+  const manual = { settings: { automation: setArea(undefined, "slots", false) } };
+  const auto = { settings: { automation: setAll(true) } };
+  const confirmed = transaction(party, manual);
+  await confirmed.claim(party, normal, undefined, false);
+  checkWrites(confirmed.writes, ["slotsUsed", "1"], 2);
+  for (const [campaign, shownAuto] of [[manual, true], [auto, false], [undefined, true]] as const) {
+    const stale = transaction(party, campaign);
+    await assert.rejects(stale.claim(party, normal, undefined, shownAuto), SlotModeError);
+    assert.deepEqual(stale.writes, []);
+  }
+  // Solo play is automatic.
+  await assert.rejects(transaction(depleted).claim(depleted, pact, undefined, false), SlotModeError);
+  // A manual confirmation aborts when the slot count changed after the dialog.
+  const moved = transaction({ ...party, slotsUsed: { "1": 2 } } as SheetCharacter, manual);
+  await assert.rejects(moved.claim(party, normal, undefined, false));
+  assert.deepEqual(moved.writes, []);
+  // Wild Shape charges stay with the existing resource rules, whatever the slot mode.
+  const shape = transaction({ ...mixed, campaignId: "camp" } as SheetCharacter, manual);
+  await shape.claim({ ...mixed, campaignId: "camp" } as SheetCharacter, undefined, undefined, true);
+  checkWrites(shape.writes, ["usesUsed", "Wild Shape"], 1);
+});
+
+test("a manual Spell Recall face for Wild Companion is validated and costed like the app roll", async () => {
+  const epic = { ...druid, level: 19, features: [RECALL + " (Feat)"], campaignId: "camp" } as SheetCharacter;
+  const manual = { settings: { automation: setAll(false) } };
+  const row = { ...normal, total: 4 };
+  const kept = transaction(epic, manual);
+  await kept.claim(epic, row, 1, false);
+  checkWrites(kept.writes);
+  const paid = transaction(epic, manual);
+  await paid.claim(epic, row, 2, false);
+  checkWrites(paid.writes, ["slotsUsed", "1"], 1);
+  const missing = transaction(epic, manual);
+  await assert.rejects(missing.claim(epic, row, undefined, false));
+  await assert.rejects(missing.claim(epic, row, 0, false));
+  assert.deepEqual(missing.writes, []);
 });

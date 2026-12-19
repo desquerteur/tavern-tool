@@ -257,6 +257,12 @@ button.sh-stat:hover { border-color: var(--accent); }
 .sh-slotpick button { flex-direction: column; gap: 0; min-height: 60px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .sh-slotpick .sh-patron { grid-column: 1 / -1; }
 .sh-slotpick small { font-size: 11px; color: var(--muted); }
+.sh-slotpick button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.sh-slotpay { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.sh-slotpay p { margin: 0; }
+.sh-slotpay-recall { display: grid; gap: 4px; }
+.sh-slotpay-recall input { max-width: 6em; }
+.sh-slotpay-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .sh-higher { margin: 0; font-size: 13px; color: var(--muted); }
 .sh-detail { display: flex; flex-direction: column; gap: 10px; }
 .sh-detail .sh-dl { margin: 0; }

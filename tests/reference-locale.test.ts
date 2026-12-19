@@ -16,6 +16,7 @@ test("cast notices resolve reference text only when displayed and preserve the o
   const cast = castNotice(entry);
   const adjusted = castNotice(entry, { adjustedRange: "300 ft" });
   const recall = castNotice({ ...entry, recall: 4, saved: true }, { ended: "Bless" });
+  const entered = castNotice({ ...entry, recall: 2, saved: false, entered: true });
   const companion = castNotice({ key: 2, spell: "Find Familiar", companion: true, via: "Wild Shape" });
   const custom = castNotice({ key: 3, spell: "My spell", level: 0 }, { custom: { castingTime: "Sofort", range: "Hier" } });
   assert.equal(custom.detail(), "Sofort · Hier");
@@ -26,6 +27,7 @@ test("cast notices resolve reference text only when displayed and preserve the o
   assert.equal(cast.detail(), de.castingTime + " · " + de.range);
   assert.equal(adjusted.detail(), de.castingTime + " · 300 ft");
   assert.equal(recall.detail(), "Feuerball · Grad 4 · 1d4: 4 · Platz behalten · Konzentration auf Segnen endet");
+  assert.equal(entered.detail(), "Feuerball · Grad 4 · Eigener 1d4: 2 · Platz verbraucht");
   assert.equal(companion.detail(), "Wilder Gefährte · Tiergestalt");
   assert.match(companion.label(), / · Feenwesen$/);
   localeStore.choose("en");
@@ -33,6 +35,7 @@ test("cast notices resolve reference text only when displayed and preserve the o
   assert.equal(cast.detail(), fireball.castingTime + " · " + fireball.range);
   assert.equal(adjusted.detail(), fireball.castingTime + " · 300 ft");
   assert.equal(recall.detail(), "Fireball · Level 4 · 1d4: 4 · Slot retained · Concentration on Bless ends");
+  assert.equal(entered.detail(), "Fireball · Level 4 · Own 1d4: 2 · Slot expended");
   assert.equal(companion.label(), "Find Familiar · Fey");
   assert.equal(companion.detail(), "Wild Companion · Wild Shape");
   assert.equal(custom.label(), "Cast My spell (Cantrip)");

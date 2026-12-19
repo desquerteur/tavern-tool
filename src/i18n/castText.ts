@@ -12,6 +12,8 @@ export interface CastLog {
   pact?: boolean;
   recall?: number;
   saved?: boolean;
+  /** The Spell Recall d4 was the player's own roll (manual slot spending), not an app roll. */
+  entered?: boolean;
 }
 
 interface CastOptions {
@@ -40,7 +42,7 @@ export function castText(R: RulesEngine) {
     const level = entry.level === 0 ? tr("Zaubertrick", "Cantrip")
       : entry.level ? (entry.pact ? tr("Pakt · ", "Pact · ") : "") + tr("Grad ", "Level ") + entry.level
       : entry.via ? resourceName(entry.via) : tr("Ritual", "Ritual");
-    const result = entry.recall === undefined ? "" : " · 1d4: " + entry.recall
+    const result = entry.recall === undefined ? "" : " · " + (entry.entered ? tr("Eigener 1d4: ", "Own 1d4: ") : "1d4: ") + entry.recall
       + (entry.saved ? tr(" · Platz behalten", " · Slot retained") : tr(" · Platz verbraucht", " · Slot expended"));
     return (entry.companion ? rule("Wild Companion") + " · " : "") + level + result;
   };

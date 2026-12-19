@@ -16,7 +16,6 @@ import { wizardRestChoices, wizardRestPatch } from "../rules/wizardRest";
 import { powerDescription, powerFor, powerTitle } from "../rules/classPower";
 import { potentEffect, strikeEffect } from "../rules/powerEffects";
 import { orderBonus, orderDescription, orderExtra, orderFor, orderTitle } from "../rules/classOrder";
-import { sameCastingSource } from "../lib/advancement";
 import { arcanumKey, claimArcanum } from "../lib/mysticArcanumPlay";
 import { arcanumGrades, arcanumProblem, castableArcana, warlockTrack, withArcanum } from "../rules/mysticArcanum";
 import { MysticArcanum } from "../components/MysticArcanum";
@@ -85,6 +84,8 @@ import { wildResurgence } from "../rules/wildResurgence";
 import { claimResurgence, resurgencePatch } from "../lib/wildResurgencePlay";
 import { wildCompanion } from "../rules/wildCompanion";
 import { claimWildCompanion } from "../lib/wildCompanionPlay";
+import { claimSlotCast, pickStillValid, recallFace, slotConsequence, slotPickScope, SlotModeError, type SlotPick } from "../lib/slotPayment";
+import { SlotPaymentPanel } from "./SlotPayment";
 import { grantedCasts } from "../rules/grantedCasts";
 import { elfChoice, elfGrants, elfSpells, isElfMarker } from "../rules/elf";
 import ItemUse from "../components/ItemUse";
@@ -335,6 +336,12 @@ export default function Sheet() {
   const [pactBusy, setPactBusy] = useState(false);
   const [claimingRecovery, setClaimingRecovery] = useState(false);
   const [castError, setCastError] = useState("");
+  // Manual slot payment (campaign "slots" area off): the selected slot, the player's own
+  // Spell Recall d4, the mode the open dialog showed, and whether that mode went stale.
+  const [slotPick, setSlotPick] = useState<SlotPick>();
+  const [recallInput, setRecallInput] = useState("");
+  const [payFor, setPayFor] = useState<{ scope: string; shownAuto: boolean }>();
+  const [slotStale, setSlotStale] = useState(false);
   const [search, setSearch] = useState("");
   const [playerName, setPlayerName] = useState<string>();
   const [settings, setSettings] = useState<CampaignSettings>();
@@ -661,6 +668,50 @@ export default function Sheet() {
     setManualLong(false);
     setManualError("");
   }
+  // Campaign "slots" area: off (or not loaded yet) means every paid cast needs an explicit
+  // confirmation of the exact slot. A dialog keeps the mode it opened with; a policy flip, or a
+  // sheet change under a selection, discards the selection so the player chooses again.
+  const slotsAuto = activeArea("slots", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  const payDialog = castFor ? "cast:" + castSource + ":" + castFor : companionFor === id ? "companion" : "";
+  const payScope = JSON.stringify([ownerUid ?? null, id, payDialog]);
+  if (!payDialog) {
+    if (payFor || slotPick || slotStale || recallInput) {
+      setPayFor(undefined);
+      setSlotPick(undefined);
+      setRecallInput("");
+      setSlotStale(false);
+    }
+  } else if (payFor?.scope !== payScope) {
+    setPayFor({ scope: payScope, shownAuto: slotsAuto });
+    setSlotPick(undefined);
+    setRecallInput("");
+  } else if (payFor.shownAuto !== slotsAuto) {
+    setPayFor({ scope: payScope, shownAuto: slotsAuto });
+    setSlotPick(undefined);
+    setRecallInput("");
+    setSlotStale(true);
+  } else if (slotPick && !claimingRecovery && !pickStillValid(slotPick, payScope, c, slotsAuto)) {
+    setSlotPick(undefined);
+    setRecallInput("");
+    setCastError(tr("Charakter geändert. Wähle den Platz erneut.", "Character changed. Choose the slot again."));
+  }
+  const payAuto = payFor?.scope === payScope ? payFor.shownAuto : slotsAuto;
+  const pickSlot = (row: SlotRow) => {
+    if (payAuto || claimingRecovery) return;
+    setSlotPick(slotPickScope(payScope, c, row, false));
+    setRecallInput("");
+    setSlotStale(false);
+    setCastError("");
+  };
+  const cancelSlot = () => { if (!claimingRecovery) { setSlotPick(undefined); setRecallInput(""); } };
+  const pickedRow = slotPick ? slots.find(r => r.key === slotPick.key) : undefined;
+  const paidStale = (name?: string, source?: SpellSource) => {
+    setSlotStale(true);
+    setSlotPick(undefined);
+    setRecallInput("");
+    // A one-click cast had no dialog: reopen the choice in the current mode.
+    if (name && source && !castFor) { setCastError(""); setCastSource(source); setCastFor(name); }
+  };
   const showXp = settings?.progression === "xp";
   const xp = c.xp ?? 0;
   // Player in a campaign without "freies Bearbeiten": class, spells, expertise … change only with a level-up
@@ -2006,11 +2057,18 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   };
   // A distinct action, never a prepared spell, Chain cast or ritual.
   const companion = wildCompanion(c);
-  const summonCompanion = async (row?: SlotRow) => {
+  const summonCompanion = async (row?: SlotRow, pay?: { shownAuto: boolean; recall?: number }) => {
     if (!companion || !canEdit || recoveryBusy.current || companionFor !== id
       || (row ? free(row) <= 0 : companion.remaining <= 0)) return;
     const spell = "Find Familiar";
-    const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
+    const shownAuto = pay?.shownAuto ?? payAuto;
+    if (row && shownAuto !== slotsAuto) { paidStale(); return; }
+    // Automatic: the app rolls Spell Recall once per action. Manual: the player's own d4 face.
+    const eligible = !!row && canRecall(R, c, row.spellLevel);
+    const rolled = eligible && shownAuto ? rollDice("1d4") : undefined;
+    const face = !eligible ? undefined : shownAuto ? rolled?.total : pay?.recall;
+    if (eligible && face === undefined) return;
+    const recall = face === undefined ? undefined : { total: face };
     const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
     recoveryBusy.current = true;
     setClaimingRecovery(true);
@@ -2022,9 +2080,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         else if (!saved) changes.slotsUsed = { ...c.slotsUsed, [row.key]: (c.slotsUsed?.[row.key] ?? 0) + 1 };
         patch(changes);
       } else {
-        await claimWildCompanion(characterRef(ownerUid, id), c, row, recall?.total);
+        await claimWildCompanion(characterRef(ownerUid, id), c, row, recall?.total, shownAuto);
       }
     } catch (e) {
+      if (e instanceof SlotModeError) { paidStale(); return; }
+      setSlotPick(undefined);
       setCastError((e as Error).message || tr("Wilder Gefährte konnte nicht gespeichert werden.", "Couldn’t save Wild Companion."));
       return;
     } finally {
@@ -2032,10 +2092,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setClaimingRecovery(false);
     }
     const entry: CastLog = { key: Date.now(), spell, companion: true, pact: row?.key === "pact",
-      level: row?.spellLevel, via: "Wild Shape", recall: recall?.total, saved };
+      level: row?.spellLevel, via: "Wild Shape", recall: recall?.total, saved, entered: !!recall && !rolled };
     setRecallResult(recall ? { id, cast: entry } : undefined);
-    if (recall) announce(recall, RECALL + " · " + spell, "spell");
-    (recall ? rollToast : showToast)(castNotice(entry));
+    // Only an app roll goes to the dice log; a player's own d4 is shown, never broadcast as rolled.
+    if (rolled) announce(rolled, RECALL + " · " + spell, "spell");
+    (rolled ? rollToast : showToast)(castNotice(entry));
     setCastLog(log => [entry, ...log].slice(0, 50));
     setCompanionFor(undefined);
   };
@@ -2057,7 +2118,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const mayCastArcanum = (name: string) => canEdit && !claimingRecovery && arcanumSpells.includes(name)
     && (usesUsed[arcanumKey(levelOf(name))] ?? 0) === 0;
   /** Spends the selected resource, counts the cast and handles Concentration. */
-  const castWith = async (name: string, row?: SlotRow, source: SpellSource = "class", spend?: "recovery" | "initiate" | "patron" | "grant") => {
+  const castWith = async (name: string, row?: SlotRow, source: SpellSource = "class", spend?: "recovery" | "initiate" | "patron" | "grant",
+    pay?: { shownAuto: boolean; recall?: number }) => {
     const feat = isInitiate(source) || source === "lineage";
     const mystic = source === "arcanum";
     if (!canEdit || recoveryBusy.current) return;
@@ -2070,9 +2132,17 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       || (spend === "initiate" && (!feat || !mayInitiateCast(name, source)))) return;
     if (row && (lineageOnly(source) || (!feat && pactOnly(name)) || free(row) <= 0)) return;
     if (source === "lineage" && !row && !grant && levelOf(name) > 0 && !info(name)?.ritual) return;
+    // The mode the payment was shown in must still be the campaign's ("slots" area).
+    const shownAuto = pay?.shownAuto ?? (castFor ? payAuto : slotsAuto);
+    if (row && shownAuto !== slotsAuto) { paidStale(name, source); return; }
     // Roll once per action, outside the retryable transaction. Match the
     // expended slot, not the spell's base grade (also when upcasting).
-    const recall = row && canRecall(R, c, row.spellLevel) ? rollDice("1d4") : undefined;
+    // Manual slot spending takes the player's own d4 face instead of an app roll.
+    const eligible = !!row && canRecall(R, c, row.spellLevel);
+    const rolled = eligible && shownAuto ? rollDice("1d4") : undefined;
+    const face = !eligible ? undefined : shownAuto ? rolled?.total : pay?.recall;
+    if (eligible && face === undefined) return;
+    const recall = face === undefined ? undefined : { total: face };
     const saved = !!(row && recall && !recallCost(row.spellLevel, recall.total));
     const freeCast = grant ? grant.name : mystic ? arcanumKey(levelOf(name)) : spend === "patron" ? CONTACT_PATRON : spend === "recovery" ? "Natural Recovery" : spend === "initiate" ? grantFor(source)?.key : undefined;
     const s = info(name);
@@ -2086,25 +2156,21 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       if (grant) p.usesUsed = { ...usesUsed, [grant.key]: grant.used + 1 };
       else if (freeCast) p.usesUsed = { ...usesUsed, [spend === "recovery" ? LAND_RECOVERY : freeCast]: 1 };
       patch(p);
-    } else if (row && (source === "lineage" || recall || hasPact(c) || companion)) {
-      // A regular spell must not overwrite a concurrent Wild Companion or Pact slot payment.
+    } else if (row) {
+      // Every paid slot runs in one transaction: it rechecks the live "slots" policy and writes
+      // only this slot, so it never overwrites a concurrent payment of another pool.
       recoveryBusy.current = true;
       setClaimingRecovery(true);
       setCastError("");
       try {
-        const ref = characterRef(ownerUid, id);
-        previousConcentration = await runTransaction(ref.firestore, async tx => {
-          const current = (await tx.get(ref)).data() as Sheet | undefined;
-          if (!current || !sameCastingSource(c, current) || (source === "lineage" && !lineageSpells(current).includes(name)) || (recall && !canRecall(R, current, row.spellLevel))) throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "Character changed. Please try again."));
-          const slot = sheetClasses(current, R).slots.find(slot => slot.key === row.key && slot.spellLevel === row.spellLevel);
-          const used = current.slotsUsed?.[row.key] ?? 0;
-          if (!slot || used >= slot.total || used < 0 || !Number.isInteger(used)) throw new Error(tr("Dieser Zauberplatz ist nicht mehr verfügbar.", "This slot is no longer available."));
-          tx.update(ref, new FieldPath("spellCasts", name), increment(1), "updatedAt", Date.now(),
-            ...(!saved ? [new FieldPath("slotsUsed", row.key), used + 1] : []),
-            ...(s?.concentration ? ["concentration", name] : []));
-          return current.concentration ?? "";
+        previousConcentration = await claimSlotCast(characterRef(ownerUid, id), c, {
+          spell: name, row, shownAuto, concentration: !!s?.concentration, recall: recall?.total,
+          slotsOf: sheet => sheetClasses(sheet as Sheet, R).slots,
+          allowed: source === "lineage" ? sheet => lineageSpells(sheet as Sheet).includes(name) : undefined,
         });
       } catch (e) {
+        if (e instanceof SlotModeError) { paidStale(name, source); return; }
+        setSlotPick(undefined);
         const message = (e as Error).message || tr("Zauber konnte nicht gespeichert werden.", "Couldn’t save the spell.");
         if (castFor) setCastError(message);
         else showToast({ label: recall ? noticeRule(RECALL) : defer(spellLabel, name), detail: message });
@@ -2141,11 +2207,12 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     }
     const viaChain = !feat && !row && chainCast(name);
     const entry: CastLog = { key: Date.now(), spell: name, level: lvl === 0 ? 0 : row?.spellLevel,
-      via: viaChain ? "Pact of the Chain" : freeCast, recall: recall?.total, saved };
+      via: viaChain ? "Pact of the Chain" : freeCast, recall: recall?.total, saved, entered: !!recall && !rolled };
     setRecallResult(recall ? { id, cast: entry } : undefined);
-    if (recall) announce(recall, RECALL + " · " + name, "spell");
+    // Only an app roll goes to the dice log; a player's own d4 is shown, never broadcast as rolled.
+    if (rolled) announce(rolled, RECALL + " · " + name, "spell");
     const range = s?.range ? spellRange(s, feat) : undefined;
-    (recall ? rollToast : showToast)(castNotice(entry, {
+    (rolled ? rollToast : showToast)(castNotice(entry, {
       initiate: isInitiate(source) && !freeCast,
       patron: spend === "patron",
       ended: s?.concentration && previousConcentration !== name ? previousConcentration : undefined,
@@ -2162,7 +2229,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     if ((s?.level ?? 1) === 0 || (!feat && chainCast(name))) { void castWith(name, undefined, source); return; }
     const opts = slotOptions(name, source);
     const freeCast = isInitiate(source) ? mayInitiateCast(name, source) : (source === "class" && mayRecoverCast(name)) || mayContactPatron(name, source) || !!grantForSpell(name, source)?.remaining;
-    if (opts.length === 1 && !s?.ritual && !freeCast) { void castWith(name, opts[0], source); return; }
+    // One click spends the only usable slot only while slot spending is automatic.
+    if (opts.length === 1 && !s?.ritual && !freeCast && slotsAuto) { void castWith(name, opts[0], source, undefined, { shownAuto: true }); return; }
     if (opts.length || s?.ritual || freeCast) { setCastError(""); setCastSource(source); setCastFor(name); }
   };
   const canCast = (name: string, source: SpellSource = "class") => canEdit && (levelOf(name) === 0 || slotOptions(name, source).length > 0
@@ -4032,36 +4100,47 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
 
       {companion && companionFor === id && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCompanionFor(undefined); }}>
-          <div className="sh-sheet tall" role="dialog" aria-label={tr("Wilder Gefährte", "Wild Companion")} onClick={e => e.stopPropagation()}>
+          <div className="sh-sheet tall" role="dialog" aria-label={tr("Wilder Gefährte", "Wild Companion")} data-slot-mode={payAuto ? "auto" : "manual"} onClick={e => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{tr("Wilder Gefährte", "Wild Companion")}</h3>
               <button className="sh-x" aria-label={tr("Schließen", "Close")} disabled={claimingRecovery} onClick={() => setCompanionFor(undefined)}>×</button>
             </div>
             <p><strong>{tr("Vertrauten finden", "Find Familiar")}</strong> {tr("· Magie-Aktion · ohne Material", "· Magic action · No material components")}</p>
             <p className="muted">{tr("Dein Vertrauter ist ein Feenwesen und verschwindet, sobald du deine nächste lange Rast beendest.", "Your familiar is a Fey and disappears when you finish your next long rest.")}</p>
+            {!payAuto && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
+            {slotStale && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             <div className="sh-slotpick">
               <button className="sh-patron" aria-label={tr("Tiergestalt einsetzen", "Use Wild Shape")} disabled={claimingRecovery || !companion.remaining}
                 onClick={() => void summonCompanion()}>
                 <strong>{tr("Tiergestalt", "Wild Shape")}</strong><small>{companion.remaining}/{companion.max} {tr("übrig · ohne Platz", "remaining · No slot required")}</small>
               </button>
-              {slots.map(r => <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => void summonCompanion(r)}>
+              {slots.map(r => <button key={r.key} disabled={claimingRecovery || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
+                onClick={() => payAuto ? void summonCompanion(r, { shownAuto: true }) : pickSlot(r)}>
                 <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
               </button>)}
             </div>
+            {!payAuto && pickedRow && <SlotPaymentPanel spell={spellLabel("Find Familiar")} level={pickedRow.spellLevel} pact={pickedRow.key === "pact"}
+              free={free(pickedRow)} total={pickedRow.total} consequence={{ kind: "none" }}
+              recallLabel={canRecall(R, c, pickedRow.spellLevel) ? rule(RECALL) : undefined} recallInput={recallInput} onRecallInput={setRecallInput}
+              busy={claimingRecovery} onCancel={cancelSlot}
+              onConfirm={() => void summonCompanion(pickedRow, { shownAuto: false, recall: recallFace(recallInput) })} />}
           </div>
         </div>
       )}
 
       {castFor && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>
-          <div className="sh-sheet tall" role="dialog" aria-label={tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)} onClick={(e) => e.stopPropagation()}>
+          <div className="sh-sheet tall" role="dialog" aria-label={tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)} data-slot-mode={payAuto ? "auto" : "manual"} onClick={(e) => e.stopPropagation()}>
             <div className="sh-sheet-head"><h3>{tr(`${spellLabel(castFor)} wirken`, `Cast ${spellLabel(castFor)}`)}{castFeat && " · " + resourceName(grantFor(castSource)?.key ?? "")}</h3><button className="sh-x" aria-label={tr("Schließen", "Close")} onClick={() => { if (!recoveryBusy.current) setCastFor(undefined); }}>×</button></div>
             <p className="muted">{!castFeat && pactOnly(castFor) ? tr("Buch der uralten Geheimnisse · nur als Ritual", "Book of Ancient Secrets · Ritual only") : castFeat || castGrant?.remaining ? tr("Wähle eine Art zu wirken", "Choose a casting method") : tr("Wähle den Zauberplatzgrad", "Choose a slot level")}{!lineageOnly(castSource) && castInfo?.higherLevels ? tr(" – höherer Grad verstärkt den Zauber:", " – a higher level enhances the spell:") : ":"}</p>
+            {!payAuto && <p className="muted">{tr("Manueller Zauberplatzverbrauch: Wähle einen Platz und bestätige ihn.", "Manual spell slot spending: choose a slot, then confirm it.")}</p>}
+            {slotStale && <p className="sh-error" role="alert" data-testid="slot-pay-stale">{new SlotModeError().message}</p>}
             {castError && <p className="sh-error" role="alert">{castError}</p>}
             {!lineageOnly(castSource) && castInfo?.higherLevels && <p className="sh-higher">{castInfo.higherLevels}</p>}
             <div className="sh-slotpick">
               {slots.filter((r) => !lineageOnly(castSource) && (castFeat || !pactOnly(castFor)) && r.spellLevel >= Math.max(1, castInfo?.level ?? 1)).map((r) => (
-                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} onClick={() => castWith(castFor, r, castSource)}>
+                <button key={r.key} disabled={claimingRecovery || free(r) <= 0} aria-pressed={payAuto ? undefined : slotPick?.key === r.key}
+                  onClick={() => payAuto ? void castWith(castFor, r, castSource, undefined, { shownAuto: true }) : pickSlot(r)}>
                   <strong>{r.key === "pact" ? tr("Pakt · ", "Pact · ") : ""}{tr("Grad", "Level")} {r.spellLevel}</strong><small>{free(r)}/{r.total} {tr("frei", "available")}</small>
                 </button>
               ))}
@@ -4078,6 +4157,15 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 onClick={() => castWith(castFor, undefined, castSource, "initiate")}><strong>{tr("Eingeweihter der Magie", "Magic Initiate")}</strong><small>{tr("ohne Platz · 1× pro langer Rast", "No slot · Once per long rest")}</small></button>}
               {castInfo?.ritual && <button disabled={claimingRecovery} onClick={() => castWith(castFor, undefined, castSource)}><strong>{tr("Ritual", "Ritual")}</strong><small>{tr("ohne Platz, +10 min", "No slot, +10 min")}</small></button>}
             </div>
+            {!payAuto && pickedRow && (() => {
+              const consequence = slotConsequence(castFor, !!castInfo?.concentration, conc);
+              return <SlotPaymentPanel spell={spellLabel(castFor)} level={pickedRow.spellLevel} pact={pickedRow.key === "pact"}
+                free={free(pickedRow)} total={pickedRow.total}
+                consequence={consequence.kind === "replace" ? { ...consequence, ended: spellLabel(consequence.ended) } : consequence}
+                recallLabel={canRecall(R, c, pickedRow.spellLevel) ? rule(RECALL) : undefined} recallInput={recallInput} onRecallInput={setRecallInput}
+                busy={claimingRecovery} onCancel={cancelSlot}
+                onConfirm={() => void castWith(castFor, pickedRow, castSource, undefined, { shownAuto: false, recall: recallFace(recallInput) })} />;
+            })()}
           </div>
         </div>
       )}

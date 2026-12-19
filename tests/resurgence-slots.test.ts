@@ -66,6 +66,7 @@ const hooks = registerHooks({
       source: `
         export class FieldPath { constructor(...parts) { return parts; } }
         export const increment = amount => ({ increment: amount });
+        export const doc = (db, path, id) => ({ path, id });
         export const runTransaction = (db, callback) => callback({
           get: async () => ({ data: () => db.current }),
           update: (_, ...args) => db.writes.push(args),
@@ -83,11 +84,11 @@ test("Wild Companion can pay with the fifth slot, but not after a Long Rest or e
   const db = { current: current as SheetCharacter, writes: [] as unknown[][] };
   const target = { firestore: db } as unknown as DocumentReference;
   const row = { key: "1", label: "Level 1", spellLevel: 1, total: 5 };
-  await claimWildCompanion(target, current, row, undefined);
+  await claimWildCompanion(target, current, row, undefined, true);
   assert.deepEqual(db.writes[0].slice(-2), [["slotsUsed", "1"], 5]);
   db.current = { ...current, slotsUsed: { wildResurgence: 1, 1: 5 } };
-  await assert.rejects(claimWildCompanion(target, db.current, row, undefined));
+  await assert.rejects(claimWildCompanion(target, db.current, row, undefined, true));
   db.current = { ...current, slotsUsed: {} };
-  await assert.rejects(claimWildCompanion(target, druid, row, undefined));
+  await assert.rejects(claimWildCompanion(target, druid, row, undefined, true));
   assert.equal(db.writes.length, 1);
 });
