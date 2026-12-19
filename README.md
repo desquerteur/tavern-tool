@@ -23,9 +23,14 @@ attribution continue to apply.
 Design decision, rollout in progress: automate every supported rule that can be
 resolved from known information. Each campaign defaults to maximum automation.
 The DM can choose all on, all off, or individual areas: roll benefits and rerolls, damage and targeting,
-conditions, reactions, monster actions, item effects, rest recovery and spell slot spending.
+conditions, reactions, monster actions, item effects, rest recovery, spell slot spending and class self-healing.
 All off includes future areas unless the DM opts back in. Movement and visibility
 are planned, not selectable yet.
+
+With **Class self-healing** off, Second Wind, Wholeness of Body and Lay on
+Hands on yourself spend only the use or points. Roll any healing dice at the
+table and record the result through Hit Points. Potions and rests have their
+own switches.
 
 Under **Rest & play**, turn off **Rest recovery** to replace group updates
 with a temporary DM checklist. On a sheet, select the effects to apply;

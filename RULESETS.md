@@ -1310,7 +1310,12 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. With damage enabled, confirm a hit and apply its rolled damage to one tracker target. | Manual dice and add form when off. Roll a d6 for a printed Recharge range on request. The DM tracks spent actions and handles saves, Multiattack and riders. See MONSTER-ACTIONS.md. |
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
+| Class self-healing | Second Wind, Wholeness of Body and self-targeted Lay on Hands apply healing when spending the resource. | Spend only the use or points. Roll any required dice separately and enter healing through Hit Points. HP and death saves stay unchanged until you record the healing. |
 | Spell slot spending | A sheet spell with a single payment option can spend a slot directly. The app rolls eligible Spell Recall dice. | Select and confirm a slot, including for Wild Companion. Enter your own Spell Recall d4 where eligible. Cancel to leave the spell and resources untouched. |
+
+Class self-healing does not change Tactical Mind, Lay on Hands on another
+creature, or cure costs. It is independent of item effects and rest recovery.
+See `scripts/healing-benefits-e2e.mjs`.
 
 The manual checklist resets on reload or change of rest type. It does not issue
 party-rest credits. Hunter choices can be recorded separately; a Wizard cantrip

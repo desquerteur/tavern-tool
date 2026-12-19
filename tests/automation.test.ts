@@ -55,7 +55,7 @@ test("the wizard exposes only integrated areas and preserves hidden policy choic
 });
 
 test("spell slot spending is its own area, shown right after rest recovery and on by default", () => {
-  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "movement"]);
+  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "healing", "movement"]);
   assert.equal(VISIBLE_AREAS[VISIBLE_AREAS.indexOf("resources") + 1], "slots");
   assert.equal(enabled(undefined, "slots"), true);
   assert.equal(enabled(automationOf({}), "slots"), true);
@@ -69,4 +69,18 @@ test("spell slot spending is its own area, shown right after rest recovery and o
   assert.equal(enabled(automationOf({ defaultOn: false, overrides: {} }), "slots"), false);
   assert.equal(activeArea("slots", undefined, undefined, setAll(false)), true);
   assert.equal(activeArea("slots", "a", undefined, undefined), false);
+});
+
+test("class self-healing follows the party baseline without affecting rests, slots or potions", () => {
+  assert(VISIBLE_AREAS.includes("healing"));
+  assert.equal(enabled(undefined, "healing"), true);
+  assert.equal(enabled(setAll(false), "healing"), false);
+  assert.equal(activeArea("healing", "a", "b", setAll(true)), false);
+  assert.equal(activeArea("healing", undefined, undefined, setAll(false)), true);
+  for (const baseline of [true, false]) {
+    const policy = setArea(setAll(baseline), "healing", !baseline);
+    assert.deepEqual(automationOf(JSON.parse(JSON.stringify(policy))), policy);
+    assert.equal(enabled(policy, "healing"), !baseline);
+    for (const key of ["resources", "slots", "items"] as const) assert.equal(enabled(policy, key), baseline);
+  }
 });
