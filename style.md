@@ -771,3 +771,6 @@ The active slot has an accent border and a 1px inset outline plus the
 pressed state for assistive technology. The confirmation grid uses an 8px gap,
 a 1px line divider and 10px top padding. The d4 field is at most 6em wide
 with 4px label spacing. The existing dialog actions align right with an 8px gap.
+The unavailable-campaign notice reuses the sheet banner and status role.
+Its detach action uses the existing destructive confirmation dialog. Slot
+errors stay inside the cast dialog as text alerts, not color-only signals.

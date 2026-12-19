@@ -31,7 +31,7 @@ Under **Rest & play**, turn off **Rest recovery** to replace group updates
 with a temporary DM checklist. On a sheet, select the effects to apply;
 none are checked by default. This does not grant permission to start rests.
 
-Turn off **Spell slot spending** to confirm the spell, exact slot and any change
+Turn off **Spell slot spending** on a campaign to confirm the sheet spell, exact slot and any change
 to Concentration before paying. This is separate from Rest recovery. The player
 enters their own d4 for an eligible Boon of Spell Recall cast in this mode.
 

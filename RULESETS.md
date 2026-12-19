@@ -1259,7 +1259,15 @@ Paid sheet spells recheck the campaign’s slot policy and remaining slots befor
 writing. Changes of mode cancel any pending payment choice. A confirmed manual
 payment still counts the cast, charges the slot when required and updates
 Concentration. This switch does not change rituals, free uses, cantrips,
-class resource conversions or the tracker’s separate damage rolls.
+class resource conversions or the tracker’s separate damage rolls. Using Shield
+in the tracker changes AC and reaction availability only. Record its slot on
+the character sheet separately; the tracker does not spend a sheet slot.
+If the sheet still points to a campaign its owner cannot read, paid casts
+stop rather than assuming solo rules. Only the owner can confirm detachment.
+The app checks the campaign on the server first; a connection failure is
+not proof of removal. Detaching clears the campaign link, pending edit and
+level-up requests and the Land rest release. It does not change the campaign,
+spell counts, Concentration or remaining slots.
 See `tests/slot-payment.test.ts` and `scripts/slot-payment-e2e.mjs`.
 
 Shared initiative writes require a connection. Each transaction rechecks the

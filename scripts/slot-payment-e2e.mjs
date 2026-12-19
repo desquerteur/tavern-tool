@@ -308,7 +308,7 @@ try {
   const why = blocked.getByTestId("slot-pay-unavailable");
   await why.waitFor();
   assert.equal(await why.getAttribute("role"), "alert");
-  assert((await why.innerText()).startsWith("This character's campaign is unavailable."));
+  assert.match(await why.innerText(), /^This character['’]s campaign is unavailable\. No spell slot was spent\./);
   assert(await level(blocked, 1).isDisabled(), "paid slot buttons are disabled while the campaign is unavailable");
   assert.equal(await blocked.getByTestId("slot-pay-confirm").count(), 0);
   await stillLinked();
