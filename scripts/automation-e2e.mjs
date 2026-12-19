@@ -106,6 +106,22 @@ try {
       assert.equal(await box.locator(".monster-attack button").count(), 0);
       assert.equal(await box.getByRole("button", { name: /Add to initiative/ }).count(), 0);
     }
+    await box.getByRole("searchbox").fill("Ankheg");
+    await box.locator(".monster-matches strong").getByText("Ankheg", { exact: true }).click();
+    const recharge = box.locator(".monster-recharge");
+    await recharge.waitFor();
+    if (on) {
+      await recharge.locator("button[data-recharge]").first().click();
+      const status = recharge.locator("[data-recharge-result]");
+      await status.waitFor();
+      const face = Number((await status.locator("strong").innerText()).split(": ").pop());
+      assert(Number.isInteger(face) && face >= 1 && face <= 6);
+      assert.equal(await status.getAttribute("data-recharge-result"), face === 6 ? "success" : "failure");
+      await shot(dmPage, "recharge", recharge);
+    } else {
+      assert.equal(await recharge.locator("button").count(), 0);
+      assert.match(await recharge.locator("code").first().innerText(), /1d6: 6/);
+    }
     await dmPage.locator("summary").filter({ hasText: "Monster actions" }).click();
   };
   await open(a);
@@ -296,6 +312,29 @@ try {
   const area = dmPage.getByTestId("area-damage");
   const field = name => area.getByTestId("area-" + name);
   await area.locator("summary").click();
+  // Switching save abilities must not carry a Dexterity bonus into Constitution.
+  for (const [spell, slot, save, min, max] of [
+    ["Burning Hands", "1", "Dexterity", 3, 18],
+    ["Thunderwave", "1", "Constitution", 2, 16],
+    ["Cone of Cold", "5", "Constitution", 8, 64],
+  ]) {
+    await field("spell").selectOption(spell);
+    await field("slot").selectOption(slot);
+    await field("dc").fill("15");
+    await field("pick-p").check();
+    assert.match(await area.locator("legend").first().innerText(), new RegExp(save));
+    if (spell === "Burning Hands") await field("bonus-p").fill("4");
+    if (spell === "Thunderwave") assert.notEqual(await field("bonus-p").inputValue(), "4");
+    await field("roll").click();
+    await field("result").waitFor();
+    const damage = Number((await field("damage-total").innerText()).match(/=\s*(\d+)/)?.[1]);
+    assert(damage >= min && damage <= max, spell);
+    if (spell === "Thunderwave") {
+      await field("outcome-p-fail").click();
+      await shot(dmPage, "thunderwave", field("result"));
+    }
+  }
+  assert.equal(Number((await request(encounter, player)).combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 100);
   await field("spell").selectOption("Fireball");
   await field("slot").selectOption("3");
   await field("dc").fill("15");
