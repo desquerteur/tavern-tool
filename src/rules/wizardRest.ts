@@ -1,12 +1,13 @@
 import { tr } from "../i18n/locale";
 import type { Character } from "../lib/types";
+import { getRuleset } from "./index";
 import { initiateOptions } from "./magicInitiate";
 import { classLevels } from "./multiclass";
 
 // SRD 5.2.1, Wizard: Spellcasting. Use the same Wizard list as the rules
 // catalog, but only exchange spells learned through the class itself.
 export function wizardRestChoices(c: Character) {
-  if (c.ruleset === "5e-2014" || (c.className !== "Wizard" && !c.progression?.levels.Wizard)) return;
+  if (getRuleset(c) === "5e-2014" || (c.className !== "Wizard" && !c.progression?.levels.Wizard)) return;
   const level = classLevels(c).find(row => row.className === "Wizard")?.level;
   const spells = c.className === "Wizard" ? c.spells : c.progression?.secondary.Wizard?.spells;
   if (!level || !spells || new Set(spells).size !== spells.length) return;

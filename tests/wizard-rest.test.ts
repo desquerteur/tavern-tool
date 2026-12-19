@@ -44,3 +44,13 @@ test("rest transaction rejects a stale spell list, class, campaign or edition", 
     assert.throws(() => wizardRestPatch({ ...base, ...patch }, base, "Light", "Fire Bolt"), /erneut/);
   }
 });
+
+test("an older 2014 ruleset tag cannot offer a revised Wizard rest exchange", () => {
+  const legacy = { ...base, ruleset: "2014" } as unknown as Character;
+  assert.equal(wizardRestChoices(legacy), undefined);
+  assert.throws(() => wizardRestPatch(legacy, legacy, "Light", "Fire Bolt"));
+  const secondary = { ...legacy, className: "Bard", level: 2, spells: ["Light"],
+    progression: { order: ["Bard", "Wizard"], last: "Wizard", levels: { Bard: 1, Wizard: 1 },
+      secondary: { Wizard: { features: [], spells: base.spells } } } };
+  assert.equal(wizardRestChoices(secondary), undefined);
+});
