@@ -798,3 +798,13 @@ Use a 60% black backdrop. Stack two radio rows with an 8px gap; each row
 pairs a 20px radio with the set name, muted 13px dice and 28px total.
 The selected row repeats the gold outline. The accent confirmation button
 is at least 44px high and uses half opacity while disabled.
+
+## Saving throw Advantage choices
+
+Keep Defy Death inside the dark red death-save card, with its recovery
+threshold visible whether Advantage is on or off. Use the existing
+`sh-focus-check` inset (deep background, 10px radius, 10px by 12px padding,
+6px grid gap) and 13px muted helper text. Eldritch Mind belongs in the
+damage dialog under the Concentration save preview. Both opt-ins use
+`sh-hp-critical`: a label at least 44px tall with a 20px accent checkbox
+and 10px gap. Explain the scope in words, not only through color.

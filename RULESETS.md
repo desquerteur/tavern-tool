@@ -906,8 +906,10 @@ The sheet does not infer a new turn from page loads or the initiative tracker.
 - Both editions: Survivor at Champion 18 heals 5 + effective Constitution
   modifier at 1 HP through half the effective maximum, ignoring temporary HP.
 - Revised: Heroic Warrior at Champion 10 grants missing Heroic Inspiration
-  at the start of a combat turn. At Champion 18, Defy Death grants advantage
-  and restores 1 HP on a kept 18–20. An 18 or 19 is not logged as a natural 20.
+  at the start of a combat turn. At Champion 18, Defy Death offers Advantage
+  on death saves under the roll benefits policy below. The kept 18–20 still
+  restores 1 HP even when the player declines Advantage. An 18 or 19 is not
+  logged as a natural 20.
 - Death saves use the kept die for natural effects and the modified total
   for DC 10. Generic active item save bonuses apply, not ability-specific
   bonuses. Legacy exhaustion 3–5 imposes disadvantage; revised exhaustion
@@ -1044,6 +1046,17 @@ after use and on any change of character, campaign, policy or eligibility
 Modifiers, legacy Remarkable Athlete half proficiency, Exhaustion,
 Disadvantage cancelling and the Monk and Persistent Rage prompts after
 initiative stay unchanged. Tests: `trait-advantage-play.test.ts`.
+
+### Death and Concentration saves
+
+Defy Death and Eldritch Mind follow **Roll benefits and rerolls**. With the
+switch on, the sheet applies an eligible benefit automatically. Solo and
+demo play keep this default. With it off, players can opt in separately for
+a death save or for a damage-triggered Concentration save. Neither choice
+arms the other, and neither uses the checkbox for checks and Initiative.
+The setting controls Advantage, not the saving throw DC, bonuses, or the
+effects of the result. It never changes an earlier roll.
+See `scripts/defy-death-e2e.mjs` and `scripts/eldritch-mind-e2e.mjs`.
 
 ## Tiefling legacies
 
@@ -1192,7 +1205,8 @@ protects Hunter's Mark from damage at Ranger level 13 or higher.
 
 The Constitution save includes effective Constitution, recorded save
 proficiency at total character level, supported equipment bonuses and
-exhaustion. The 2024 Warlock's Eldritch Mind grants advantage. Add other
+exhaustion. The 2024 Warlock's Eldritch Mind follows the roll benefits
+policy for Concentration saves described above. Add other
 modifiers and sources of advantage or disadvantage in the dialog; opposing
 sources cancel. Natural 1 and 20 do not override the total. HP and spell
 loss commit together; only a committed roll goes to the normal save log.

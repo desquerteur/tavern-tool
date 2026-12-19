@@ -2568,7 +2568,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 ? tr("Dem Tod trotzen · Vorteil · Bei 18–20 auf dem Würfel: 1 TP zurück", "Defy Death · Advantage · Regain 1 HP on a roll of 18–20")
                 : tr("Dem Tod trotzen · Bei 18–20 auf dem Würfel: 1 TP zurück", "Defy Death · Regain 1 HP on a roll of 18–20")}</small>}
               {survival.defy && !defyOn && canEdit && <div className="sh-focus-check sh-defy-check">
-                <label><input type="checkbox" data-testid="manual-defy-advantage" checked={defyArmed}
+                <label className="sh-hp-critical"><input type="checkbox" data-testid="manual-defy-advantage" checked={defyArmed}
                   onChange={e => setDefyFor(e.target.checked ? defyNow : undefined)} /> {tr("Vorteil beim nächsten Todesrettungswurf", "Advantage on the next death save")}</label>
                 <small>{tr("Wurfvorteile der Kampagne sind aus. Gilt nur für den nächsten Todesrettungswurf und schaltet sich danach ab.",
                   "Campaign roll benefits are off. Applies to the next death save only, then turns off.")}</small>
