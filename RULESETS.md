@@ -1247,6 +1247,7 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. With damage enabled, confirm a hit and apply its rolled damage to one tracker target. | Manual dice and add form when off. Roll a d6 for a printed Recharge range on request. The DM tracks spent actions and handles saves, Multiattack and riders. See MONSTER-ACTIONS.md. |
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
+| Spell slot spending | A sheet spell with a single payment option can spend a slot directly. The app rolls eligible Spell Recall dice. | Select and confirm a slot, including for Wild Companion. Enter your own Spell Recall d4 where eligible. Cancel to leave the spell and resources untouched. |
 
 The manual checklist resets on reload or change of rest type. It does not issue
 party-rest credits. Hunter choices can be recorded separately; a Wizard cantrip
@@ -1254,6 +1255,13 @@ swap, Circle of the Land terrain change or Weapon Mastery change that requires a
 confirmation of the full rest. Switching modes does not undo completed writes.
 Movement and visibility are not yet switchable. Rest recovery does not control
 resource spending outside rests or equipment bonuses.
+Paid sheet spells recheck the campaign’s slot policy and remaining slots before
+writing. Changes of mode cancel any pending payment choice. A confirmed manual
+payment still counts the cast, charges the slot when required and updates
+Concentration. This switch does not change rituals, free uses, cantrips,
+class resource conversions or the tracker’s separate damage rolls.
+See `tests/slot-payment.test.ts` and `scripts/slot-payment-e2e.mjs`.
+
 Shared initiative writes require a connection. Each transaction rechecks the
 current policy and applies its change to the latest encounter, not the last
 local snapshot. Tracker HP and character-sheet HP remain separate.
