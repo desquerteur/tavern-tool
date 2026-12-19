@@ -190,6 +190,9 @@ try {
   await dmPage.locator(".turn-bar .primary").click();
   await dmPage.locator(".combatant.active").getByText("Scout", { exact: true }).waitFor();
   assert(await fighter.getByText("Reaction used", { exact: true }).isVisible());
+  // Tracker updates must not leave duplicate spell panels mounted.
+  assert.equal(await panel.count(), 1, "one single-target spell panel");
+  assert.equal(await dmPage.getByTestId("area-damage").count(), 1, "one area spell panel");
   await panel.locator("summary").click();
   await panel.locator("select").filter({ has: dmPage.locator('option[value="Fire Bolt"]') }).selectOption("Fire Bolt");
   await panel.getByLabel("Character level").fill("5");
