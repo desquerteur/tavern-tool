@@ -89,6 +89,8 @@ function weaponTerms(expr: string): { dice: { count: number; sides: number }[]; 
   return dice.length ? { dice, modifier } : undefined;
 }
 
+export const canDrawSavage = (expr: string) => weaponTerms(expr) !== undefined;
+
 /** Draw both weapon sets and roll everything else once; undefined when the parts don't qualify. */
 export function drawSavage(parts: SavagePart[], draw: (sides: number) => number = rollDie,
   rollOther: (expr: string) => RollResult = roll): SavageDraw | undefined {

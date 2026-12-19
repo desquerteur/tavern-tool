@@ -576,10 +576,10 @@ set can be selected. With benefits off or on a solo sheet, opt in before
 rolling and choose a set yourself. The weapon dice alone are rolled twice;
 the modifier and extra damage count once. A critical hit compares two
 sets of the doubled weapon dice. Graze, spells and unarmed strikes do not
-trigger this feature.
+trigger this feature. The separate Cleave damage shortcut remains manual.
 
-Drawing consumes the use. Closing the choice keeps the first set rather
-than offering a redraw. One damage event carries the discarded dice too.
+Drawing consumes the use. Closing the choice keeps the selected set or, if
+none is selected, the first set. It never offers a redraw. One damage event carries the discarded dice too.
 The sheet does not infer a hit or the start of another turn. Select
 **New turn** when the turn changes. This reminder is local to the current
 session, not shared between devices or saved on the character.

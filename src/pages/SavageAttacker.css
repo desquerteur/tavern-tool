@@ -6,8 +6,10 @@
 /* Armed weapon damage buttons announce the second draw before the click. */
 .sh-roll.dmg.savage, .sh-crit-damage.savage { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
 
-.sh-savage-backdrop { position: fixed; inset: 0; z-index: 130; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
-.sh-savage { width: 100%; max-width: 480px; background: var(--surface); border-top: 3px solid var(--gold); border-radius: 16px 16px 0 0;
+dialog.sh-savage::backdrop { background: rgba(0,0,0,.6); }
+dialog.sh-savage:not([open]) { display: none; }
+dialog.sh-savage { margin: auto auto 0; width: 100%; max-width: min(100vw, 480px); max-height: 95dvh; overflow-y: auto;
+  border: 0; color: var(--text); background: var(--surface); border-top: 3px solid var(--gold); border-radius: 16px 16px 0 0;
   padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 -4px 24px rgba(0,0,0,.5); }
 .sh-savage-head { display: flex; align-items: center; justify-content: space-between; font: 700 18px var(--font-head); }
 .sh-savage p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }

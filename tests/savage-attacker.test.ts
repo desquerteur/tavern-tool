@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { drawSavage, hasSavageAttacker, savageOptions, savageResult, savageSources, setTotal,
+import { canDrawSavage, drawSavage, hasSavageAttacker, savageOptions, savageResult, savageSources, setTotal,
   type SavagePart, type SavageSheet } from "../src/rules/savageAttacker.ts";
 import type { RollResult } from "../src/lib/dice";
 
@@ -193,4 +193,11 @@ test("accepts spaces and German W notation in the weapon expression", () => {
   const d = drawSavage([{ expr: "1W8 + 2", type: "Slashing" }], faces(5, 6))!;
   assert.equal(d.weaponModifier, 2);
   assert.equal(savageResult(d, 1).total, 8);
+});
+
+test("only eligible weapon dice are marked as a two-set draw", () => {
+  assert.equal(canDrawSavage("1"), false);
+  assert.equal(canDrawSavage("1d8+3"), true);
+  assert.equal(canDrawSavage("2W6 - 1"), true);
+  assert.equal(canDrawSavage("1d6-1d4"), false);
 });

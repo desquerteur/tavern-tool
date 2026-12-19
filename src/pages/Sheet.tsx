@@ -109,7 +109,7 @@ import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import { characterArmorClass, effectiveAbilities, itemAttacks, revisedAttackFor, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
 import { useItemCatalog } from "../lib/itemCatalog";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type TouchEvent } from "react";
-import { drawSavage, hasSavageAttacker, savageOptions, type SavageDraw, type SavagePart } from "../rules/savageAttacker";
+import { canDrawSavage, drawSavage, hasSavageAttacker, savageOptions, type SavageDraw, type SavagePart } from "../rules/savageAttacker";
 import { dropStaleSavage, newSavageTurn, pickSavage, savageArmed, savageChoice, savageDefault, savageOf, setSavageArmed, setSavagePending,
   subscribeSavage, takeSavagePending, type SavagePending } from "../lib/savageAttackerPlay";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -235,7 +235,21 @@ function useDesktop() {
   return desk;
 }
 
+// Keep the sheet behind the choice inert, including when tabbing past the last button.
+function openSavageDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  (dialog.querySelector<HTMLInputElement>("input:checked") ?? dialog.querySelector<HTMLInputElement>("input"))?.focus();
+}
+
 export default function Sheet() {
+  const { uid, id } = useParams();
+  const viewer = useUser();
+  // Do not mix the previous snapshot with a new route while its listener starts.
+  return <CharacterSheet key={JSON.stringify([uid, id, viewer?.uid])} />;
+}
+
+function CharacterSheet() {
   const TABS = sheetTabs();
   const { uid: paramUid, id } = useParams();
   const user = useUser();
@@ -2618,7 +2632,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon",
           criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, true)] })}>{fmtMod(a.hit)}</button>
         <div className="sh-attack-damage">
-          {a.dmg && <button className={"sh-roll dmg" + (legacyRules ? "" : savageMark)} title={legacyRules ? undefined : savageTitle} onClick={() => {
+          {a.dmg && <button className={"sh-roll dmg" + (legacyRules || !canDrawSavage(a.dmg) ? "" : savageMark)} title={legacyRules || !canDrawSavage(a.dmg) ? undefined : savageTitle} onClick={() => {
             const label = rollLabel.damage(a.label, typeLabel(a)), parts = itemParts(a, a.dmg!);
             if (legacyRules) rollParts(label, parts, min);
             else weaponDamage(label, parts.map((p, i) => ({ ...p, weapon: i === 0 })), min, () => rollParts(label, parts, min));
@@ -2678,7 +2692,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
               ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, true, true),
             ] })}>{fmtMod(a.hit)}</button>
             <div className="sh-attack-damage">
-              {a.dmg && <button className={"sh-roll dmg" + (legacyRules ? "" : savageMark)} title={legacyRules ? undefined : savageTitle} onClick={() => {
+              {a.dmg && <button className={"sh-roll dmg" + (legacyRules || !canDrawSavage(a.dmg) ? "" : savageMark)} title={legacyRules || !canDrawSavage(a.dmg) ? undefined : savageTitle} onClick={() => {
                 const label = rollLabel.damage(a.label, a.weapon.type), ordinary = () => rollExpr(label, a.dmg!, undefined, "damage", legacyRules ? 0 : 1);
                 if (legacyRules) ordinary(); else weaponDamage(label, [{ expr: a.dmg!, type: a.weapon.type, weapon: true }], 1, ordinary);
               }}>
@@ -4356,20 +4370,25 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         const { draw, label, min } = savagePending;
         const options = savageOptions(draw, min);
         const chosen = savageChoice(savagePending, draw.better, savageAuto);
+        const finish = (dialog: HTMLDialogElement) => {
+          dialog.close();
+          commitSavage(chosen ?? 0);
+        };
         const names = [tr("Erster Wurf", "First roll"), tr("Zweiter Wurf", "Second roll")];
         return (
-          // Escape (focus stays inside: the radio is focused, the backdrop takes focus on a click) keeps the first set.
-          <div className="sh-savage-backdrop" tabIndex={-1}
-            onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); commitSavage(0); } }}>
-            <div className="sh-savage" role="dialog" aria-modal="true" aria-labelledby="savage-title" data-testid="savage-choice">
+          <dialog className="sh-savage" role="dialog" aria-modal="true" aria-labelledby="savage-title" data-testid="savage-choice"
+            ref={openSavageDialog}
+            onKeyDown={e => { if (e.key === "Escape") e.stopPropagation(); }}
+            onCancel={e => { e.preventDefault(); finish(e.currentTarget); }}
+            onClose={e => { if (e.currentTarget.isConnected) commitSavage(chosen ?? 0); }}>
               <div className="sh-savage-head">
                 <strong id="savage-title">{rule("Savage Attacker")}</strong>
-                <button className="sh-x" aria-label={tr("Schließen", "Close")} title={tr("Schließen: erster Wurf zählt", "Close: the first roll counts")}
-                  onClick={() => commitSavage(0)}>×</button>
+                <button className="sh-x" aria-label={tr("Schließen", "Close")} title={tr("Schließen: Auswahl oder erster Wurf zählt", "Close: keep selection or first roll")}
+                  onClick={e => finish(e.currentTarget.closest("dialog")!)}>×</button>
               </div>
               <p className="muted">{rollLabelText(label, R.id)} · {savageAuto
-                ? tr("Der bessere Wurf ist vorgewählt. Du kannst jeden verwenden.", "The better roll is preselected. You may use either.")
-                : tr("Wähle einen Wurf. Schließen verwendet den ersten.", "Choose a roll. Closing uses the first.")}</p>
+                ? tr("Der bessere Wurf ist vorgewählt. Schließen übernimmt die Auswahl, sonst den ersten Wurf.", "The better roll is preselected. Closing keeps your selection or the first roll if none is selected.")
+                : tr("Wähle einen Wurf. Schließen übernimmt die Auswahl, sonst den ersten Wurf.", "Choose a roll. Closing keeps your selection or the first roll if none is selected.")}</p>
               <div className="sh-savage-sets" role="radiogroup" aria-label={tr("Wilder Angreifer", "Savage Attacker")}>
                 {options.map((o, i) => (
                   <label key={i} className={`sh-savage-set${chosen === i ? " on" : ""}`}>
@@ -4381,10 +4400,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   </label>
                 ))}
               </div>
-              <button className="sh-savage-use" disabled={chosen === undefined} onClick={() => { if (chosen !== undefined) commitSavage(chosen); }}>
+              <button className="sh-savage-use" disabled={chosen === undefined} onClick={e => { if (chosen !== undefined) finish(e.currentTarget.closest("dialog")!); }}>
                 {tr("Wurf verwenden", "Use roll")}</button>
-            </div>
-          </div>
+          </dialog>
         );
       })()}
 
@@ -4394,7 +4412,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
             <span className="sh-toast-label">{toast.rollTitle ? rollLabelText(readCopy(toast.label), R.id) : readCopy(toast.label)}</span>
             <span className="sh-toast-detail">{readCopy(toast.detail)}{toast.nat20 ? tr(" · Natürliche 20!", " · Natural 20!") : toast.nat1 ? tr(" · Natürliche 1", " · Natural 1") : ""}{toast.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span>
             {toast.criticalDamage?.map(({ label, expression, hands, parts, savage: savageParts }) => (
-              <button key={label} className={"sh-crit-damage" + (savageParts ? savageMark : "")} title={savageParts ? savageTitle : undefined} onClick={() => {
+              <button key={label} className={"sh-crit-damage" + (savageParts && canDrawSavage(savageParts[0].expr) ? savageMark : "")} title={savageParts && canDrawSavage(savageParts[0].expr) ? savageTitle : undefined} onClick={() => {
                 if (savagePending) return;
                 setToast(undefined);
                 const ordinary = () => { if (parts) rollParts(label, parts, 0); else rollExpr(label, expression, undefined, "damage", 0); };

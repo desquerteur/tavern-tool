@@ -79,6 +79,8 @@ async function single(page, id) {
 async function savageRoll(page, button, faces, id) {
   await forced(button, faces);
   await choice(page).waitFor();
+  assert(await choice(page).evaluate(el => el.matches(":modal") && el.contains(document.activeElement)),
+    id + ": pending damage must keep focus inside a modal dialog");
   await delay(300);
   assert.deepEqual(await drain(page), [], id + ": no roll event before the final choice");
 }
@@ -225,12 +227,12 @@ async function campaignOn(page, owner, width) {
     assert.equal(event.result.total, 18);
     await used(page, "critical");
   } else {
-    // Escape after seeing the dice commits set 1: no free redraw, Savage Attacker is used.
+    // Escape after seeing the dice keeps the selected set: no free redraw, Savage Attacker is used.
     await savageRoll(page, damage(page, "Longsword"), [[1, 8], [8, 8]], "escape");
     await page.keyboard.press("Escape");
     event = await single(page, "escape");
-    assert.deepEqual(dice(event.result), [[8, 1, true], [8, 8, false]], "nothing is discarded, set 1 counts");
-    assert.equal(event.result.total, 4);
+    assert.deepEqual(dice(event.result), [[8, 1, false], [8, 8, true]], "Escape respects the visible choice");
+    assert.equal(event.result.total, 11);
     await choice(page).waitFor({ state: "detached" });
     await used(page, "escape");
     event = await ordinary(page, damage(page, "Longsword"), [[5, 8]], "after escape");
@@ -269,7 +271,7 @@ async function optIn(page, owner, width, campaignId) {
     assert.deepEqual(dice(event.result), [[8, 7, false], [8, 2, true]]);
     assert.equal(event.result.total, 5);
   } else {
-    // The dialog's close button commits set 1, like Escape.
+    // Closing with no selection keeps set 1.
     await b(choice(page), text.en.close).click();
     event = await single(page, id + " closed");
     assert.deepEqual(dice(event.result), [[8, 7, true], [8, 2, false]]);

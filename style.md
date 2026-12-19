@@ -781,7 +781,8 @@ errors stay inside the cast dialog as text alerts, not color-only signals.
 The turn control sits above weapon damage with an 8px bottom margin.
 Armed damage buttons have a gold border and 1px inset outline plus a text
 hint. The used state wraps at an 8px gap and keeps a 44px New turn target.
-The choice opens as a bottom sheet, at most 480px wide, with 16px top
+The native modal bottom sheet contains keyboard focus and scrolls at
+95dvh. It is at most 480px wide, with 16px top
 corners, a 3px gold edge, 16px padding and 20px plus the bottom safe area.
 Use a 60% black backdrop. Stack two radio rows with an 8px gap; each row
 pairs a 20px radio with the set name, muted 13px dice and 28px total.

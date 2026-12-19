@@ -26,7 +26,7 @@ export const FEATS: Feat[] = [
   { name: "Alert", category: "origin", summary: "Proficiency Bonus auf Initiative; Initiative mit einem Verbündeten tauschen." },
   { name: "Magic Initiate", category: "origin", repeatable: true,
     summary: "Zwei Cantrips und ein Level-1-Zauber aus der Cleric-, Druid- oder Wizard-Liste." },
-  { name: "Savage Attacker", category: "origin", summary: "Einmal pro Zug den Waffenschaden zweimal würfeln und das bessere Ergebnis nehmen." },
+  { name: "Savage Attacker", category: "origin", summary: "Einmal pro Zug den die Waffenwürfel zweimal werfen und eines der Ergebnisse wählen." },
   { name: "Skilled", category: "origin", repeatable: true, summary: "Proficiency in drei Skills oder Werkzeugen deiner Wahl." },
   // General feats
   { name: "Grappler", category: "general", minLevel: 4, ability13: ["str", "dex"], asi: { abilities: ["str", "dex"], max: 20 },
