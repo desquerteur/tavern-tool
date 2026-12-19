@@ -2,7 +2,7 @@
 // Campaign switch "healing" (automation area): Second Wind healing, Wholeness of Body and self Lay on Hands.
 // On (default, solo and demo included): dice, HP and death saves resolve automatically as before.
 // Off: the trigger only spends the use or points – no dice, no roll event, no HP or death save change – and the
-// toast tells the player to record the healing in the Hit Points dialog. Tactical Mind, Lay on Hands on another
+// toast tells the player to record the healing in the Change Hit Points dialog. Tactical Mind, Lay on Hands on another
 // creature and cures without healing behave the same in both modes. The DM flips the switch on a live sheet.
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -27,8 +27,8 @@ const EDITIONS = {
 const KEEP = ["progression", "features", "subclass", "spells", "slotsUsed", "spellCasts", "tempHp", "maxHp",
   "exhaustion", "conditions", "concentration", "notes", "abilities", "level", "campaignId", "ruleset"];
 
-const windButton = page => b(page, "Heal with " + WIND);
-const bodyButton = page => b(page, "Heal with " + BODY);
+const windButton = page => b(page, "Heal with " + WIND).or(b(page, "Use " + WIND));
+const bodyButton = page => b(page, "Heal with " + BODY).or(b(page, "Use " + BODY));
 const handsButton = page => b(page, "Use " + HANDS);
 const row = (page, button) => page.locator(".sh-use").filter({ has: button });
 const note = scope => scope.getByTestId("healing-manual-note");
@@ -88,7 +88,7 @@ async function settled(sheet, { uses, hp, saves = sheet.saves }) {
     for (const key of KEEP) assert.deepEqual(saved[key], sheet.initial[key], sheet.id + ": " + key);
     sheet.uses = expected;
     sheet.hp = hp;
-    // An unchecked step (the ordinary Hit Points dialog) sets the baseline for the next one.
+    // An unchecked step (the ordinary Change Hit Points dialog) sets the baseline for the next one.
     sheet.saves = saves ?? counts(saved.deathSaves);
     return;
   }
@@ -154,13 +154,15 @@ async function toast(page, label) {
 async function manualToast(page, label, ...patterns) {
   const { text, total } = await toast(page, label);
   assert.equal(total, undefined, label + ": manual toast shows no rolled total");
-  assert.match(text, /Hit Points dialog/, label);
+  assert.match(text, /Change Hit Points dialog/, label);
   for (const pattern of patterns) assert.match(text, pattern, label);
   return text;
 }
 
 async function mode(page, button, expected) {
   await button.and(page.locator(`[data-healing="${expected}"]`)).waitFor();
+  const action = await button.getAttribute("aria-label");
+  assert.match(action, expected === "manual" ? /^Use / : /^Heal with /);
   // The hint belongs to manual mode only and never lingers after a live switch.
   for (let i = 0; ; i++) {
     const shown = await note(row(page, button)).count();
@@ -178,7 +180,7 @@ async function open(page, sheet) {
   await hooks(page);
 }
 
-/** The manual resolution the toast points to: the ordinary Hit Points dialog. */
+/** The manual resolution the toast points to: the ordinary Change Hit Points dialog. */
 async function recordHealing(page, amount) {
   await hpButton(page).click();
   const d = page.getByRole("dialog", { name: "Change Hit Points" });
@@ -257,7 +259,7 @@ async function wholenessOfBody(page, owner, ruleset, party) {
   await arm(page);
   await heal.click();
   await manualToast(page, BODY, /1 use expended/,
-    ed.legacy ? /Record 18 HP in the Hit Points dialog/ : /Roll 1d8\s*\+\s*2 yourself/);
+    ed.legacy ? /Record 18 HP in the Change Hit Points dialog/ : /Roll 1d8\s*\+\s*2 yourself/);
   await noDice(page, BODY);
   // Focus/Ki Points stay as seeded: only the Wholeness counter moves.
   await settled(sheet, { uses: { [BODY]: 1 }, hp: 10 });
@@ -315,7 +317,7 @@ async function layOnHands(page, owner, ruleset, party) {
   await shot(page, "hands-manual-" + ed.tag, d);
   await arm(page);
   await confirmHands(page, d);
-  await manualToast(page, HANDS, /5 points spent/, /Record 5 HP in the Hit Points dialog/, /25 points remaining/);
+  await manualToast(page, HANDS, /5 points spent/, /Record 5 HP in the Change Hit Points dialog/, /25 points remaining/);
   await noDice(page, HANDS);
   await settled(sheet, { uses: { [HANDS]: 5 }, hp });
   await shownHp(page, hp);
@@ -414,7 +416,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log("Healing benefits passed: manual Second Wind, Wholeness of Body and self Lay on Hands spend only uses/points "
-    + "without dice, HP or death save changes; Hit Points dialog resolution; live campaign switches; Tactical Mind, "
+    + "without dice, HP or death save changes; Change Hit Points dialog resolution; live campaign switches; Tactical Mind, "
     + "other-target and cure choices unchanged; automatic solo, demo and campaign paths in 2014 and 2024 at 390 and 1440.");
 } finally {
   await browser.close();

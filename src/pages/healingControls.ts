@@ -3,9 +3,9 @@ import { copy, type Copy } from "../i18n/sheetNotices";
 
 // Campaign "healing" area: on rolls and applies self healing of Second Wind, Wholeness of Body
 // and Lay on Hands; off only spends the use or points and the player records HP in the
-// Hit Points dialog. Display copy only – no dice, sheet state or transactions here.
+// Change Hit Points dialog. Display copy only – no dice, sheet state or transactions here.
 
-const DIALOG = { de: "Trefferpunkte-Dialog", en: "Hit Points dialog" };
+const DIALOG = { de: "Dialog „Trefferpunkte ändern“", en: "Change Hit Points dialog" };
 const isDice = (formula: string) => /^\d*d\d/.test(formula);
 
 export function healingButtonLabel(feature: "wind" | "body", auto: boolean, level: number) {

@@ -2953,7 +2953,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {isRage && rageButton(u.key === "Persistent Rage")}
                 {canEdit && isTireless && <button className="sh-mini" aria-label={tr("Unermüdlichkeit einsetzen", "Use Tireless")}
                   disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>{tr("Einsetzen", "Use")}</button>}
-                {canEdit && isBody && <button className="sh-mini" aria-label={tr("Mit Unversehrtheit des Körpers heilen", "Heal with Wholeness of Body")}
+                {canEdit && isBody && <button className="sh-mini" aria-label={healingAuto ? tr("Mit Unversehrtheit des Körpers heilen", "Heal with Wholeness of Body") : tr("Unversehrtheit des Körpers einsetzen", "Use Wholeness of Body")}
                   data-healing={healingMode} disabled={claimingRecovery || !body?.available || !healingLoaded}
                   onClick={() => void healBody()}>{healingButtonLabel("body", healingAuto, body?.level ?? 0)}</button>}
                 {canEdit && u.key === METABOLISM_KEY && <button className="sh-mini" aria-label={tr("Mönch-Initiative", "Monk initiative")}
@@ -2972,7 +2972,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {canEdit && isSave && <button className="sh-mini" aria-label={tr("Unbeugsamkeit öffnen", "Open Indomitable")}
                   disabled={!fighterAction(c, "Indomitable") || used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setSaveFor({ id: channelId, sheet: c }); }}>{tr("Öffnen", "Open")}</button>}
-                {canEdit && u.key === WIND_KEY && <button className="sh-mini" aria-label={tr("Mit Durchschnaufen heilen", "Heal with Second Wind")}
+                {canEdit && u.key === WIND_KEY && <button className="sh-mini" aria-label={healingAuto ? tr("Mit Durchschnaufen heilen", "Heal with Second Wind") : tr("Durchschnaufen einsetzen", "Use Second Wind")}
                   data-healing={healingMode} disabled={!wind || used >= u.max || claimingRecovery || !healingLoaded} onClick={() => void applyWind(true)}>
                   {healingButtonLabel("wind", healingAuto, wind?.level ?? fighter?.level ?? 0)}
                 </button>}
