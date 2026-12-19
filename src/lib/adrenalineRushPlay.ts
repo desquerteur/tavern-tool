@@ -3,13 +3,17 @@ import { FieldPath, runTransaction, type DocumentReference } from "firebase/fire
 import { ADRENALINE_KEY, adrenalineRush } from "../rules/adrenalineRush";
 import type { SurvivalSheet } from "../rules/championSurvival";
 import { checkAdvancement } from "./advancement";
+import { checkTemporaryHpPolicy } from "./temporaryHpPlay";
 
-type Choice = "keep" | "replace";
+/** "keep" and "replace" grant temp HP automatically; "manual" spends the use only (temp HP grants off). */
+type Choice = "keep" | "replace" | "manual";
 
 export function adrenalinePatch(c: SurvivalSheet, choice: Choice) {
   const pool = adrenalineRush(c);
   if (!pool?.available) throw new Error(tr("Adrenalinrausch ist nicht verfügbar.", "Adrenaline Rush is unavailable."));
-  if (choice !== "replace" && (choice !== "keep" || !c.tempHp)) throw new Error(tr("Ungültige Auswahl für temporäre TP.", "Invalid temporary HP choice."));
+  if (choice !== "replace" && choice !== "manual" && (choice !== "keep" || !c.tempHp)) {
+    throw new Error(tr("Ungültige Auswahl für temporäre TP.", "Invalid temporary HP choice."));
+  }
   return { usesUsed: { ...c.usesUsed, [ADRENALINE_KEY]: pool.used + 1 },
     ...(choice === "replace" ? { tempHp: pool.max } : {}) };
 }
@@ -26,6 +30,8 @@ export async function claimAdrenaline(target: DocumentReference, expected: Survi
     const { species, speed, exhaustion, deathSaves, currentHp, maxHp, tempHp: existing } = current;
     const inputs = { species, speed, exhaustion, deathSaves, currentHp, maxHp, tempHp: existing };
     checkAdvancement(current, expected, inputs);
+    // checkAdvancement pins campaignId, so this is the campaign the player saw.
+    await checkTemporaryHpPolicy(tx, target, current.campaignId, choice !== "manual");
 
     const counter = new FieldPath("usesUsed", ADRENALINE_KEY);
     if (tempHp === undefined) tx.update(target, counter, next, "updatedAt", Date.now());

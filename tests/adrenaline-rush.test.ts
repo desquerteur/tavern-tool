@@ -20,6 +20,7 @@ const hooks = registerHooks({
       format: "module", shortCircuit: true,
       source: `
         export class FieldPath { constructor(...parts) { return parts; } }
+        export const doc = () => { throw new Error("solo sheets read no campaign"); };
         export const runTransaction = async (db, callback) => {
           for (const current of db.snapshots) await callback({
             get: async () => ({ data: () => current }),
