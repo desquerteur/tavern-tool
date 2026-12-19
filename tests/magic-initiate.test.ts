@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { validHumanSwap, initiateList, initiateOptions, validInitiate, validInitiateTransition, type MagicInitiate } from "../src/rules/magicInitiate";
+import { initiateSources, validHumanSwap, initiateList, initiateOptions, validInitiate, validInitiateTransition, type MagicInitiate } from "../src/rules/magicInitiate";
 
 const magicInitiate = { ability: "cha", cantrip1: "Fire Bolt", cantrip2: "Light", spell: "Shield" } as const;
 const sage = { background: "Sage", ruleset: "5e-2024", level: 3, magicInitiate } as const;
@@ -33,6 +33,9 @@ test("Human Spell Change is independent of the background swap and cannot rebuil
   const picks = { ability: "wis", cantrip1: "Guidance", cantrip2: "Druidcraft", spell: "Entangle" } as const;
   const grant = { feat: "Magic Initiate", list: "Druid", picks } as const;
   const before = { ...sage, species: "Human", humanOriginFeat: grant };
+  // Imported old tags cannot turn a revised origin marker into a legacy free cast.
+  const legacy = { ...before, ruleset: "2014" } as unknown as typeof before;
+  assert.deepEqual(initiateSources(legacy), []);
   const draft = (changes: Partial<MagicInitiate>) => ({ ...before, level: 4,
     humanOriginFeat: { ...grant, picks: { ...picks, ...changes } }, magicInitiate: { ...magicInitiate, spell: "Magic Missile" } });
   const next = draft({ spell: "Healing Word" });

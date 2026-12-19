@@ -50,3 +50,14 @@ test("Revised rest swaps both groups optionally; repair cannot alter a chosen op
   assert.throws(() => hunterChoiceResult(c, {}, "repair"));
   assert.throws(() => hunterChoiceResult({ ...legacy } as Character, draft, "long"));
 });
+
+test("an older 2014 ruleset tag retains all four Hunter choices and their original effects", () => {
+  const alias = { ...legacy, ruleset: "2014" } as unknown as typeof legacy;
+  assert.deepEqual(hunterGroups(alias), hunterGroups(legacy));
+  assert.equal(revisedHunter(alias), false);
+  for (const group of hunterGroups(legacy)) {
+    for (const option of group.options) {
+      assert.equal(hunterOptionSummary(option, alias.ruleset), hunterOptionSummary(option, legacy.ruleset));
+    }
+  }
+});

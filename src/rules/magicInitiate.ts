@@ -1,5 +1,6 @@
 import { tr } from "../i18n/locale";
 import { SPELLS } from "../data/spells";
+import { getRuleset } from "./index";
 import { rules2024 } from "./2024";
 import { classLevels } from "./multiclass";
 import type { Character } from "../lib/types";
@@ -48,7 +49,7 @@ function originSources(c: Pick<Character, "background" | "species" | "ruleset" |
     sources.push({ source: "feat" as const, key: MAGIC_INITIATE, list: background, picks: c.magicInitiate });
   }
   const h = c.humanOriginFeat;
-  if (c.ruleset !== "5e-2014" && c.species === "Human" && h?.feat === MAGIC_INITIATE
+  if (getRuleset(c) === "5e-2024" && c.species === "Human" && h?.feat === MAGIC_INITIATE
     && INITIATE_LISTS.includes(h.list) && h.list !== background && validInitiate(h.list, h.picks)) {
     sources.push({ source: "human" as const, key: HUMAN_INITIATE, list: h.list, picks: h.picks });
   }

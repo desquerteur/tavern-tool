@@ -1,4 +1,5 @@
 import { tr } from "../i18n/locale";
+import { normalizeRuleset } from "./index";
 import type { Character } from "../lib/types";
 
 // Rules paraphrased from the SRD 5.1 (pp. 37–38) and SRD 5.2.1 (p. 61), CC BY 4.0.
@@ -25,13 +26,13 @@ const GROUPS: readonly HunterGroup[] = [
 
 export function hunterGroups(c: HunterIdentity): readonly HunterGroup[] {
   if (c.className !== "Ranger" || c.subclass !== "Hunter" || !Number.isInteger(c.level) || c.level > 20) return [];
-  const legacy = c.ruleset === "5e-2014";
+  const legacy = normalizeRuleset(c.ruleset) === "5e-2014";
   return GROUPS.filter(group => group.level <= c.level && (legacy || group.level <= 7))
     .map(group => legacy ? group : { ...group, options: group.options.slice(0, 2) });
 }
 
 export function revisedHunter(c: HunterIdentity): boolean {
-  return c.ruleset !== "5e-2014" && hunterGroups(c).length > 0;
+  return normalizeRuleset(c.ruleset) !== "5e-2014" && hunterGroups(c).length > 0;
 }
 
 export function hunterPick(group: HunterGroup, choices?: HunterChoices) {
@@ -86,7 +87,7 @@ const SUMMARY: Record<HunterOption, () => string> = {
 };
 
 export function hunterOptionSummary(option: HunterOption, edition: Character["ruleset"]) {
-  if (edition !== "5e-2014") {
+  if (normalizeRuleset(edition) !== "5e-2014") {
     if (option === "Horde Breaker") return SUMMARY[option]() + tr(
       " Du darfst das zweite Ziel in diesem Zug noch nicht angegriffen haben.",
       " You can’t have attacked the second target already this turn.");
