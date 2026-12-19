@@ -1,0 +1,24 @@
+/* Savage Attacker: turn control in the Attacks panel and the two-set choice (bottom sheet like the HP sheet). */
+.sh-savage-turn { margin-bottom: 8px; }
+.sh-savage-turn input { accent-color: var(--accent); }
+.sh-savage-used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--gold); font-size: 13px; font-weight: 700; }
+.sh-savage-used .sh-mini { min-height: var(--tap, 44px); }
+/* Armed weapon damage buttons announce the second draw before the click. */
+.sh-roll.dmg.savage, .sh-crit-damage.savage { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+
+.sh-savage-backdrop { position: fixed; inset: 0; z-index: 130; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+.sh-savage { width: 100%; max-width: 480px; background: var(--surface); border-top: 3px solid var(--gold); border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 -4px 24px rgba(0,0,0,.5); }
+.sh-savage-head { display: flex; align-items: center; justify-content: space-between; font: 700 18px var(--font-head); }
+.sh-savage p { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.sh-savage-sets { display: grid; gap: 8px; }
+.sh-savage-set { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "pick name total" "pick dice total";
+  align-items: center; column-gap: 10px; min-height: var(--tap, 44px); padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-deep); cursor: pointer; }
+.sh-savage-set.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.sh-savage-set input { grid-area: pick; width: 20px; height: 20px; margin: 0; accent-color: var(--gold); }
+.sh-savage-name { grid-area: name; font-weight: 700; }
+.sh-savage-dice { grid-area: dice; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.sh-savage-total { grid-area: total; font: 800 28px var(--font-head); color: var(--text); }
+.sh-savage-set.on .sh-savage-total { color: var(--gold); }
+.sh-savage-use { min-height: var(--tap, 44px); font-weight: 800; background: var(--accent); border-color: var(--accent); color: #fff; }
+.sh-savage-use:disabled { opacity: .5; }

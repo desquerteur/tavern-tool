@@ -108,7 +108,10 @@ import { masteryConflict, masteryRestPatch, masteryTracks, type MasteryDraft } f
 import { WeaponMasteryChoice } from "../components/WeaponMasteryChoice";
 import { characterArmorClass, effectiveAbilities, itemAttacks, revisedAttackFor, rollBonuses, sum, withExtra, type InventoryItem, type ItemAttack } from "../rules/items";
 import { useItemCatalog } from "../lib/itemCatalog";
-import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type TouchEvent } from "react";
+import { drawSavage, hasSavageAttacker, savageOptions, type SavageDraw, type SavagePart } from "../rules/savageAttacker";
+import { dropStaleSavage, newSavageTurn, pickSavage, savageArmed, savageChoice, savageDefault, savageOf, setSavageArmed, setSavagePending,
+  subscribeSavage, takeSavagePending, type SavagePending } from "../lib/savageAttackerPlay";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, recoveryRestPatch, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
@@ -160,6 +163,7 @@ import { castText, type CastLog } from "../i18n/castText";
 import { summaryText } from "../i18n/summaries";
 import { creatureSize, term } from "../i18n/terms";
 import "./Sheet.css";
+import "./SavageAttacker.css";
 
 /** All optional play-state fields live directly on the character doc (DM may write them for group rests). */
 type Sheet = SheetCharacter & {
@@ -180,7 +184,8 @@ const sheetTabs = (): [TabKey, string][] => [
 ];
 
 const giantDetail = (choice: { readonly detail: string }) => choice.detail;
-interface CriticalDamage { label: string; expression: string; hands?: boolean; parts?: DamagePart[] }
+/** savage: the same roll as Savage Attacker parts (weapon dice flagged); only set for 2024 weapon attacks. */
+interface CriticalDamage { label: string; expression: string; hands?: boolean; parts?: DamagePart[]; savage?: SavagePart[] }
 /** One typed component of a damage roll (weapon dice, extra fire damage …). */
 interface DamagePart { expr: string; type: string }
 interface Toast {
@@ -368,6 +373,15 @@ export default function Sheet() {
   const toastTimer = useRef<number>(undefined);
   const touch = useRef<{ x: number; y: number }>(undefined);
   const tabBar = useRef<HTMLElement>(null);
+  // Savage Attacker turn state lives in a session store per character, never in Firestore.
+  const savageActor = ownerUid + "/" + id;
+  const savageNow = useSyncExternalStore(subscribeSavage, () => savageOf(savageActor));
+  // A draw belongs to the campaign and viewer it was made under; a move or account switch drops it unlogged.
+  const savageScope = JSON.stringify([isDemo ? null : c?.campaignId ?? null, user?.uid ?? null]);
+  const savageLoaded = !!c;
+  useEffect(() => {
+    if (savageLoaded) dropStaleSavage(savageActor, savageScope);
+  }, [savageActor, savageScope, savageLoaded, savageNow.pending]);
 
   useEffect(() => {
     setLuckFor(undefined);
@@ -789,6 +803,13 @@ export default function Sheet() {
   const defaultLuck = !!c.campaignId && !isDemo && rollBenefits;
   const autoLuck = !!luck && (luckFor === luckKey ? !defaultLuck : defaultLuck);
   const brave = !!luck && braveFor === channelId;
+  // Savage Attacker (SRD 5.2.1 Origin Feat): campaign roll benefits offer it on the next eligible weapon damage
+  // with the better set preselected; solo and manual campaigns opt in for one hit. Either set may be used.
+  const savage = R.id === "5e-2024" && hasSavageAttacker(c);
+  const savagePolicy = JSON.stringify([isDemo ? null : c.campaignId ?? null, rollBenefits]);
+  const savageAuto = savageDefault({ campaignId: c.campaignId, demo: isDemo, rollBenefits });
+  const savageOn = savage && savageArmed(savageNow, savagePolicy, savageAuto);
+  const savagePending = savageNow.pending?.scope === savageScope ? savageNow.pending as SavagePending<SavageDraw> : undefined;
   const d20 = (label: string, bonus: number, kind: RollKind, options?: {
     advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
   }) => {
@@ -830,6 +851,25 @@ export default function Sheet() {
     rollToast({ label, rollTitle: true, total,
       detail: damageDetail(rolled.map(p => ({ total: p.r.total, type: p.type })), result.expression, R.id) });
     return total;
+  };
+
+  /** Weapon damage after a hit: draws both Savage Attacker sets when armed, else the unchanged ordinary roll. */
+  const weaponDamage = (label: string, parts: SavagePart[], min: number, ordinary: () => void) => {
+    if (savageNow.pending) return;
+    const draw = savageOn ? drawSavage(parts) : undefined;
+    if (!draw) { ordinary(); return; }
+    // The use is consumed now; no roll event until the player picks a set.
+    setSavagePending(channelId, { draw, label, min, scope: savageScope });
+  };
+  /** The single roll event of a Savage Attacker draw, at the final choice. */
+  const commitSavage = (chosen: 0 | 1) => {
+    const p = takeSavagePending(channelId, savageScope) as SavagePending<SavageDraw> | undefined;
+    if (!p) return;
+    const { result, typed } = savageOptions(p.draw, p.min)[chosen];
+    announce(result, p.label, "damage");
+    rollToast({ label: p.label, rollTitle: true, total: result.total,
+      detail: joinCopy(damageDetail(typed, result.expression, R.id), noticeRule("Savage Attacker"),
+        surround(() => String(chosen + 1), "Wurf {} von 2", "Roll {} of 2")) });
   };
 
   const healBy = (n: number, extra: Partial<Sheet> = {}) =>
@@ -2519,10 +2559,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const unarmed = legacyRules ? legacyUnarmedAttack(ce, martialArts) : { ability: undefined, hit: mod(abil.str) + prof, dmg: String(Math.max(1, 1 + mod(abil.str))) };
   const equippedAttacks = itemAttacks(R.id, ce, items, martialArts);
 
-  const criticalOption = (label: string, type: string, damage: string | undefined, hands?: boolean): CriticalDamage[] => {
+  const criticalOption = (label: string, type: string, damage: string | undefined, hands?: boolean, weapon = false): CriticalDamage[] => {
     const expression = damage && criticalDamageExpression(damage);
-    return expression ? [{ label: rollLabel.damage(label, type) + " · Kritisch", expression, hands }] : [];
+    return expression ? [{ label: rollLabel.damage(label, type) + " · Kritisch", expression, hands,
+      ...(weapon && !legacyRules ? { savage: [{ expr: expression, type, weapon: true }] } : {}) }] : [];
   };
+  // Eligible weapon damage buttons say beforehand that Savage Attacker will draw twice.
+  const savageMark = savageOn ? " savage" : "";
+  const savageTitle = savageOn ? tr("Wilder Angreifer: Waffenwürfel werden zweimal gewürfelt", "Savage Attacker: weapon dice are rolled twice") : undefined;
 
   // Attack rows of equipped inventory weapons (magic bonus, extra and critical damage from item effects).
   const typeLabel = (a: ItemAttack) => [a.weapon.type, ...a.extra.map((e) => e.type)].filter((x, i, l) => x && l.indexOf(x) === i).join(" + ");
@@ -2532,7 +2576,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const parts: DamagePart[] = [...itemParts(a, dmg).map((p) => ({ ...p, expr: criticalDamageExpression(p.expr) ?? p.expr })),
       ...a.crit.map((e) => ({ expr: e.dice, type: e.type }))];
     return [{ label: rollLabel.damage(hands ? `${a.label} (zweihändig)` : a.label, typeLabel(a)) + " · Kritisch",
-      expression: parts.map((p) => p.expr).join("+"), hands, parts }];
+      expression: parts.map((p) => p.expr).join("+"), hands, parts,
+      ...(legacyRules ? {} : { savage: parts.map((p, i) => ({ ...p, weapon: i === 0 })) }) }];
   };
   // Weapon Mastery on an attack: only for a chosen weapon kind; Graze, Cleave and Topple get their numbers.
   const masteryRow = (a: ItemAttack) => {
@@ -2573,7 +2618,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon",
           criticalDamage: [...itemCrit(a, a.dmg), ...itemCrit(a, a.vers, true)] })}>{fmtMod(a.hit)}</button>
         <div className="sh-attack-damage">
-          {a.dmg && <button className="sh-roll dmg" onClick={() => rollParts(rollLabel.damage(a.label, typeLabel(a)), itemParts(a, a.dmg!), min)}>
+          {a.dmg && <button className={"sh-roll dmg" + (legacyRules ? "" : savageMark)} title={legacyRules ? undefined : savageTitle} onClick={() => {
+            const label = rollLabel.damage(a.label, typeLabel(a)), parts = itemParts(a, a.dmg!);
+            if (legacyRules) rollParts(label, parts, min);
+            else weaponDamage(label, parts.map((p, i) => ({ ...p, weapon: i === 0 })), min, () => rollParts(label, parts, min));
+          }}>
             {withExtra(a.dmg, a.extra)}<small>{typeLabel(a).split(" + ").map(rule).join(" + ")}</small>
           </button>}
           {legacyRules && a.vers && <button className="sh-roll dmg" onClick={() => rollParts(rollLabel.damage(`${a.label} (zweihändig)`, typeLabel(a)), itemParts(a, a.vers!), 0)}>
@@ -2602,6 +2651,19 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <input type="checkbox" checked={martialArts} onChange={(e) => setMartialArts(e.target.checked)} />
         {tr(" Kampfkunst (keine Rüstung, kein Schild, nur Mönchswaffen oder unbewaffnet)", " Martial Arts (no armor or shield, monk weapons or unarmed only)")}
       </label>}
+      {savage && <div className="sh-focus-check sh-savage-turn" data-testid="savage-attacker">
+        <label><input type="checkbox" checked={savageOn} disabled={savageNow.used || !!savagePending}
+          onChange={e => setSavageArmed(channelId, savagePolicy, e.target.checked)} /> {savageAuto
+          ? tr("Wilder Angreifer: beim nächsten Waffenschaden nutzen", "Savage Attacker: use on next weapon damage")
+          : tr("Wilder Angreifer: nur beim nächsten Waffenschaden", "Savage Attacker: next weapon damage only")}</label>
+        <small>{savageAuto
+          ? tr("Kampagnenwürfe aktiv: Der nächste Waffenschaden nach einem Treffer würfelt die Waffenwürfel zweimal, der bessere Wurf ist vorgewählt, du kannst jeden wählen. Abwählen würfelt normal.",
+            "Campaign roll benefits on: the next weapon damage after a hit rolls the weapon dice twice with the better roll preselected; you may use either. Untick for an ordinary roll.")
+          : tr("Einmal pro Zug: Die Waffenwürfel des nächsten Waffenschadens werden zweimal gewürfelt, du wählst einen Wurf. Bonus und Zusatzschaden zählen einmal.",
+            "Once per turn: the weapon dice of the next weapon damage are rolled twice and you choose one roll. Bonuses and extra damage count once.")}</small>
+        {savageNow.used && <span className="sh-savage-used"><span>{tr("In diesem Zug verwendet", "Used this turn")}</span>
+          {" "}<button className="sh-mini" disabled={!!savagePending} onClick={() => newSavageTurn(channelId)}>{tr("Neuer Zug", "New turn")}</button></span>}
+      </div>}
       <div className="sh-attacks">
         <div className="sh-attack-head"><span>{tr("Angriff", "Attack")}</span><span>{tr("Treffer", "To hit")}</span><span>{tr("Schaden", "Damage")}</span></div>
         {attacks.map((a) => (
@@ -2612,11 +2674,14 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {a.ability ? ` · ${rule(a.ability)}` : ""}{a.weapon.finesse ? tr(" · Finesse", " · Finesse") : ""}{a.vers && !legacyRules ? tr(` · Vielseitig ${a.vers}`, ` · Versatile ${a.vers}`) : ""}</small>
             </div>
             <button className="sh-roll" onClick={() => d20(rollLabel.attack(a.label), a.hit, "attack", { attackSource: "weapon", criticalDamage: [
-              ...criticalOption(a.label, a.weapon.type, a.dmg),
-              ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, true),
+              ...criticalOption(a.label, a.weapon.type, a.dmg, false, true),
+              ...criticalOption(`${a.label} (zweihändig)`, a.weapon.type, a.vers, true, true),
             ] })}>{fmtMod(a.hit)}</button>
             <div className="sh-attack-damage">
-              {a.dmg && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(a.label, a.weapon.type), a.dmg!, undefined, "damage", legacyRules ? 0 : 1)}>
+              {a.dmg && <button className={"sh-roll dmg" + (legacyRules ? "" : savageMark)} title={legacyRules ? undefined : savageTitle} onClick={() => {
+                const label = rollLabel.damage(a.label, a.weapon.type), ordinary = () => rollExpr(label, a.dmg!, undefined, "damage", legacyRules ? 0 : 1);
+                if (legacyRules) ordinary(); else weaponDamage(label, [{ expr: a.dmg!, type: a.weapon.type, weapon: true }], 1, ordinary);
+              }}>
                 {a.dmg}<small>{rule(a.weapon.type)}</small>
               </button>}
               {legacyRules && a.vers && <button className="sh-roll dmg" onClick={() => rollExpr(rollLabel.damage(`${a.label} (zweihändig)`, a.weapon.type), a.vers!, undefined, "damage", 0)}>
@@ -3189,7 +3254,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         {human.feat === "Skilled" && <p>{[...human.skills, ...human.tools].map(rule).join(" · ")}</p>}
         {human.feat === "Magic Initiate" && <p>{rule(human.list)} · {spellLabel(human.picks.cantrip1)}, {spellLabel(human.picks.cantrip2)}, {spellLabel(human.picks.spell)}</p>}
         {human.feat === "Alert" && <p>{tr("Initiative +", "Initiative +")}{prof} {tr("eingerechnet. Den Initiative-Tausch vereinbart ihr am Tisch.", "included. Agree on any initiative swap at the table.")}</p>}
-        {human.feat === "Savage Attacker" && <p>{tr("Den zweiten Schadenswurf und die Auswahl führst du manuell aus.", "Roll damage a second time and choose the result manually.")}</p>}
+        {human.feat === "Savage Attacker" && <p>{tr("Einmal pro Zug Waffenwürfel zweimal würfeln und einen Wurf wählen: unter Aktionen › Angriffe.", "Once per turn, roll the weapon dice twice and choose one roll: under Actions › Attacks.")}</p>}
       </section>}
       {speciesOnly.length > 0 && (
         <>
@@ -4287,15 +4352,53 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         />
       )}
 
+      {savagePending && (() => {
+        const { draw, label, min } = savagePending;
+        const options = savageOptions(draw, min);
+        const chosen = savageChoice(savagePending, draw.better, savageAuto);
+        const names = [tr("Erster Wurf", "First roll"), tr("Zweiter Wurf", "Second roll")];
+        return (
+          // Escape (focus stays inside: the radio is focused, the backdrop takes focus on a click) keeps the first set.
+          <div className="sh-savage-backdrop" tabIndex={-1}
+            onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); commitSavage(0); } }}>
+            <div className="sh-savage" role="dialog" aria-modal="true" aria-labelledby="savage-title" data-testid="savage-choice">
+              <div className="sh-savage-head">
+                <strong id="savage-title">{rule("Savage Attacker")}</strong>
+                <button className="sh-x" aria-label={tr("Schließen", "Close")} title={tr("Schließen: erster Wurf zählt", "Close: the first roll counts")}
+                  onClick={() => commitSavage(0)}>×</button>
+              </div>
+              <p className="muted">{rollLabelText(label, R.id)} · {savageAuto
+                ? tr("Der bessere Wurf ist vorgewählt. Du kannst jeden verwenden.", "The better roll is preselected. You may use either.")
+                : tr("Wähle einen Wurf. Schließen verwendet den ersten.", "Choose a roll. Closing uses the first.")}</p>
+              <div className="sh-savage-sets" role="radiogroup" aria-label={tr("Wilder Angreifer", "Savage Attacker")}>
+                {options.map((o, i) => (
+                  <label key={i} className={`sh-savage-set${chosen === i ? " on" : ""}`}>
+                    <input type="radio" name="savage-set" checked={chosen === i} autoFocus={(chosen ?? 0) === i}
+                      aria-label={`${names[i]} · ${o.total}`} onChange={() => pickSavage(channelId, i as 0 | 1)} />
+                    <span className="sh-savage-name">{names[i]}</span>
+                    <span className="sh-savage-dice">({draw.sets[i].map(d => d.value).join(" + ")}) · {o.typed.map(t => t.total + " " + rule(t.type)).join(" + ")}</span>
+                    <strong className="sh-savage-total">{o.total}</strong>
+                  </label>
+                ))}
+              </div>
+              <button className="sh-savage-use" disabled={chosen === undefined} onClick={() => { if (chosen !== undefined) commitSavage(chosen); }}>
+                {tr("Wurf verwenden", "Use roll")}</button>
+            </div>
+          </div>
+        );
+      })()}
+
       {toast && (
         <div key={toast.key} className={`sh-toast ${toast.nat20 ? "nat20" : toast.nat1 ? "nat1" : ""} ${toast.criticalHit ? "critical" : ""} ${toast.kind ?? ""}`} role="status">
           <div className="sh-toast-main">
             <span className="sh-toast-label">{toast.rollTitle ? rollLabelText(readCopy(toast.label), R.id) : readCopy(toast.label)}</span>
             <span className="sh-toast-detail">{readCopy(toast.detail)}{toast.nat20 ? tr(" · Natürliche 20!", " · Natural 20!") : toast.nat1 ? tr(" · Natürliche 1", " · Natural 1") : ""}{toast.criticalHit ? tr(" · Kritischer Treffer!", " · Critical hit!") : ""}</span>
-            {toast.criticalDamage?.map(({ label, expression, hands, parts }) => (
-              <button key={label} className="sh-crit-damage" onClick={() => {
+            {toast.criticalDamage?.map(({ label, expression, hands, parts, savage: savageParts }) => (
+              <button key={label} className={"sh-crit-damage" + (savageParts ? savageMark : "")} title={savageParts ? savageTitle : undefined} onClick={() => {
+                if (savagePending) return;
                 setToast(undefined);
-                if (parts) rollParts(label, parts, 0); else rollExpr(label, expression, undefined, "damage", 0);
+                const ordinary = () => { if (parts) rollParts(label, parts, 0); else rollExpr(label, expression, undefined, "damage", 0); };
+                if (savageParts) weaponDamage(label, savageParts, 0, ordinary); else ordinary();
               }}>{tr("Kritischen Schaden würfeln", "Roll critical damage")}{hands ? ` (${tr("zweihändig", "two-handed")})` : ""} · {expression}</button>
             ))}
           </div>
