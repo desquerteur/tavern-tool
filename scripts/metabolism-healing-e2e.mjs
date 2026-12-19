@@ -267,8 +267,12 @@ async function automatic(page, owner, party) {
 
   await policy(party, POLICY.manual);
   const after = await picker(page);
-  await mode(after, "manual");
-  assert(await b(after, MET).isDisabled());
+  // A spent use still reflects the DM's mode, but no longer offers manual healing.
+  const spent = b(after, MET).and(after.locator('[data-healing="manual"]'));
+  await spent.waitFor();
+  assert(await spent.isDisabled());
+  assert.match(await spent.innerText(), /already used/i);
+  assert.equal(await note(after).count(), 0, "no manual healing prompt for a spent use");
   await choose(after, "Close");
 }
 
