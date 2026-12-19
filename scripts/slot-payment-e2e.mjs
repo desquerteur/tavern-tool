@@ -196,6 +196,18 @@ try {
 
   // 6. Manual Boon of Spell Recall: the player enters their own d4; no app roll.
   await open(ids.recall);
+  // Observe the app's own roll bus before any manual cast. The dynamic import must hit the exact
+  // module URL the app loaded, otherwise Vite would hand out a second instance and the check is vacuous.
+  assert(await page.evaluate(async () => {
+    const loaded = performance.getEntriesByType("resource")
+      .some(entry => { const url = new URL(entry.name); return url.pathname === "/src/lib/rollEvents.ts" && !url.search; });
+    const { onRoll } = await import("/src/lib/rollEvents.ts");
+    window.__appRolls = [];
+    onRoll(event => { window.__appRolls.push({ label: event.label, kind: event.kind }); });
+    return loaded;
+  }), "the sheet must have loaded /src/lib/rollEvents.ts as the shared roll bus");
+  const appRolls = () => page.evaluate(() => window.__appRolls);
+  const recallText = page.getByTestId("spell-recall-result");
   const recall = { slots: {}, casts: {}, uses: {}, concentration: "" };
   for (const [face, debit] of [["1", 0], ["4", 1]]) {
     await castButton("Magic Missile").click();
@@ -222,9 +234,22 @@ try {
     if (debit) recall.slots = { 1: (recall.slots[1] ?? 0) + debit };
     recall.casts = { "Magic Missile": (recall.casts["Magic Missile"] ?? 0) + 1 };
     await persisted(ids.recall, recall);
-    assert.equal(await page.getByTestId("spell-recall-result").filter({ hasText: /1d4/ }).count(), 0,
-      "manual recall must not show an app roll");
+    // The entered face is shown as the player's own d4, never as an app roll ("· 1d4: n").
+    const outcome = debit ? "Slot expended" : "Slot retained";
+    await recallText.filter({ hasText: "Level 1 · Own 1d4: " + face + " · " + outcome }).waitFor();
+    const shown = await recallText.innerText();
+    assert(!/(^|· )1d4: /.test(shown), "manual recall must not read as an app roll: " + shown);
+    assert.deepEqual(await appRolls(), [], "manual recall must not broadcast an app roll");
+    if (face === "1") {
+      // Same cast fact rendered in German: translated at render time, still the player's own d4.
+      await page.locator("select.locale-switch").selectOption("de");
+      await recallText.filter({ hasText: "Grad 1 · Eigener 1d4: 1 · Platz behalten" }).waitFor();
+      assert(!/(^|· )1d4: /.test(await recallText.innerText()), "German manual recall must not read as an app roll");
+      await page.locator("select.locale-switch").selectOption("en");
+      await recallText.filter({ hasText: "Own 1d4: 1 · Slot retained" }).waitFor();
+    }
   }
+  assert.deepEqual(await appRolls(), [], "no app roll after both manual recall casts");
 
   // 7. Manual Wild Companion: the ordinary slot payment also waits for confirmation.
   await open(ids.druid, "actions");
