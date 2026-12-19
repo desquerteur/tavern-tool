@@ -751,3 +751,11 @@ In manual recovery, use the same unselected, wrapping 44px checkbox row as
 the other rest effects. Name Heroic Inspiration and its source together.
 When a Long Rest grants it automatically, use the existing confirmation text
 and the sheet’s Inspiration flag. Do not add a second counter or a new color.
+
+### Tracker: area spells and monster recharge
+Area shapes and Thunderwave push reminders use the existing muted text in the
+spell summary and failed-save rows. Recharge uses the existing monster action
+rows. The result names the action, die face and outcome in text. It wraps
+anywhere on surface-2, with 8px 12px padding, 10px corners and a 4px left
+border (ok for success, muted otherwise). The action and face use font-head
+at 16px, weight 800. No change to the palette or imagery.

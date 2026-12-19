@@ -324,14 +324,17 @@ try {
     await field("pick-p").check();
     assert.match(await area.locator("legend").first().innerText(), new RegExp(save));
     if (spell === "Burning Hands") await field("bonus-p").fill("4");
-    if (spell === "Thunderwave") assert.notEqual(await field("bonus-p").inputValue(), "4");
+    if (spell === "Thunderwave") assert.equal(await field("bonus-p").inputValue(), "");
     await field("roll").click();
     await field("result").waitFor();
     const damage = Number((await field("damage-total").innerText()).match(/=\s*(\d+)/)?.[1]);
     assert(damage >= min && damage <= max, spell);
     if (spell === "Thunderwave") {
       await field("outcome-p-fail").click();
+      await field("push-p").waitFor();
       await shot(dmPage, "thunderwave", field("result"));
+      await field("outcome-p-success").click();
+      assert.equal(await field("push-p").count(), 0);
     }
   }
   assert.equal(Number((await request(encounter, player)).combatants.arrayValue.values[0].mapValue.fields.hp.integerValue), 100);

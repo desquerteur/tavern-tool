@@ -103,7 +103,7 @@ export function AreaDamagePanel({ combatants, ruleset, campaignId, conditionsEna
     // A slot below the new spell's level can't cast it; the DM chooses again.
     setSlot(s => { const l = num(s); return l !== undefined && l < next.level ? "" : s; });
     // Presets and manual save choices belong to one ability: no Dexterity choice carries into a Constitution save.
-    if (next.save !== spell.save) { setManualMode({}); setManualFail({}); }
+    if (next.save !== spell.save) { setBonus({}); setManualMode({}); setManualFail({}); }
   };
 
   const toggle = (id: string, on: boolean) =>
