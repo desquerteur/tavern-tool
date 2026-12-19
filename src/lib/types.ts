@@ -1,3 +1,4 @@
+import type { PrivateSpell } from "./privateSpells";
 import type { HunterChoices } from "../rules/rangerHunter";
 import type { HumanOrigin } from "../rules/humanOrigin";
 import type { LaterInitiates, MagicInitiate } from "../rules/magicInitiate";
@@ -80,6 +81,8 @@ export interface Character {
   skillProficiencies: string[];
   savingThrows: Ability[];
   spells: string[];
+  /** Solo casting metadata only; never grants a spell or overrides a rules entry. */
+  privateSpells?: PrivateSpell[];
   equipment: string[];
   features: string[];
   notes: string;
