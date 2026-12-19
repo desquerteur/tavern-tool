@@ -35,6 +35,13 @@ test("Soldier grants Savage Attacker only under the 2024 rules", () => {
   assert.equal(hasSavageAttacker(sheet()), false);
 });
 
+test("pre-migration edition tags retain the original edition without a rewrite", () => {
+  const soldier = sheet({ background: "Soldier" });
+  assert.equal(hasSavageAttacker({ ...soldier, ruleset: "2024" }), true);
+  assert.equal(hasSavageAttacker({ ...soldier, ruleset: "2014" }), false);
+  assert.equal(hasSavageAttacker({ ...soldier, ruleset: "unclassified" }), false);
+});
+
 test("Human Versatile counts only while the species is still Human", () => {
   const human = sheet({ species: "Human", humanOriginFeat: { feat: "Savage Attacker" } });
   assert.deepEqual(savageSources(human), ["human"]);

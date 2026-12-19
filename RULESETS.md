@@ -20,7 +20,7 @@ are named by feature; individual sections list the associated scripts.
 | Editions | Creation and campaign inheritance, immutable assignment, edition-aware rolls | ruleset, migration, Firestore and signed-in checks | Unclassified imports |
 | Character creation | Keen Senses, Elven and Gnomish Lineage, Fiendish Legacy, Draconic Ancestry, Human Versatile, custom 2014 backgrounds, equipment packages, species bonuses, revised +2/+1 and +1/+1/+1 | background-allocation, custom-background, starting-equipment, builder flows | High-level grant choices |
 | Combat | HP changes, stabilization, death saves, concentration on damage, attack rolls, class counters, Rage, Relentless Rage and Relentless Endurance, Adrenaline Rush, Breath Weapon, Draconic Flight, Stonecunning, Giant Ancestry, Large Form, Second Wind and tactics, Action Surge, Indomitable, Bardic Inspiration, Monk initiative recovery, Wholeness of Body, Ranger Tireless, Paladin Lay on Hands, revised Cleric Channel Divinity, individual and DM rest recovery, selected 2024 mastery effects | hit-point-change, champion-survival, concentration, barbarian-rage, relentless-rage, relentless-endurance, adrenaline-rush, dragonborn, draconic-flight, stonecunning, giant-ancestry, large-form, legacy-attacks, fighter-champion, weapon-mastery, class-resources, cleric-channel, channel-result, lay-on-hands, bardic-inspiration, monk-initiative, wholeness, tireless, second-wind, fighter-actions | Situational effects and some secondary-class rest choices |
-| Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles | advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
+| Advancement | Reviewed HP, class and subclass choices, expertise, repeatable Skilled grants, ASIs, revised Orders, Fighter and Champion styles, revised Paladin and Ranger styles, Savage Attacker damage | savage-attacker, advancement, pending-edits, feat-eligibility, class-order, fighter-styles, warrior-style, skilled | Some feat spells and conditional effects |
 | Multiclass | Prerequisites, projected class paths, slots, Hit Dice and recovery | multiclass, class-step, class-advance, recovery, wizard-preparation, divine-preparation, persisted browser checks | No mixed builder rebuild; rest timing tracked manually |
 | Spells | Elf, Gnome and Tiefling spells, fixed subclass grants, Land, Savant, Lore, Magical Secrets, Metamagic, Pacts, invocations, Mystic Arcanum, revised class and Fighting Style cantrip exchanges | elf, elf-casts, subclass-spells, bard-lore, bard-secrets, metamagic, invocations, arcanum, cantrip-swap, warrior-style, wizard-rest | Combined rest choices and conditional effects |
 
@@ -551,8 +551,8 @@ is separate from Skillful and the background. Existing single-class Humans can
 add it when editing; unrelated edits do not force a migration. Campaign edit
 restrictions apply. The 2014 rules are unchanged.
 
-- Alert adds proficiency to initiative once. Initiative trading and Savage
-  Attacker rerolls remain table decisions.
+- Alert adds proficiency to initiative once. Initiative trading stays with the table.
+- Savage Attacker offers two weapon damage rolls after a hit (see below).
 - Skilled records three distinct skills or tools. Skills contribute to checks
   and Expertise eligibility. Keep track of variable tool training separately.
 - Magic Initiate offers Cleric, Druid and Wizard, excluding the background list.
@@ -562,6 +562,30 @@ restrictions apply. The 2014 rules are unchanged.
   separately for each acquisition of the repeatable feat. The list, ability
   and spent free cast stay with the grant. Resetting one choice does not
   cancel the other. The summary identifies both sources before saving.
+
+### Savage Attacker (SRD 5.2.1, p. 87)
+
+A 2024 Soldier, Human with the Versatile selection, Warlock with the
+corresponding Lessons of the First Ones invocation, or character with the
+feat on an active class track can use this once per turn. Multiple grants
+do not stack. It is not a 2014 option.
+
+After a weapon hit, roll damage from the sheet. With roll benefits on,
+the option starts enabled and the higher set is suggested. Either complete
+set can be selected. With benefits off or on a solo sheet, opt in before
+rolling and choose a set yourself. The weapon dice alone are rolled twice;
+the modifier and extra damage count once. A critical hit compares two
+sets of the doubled weapon dice. Graze, spells and unarmed strikes do not
+trigger this feature.
+
+Drawing consumes the use. Closing the choice keeps the first set rather
+than offering a redraw. One damage event carries the discarded dice too.
+The sheet does not infer a hit or the start of another turn. Select
+**New turn** when the turn changes. This reminder is local to the current
+session, not shared between devices or saved on the character.
+
+Tests: `savage-attacker.test.ts`, `savage-attacker-play.test.ts`,
+`scripts/savage-attacker-e2e.mjs`.
 
 ### Additional Magic Initiate grants (SRD 5.2.1, pp. 70–75, 87)
 
@@ -1239,7 +1263,8 @@ Tests: `tireless`, `campaign-multiclass`, `sorcerous-restoration`,
 A DM policy is shared through the campaign settings snapshot. A missing policy
 defaults to all on. Pending snapshots never inherit a different campaign's
 benefits. The rolls area currently governs automatic Gnomish Cunning on revised
-mental saves and Halfling Luck on supported sheet rolls. With automation off,
+mental saves, Halfling Luck on supported sheet rolls and Savage Attacker
+weapon damage suggestions. With automation off,
 the player may explicitly choose the Gnome save with advantage or opt into a
 single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected categories are shown; do not treat these controls as a complete manual mode.
 

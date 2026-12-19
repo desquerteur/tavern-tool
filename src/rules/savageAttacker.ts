@@ -11,8 +11,8 @@ const FEAT = "Savage Attacker";
 const LESSONS = `Lessons of the First Ones: ${FEAT} (Eldritch Invocation)`;
 const FEAT_STEP = `${FEAT} (Feat)`;
 
-export type SavageSheet = Pick<Character, "ruleset" | "className" | "level" | "species" | "background"
-  | "features" | "humanOriginFeat" | "progression">;
+export type SavageSheet = Pick<Character, "className" | "level" | "species" | "background"
+  | "features" | "humanOriginFeat" | "progression"> & { ruleset?: string };
 export type SavageSource = "background" | "human" | "lessons" | "feat";
 
 const list = (v: unknown): readonly string[] => Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
@@ -34,7 +34,7 @@ function tracks(c: SavageSheet): { className: string; level: number; features: r
 
 /** Every current grant of the 2024 feat; stale grants (wrong edition, species, class track) don't count. */
 export function savageSources(c: SavageSheet): SavageSource[] {
-  if (c.ruleset !== undefined && c.ruleset !== "5e-2024") return [];
+  if (c.ruleset !== undefined && c.ruleset !== "5e-2024" && c.ruleset !== "2024") return [];
   const rows = tracks(c);
   const out: SavageSource[] = [];
   if (BACKGROUNDS.find(b => b.name === c.background)?.feat === FEAT) out.push("background");
