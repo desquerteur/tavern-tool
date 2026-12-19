@@ -185,6 +185,21 @@ async function manualCampaign(page, owner) {
   await b(d, "Close").click();
 }
 
+async function removedMember(page, owner) {
+  const absent = "removed-" + owner.localId;
+  await request("campaigns/" + absent, admin, {
+    ownerId: "other", members: ["other"], name: absent, settings: { ruleset: "5e-2024" },
+  });
+  const pact = await character(owner, "Removed-" + owner.localId.slice(0, 6), absent);
+  await open(page, pact.id);
+  await page.getByTestId("campaign-unavailable").waitFor();
+  const d = await dialog(page, 3);
+  await mode(d, "manual");
+  await apply(page, d, [12]);
+  assert.equal(await page.evaluate(() => window.mindEvents[0].campaignId), null);
+  await stored(owner, pact.path, 87);
+}
+
 async function solo(page, owner) {
   const pact = await character(owner, "Solo-" + owner.localId.slice(0, 6), null);
   await open(page, pact.id);
@@ -200,6 +215,7 @@ try {
     await page.locator("select.locale-switch").selectOption("en");
     await manualCampaign(page, owner);
     await solo(page, owner);
+    if (width === 390) await removedMember(page, owner);
     await page.close();
   }
   assert.deepEqual(errors, []);

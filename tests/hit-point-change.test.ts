@@ -258,7 +258,7 @@ test("with roll benefits off, Eldritch Mind needs the opt-in and rolls once on r
   }
 });
 
-test("a stale roll benefits mode or an unreadable campaign blocks the Eldritch Mind save with no writes", async () => {
+test("a stale roll benefits mode or a campaign connection failure blocks the Eldritch Mind save with no writes", async () => {
   const cases: [SurvivalSheet, unknown, object][] = [
     [member, policy(false), auto], [member, policy(false), {}], [member, undefined, auto],
     [member, policy(true), manual], [member, policy(true), { ...manual, eldritchMind: true }],
@@ -272,7 +272,7 @@ test("a stale roll benefits mode or an unreadable campaign blocks the Eldritch M
   const solo = db(warlock);
   await assert.rejects(claimHpChange(solo.ref, warlock, revised, damage(1), manual));
   assert.deepEqual(solo.writes, []);
-  for (const code of ["permission-denied", "unavailable"]) {
+  for (const code of ["unavailable", "deadline-exceeded"]) {
     const store = party(warlock, policy(false));
     Object.assign(store.ref.firestore, { campaignError: Object.assign(new Error(code), { code }) });
     await assert.rejects(claimHpChange(store.ref, member, revised, damage(1), manual), /campaign|Kampagne/);
@@ -310,6 +310,19 @@ test("heals, corrections, ending checks and other casters never read or wait on 
     const R = current.ruleset === classic.id ? classic : revised;
     await claimHpChange(store.ref, { ...current, campaignId: "party" }, R, action, options as never);
     assert.deepEqual(store.reads, []);
+    assert.equal(store.writes.length, 1);
+  }
+});
+
+test("lost campaign access allows only local, manually resolved Eldritch Mind saves", async () => {
+  for (const optIn of [false, true]) {
+    const store = party(warlock, policy(true));
+    Object.assign(store.ref.firestore, { campaignError: Object.assign(new Error("removed"), { code: "permission-denied" }) });
+    await assert.rejects(claimHpChange(store.ref, member, revised, damage(1), auto), /roll benefits|Wurfvorteile/);
+    assert.deepEqual(store.writes, []);
+    const result = await claimHpChange(store.ref, member, revised, damage(1), { ...manual, eldritchMind: optIn });
+    assert.equal(result.localOnly, true);
+    assert.equal(result.roll?.mode, optIn ? "adv" : "normal");
     assert.equal(store.writes.length, 1);
   }
 });

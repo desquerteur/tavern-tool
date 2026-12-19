@@ -29,21 +29,19 @@ const eldritchUnavailable = (R: RulesEngine) => new Error(tr(`${term("Eldritch M
 
 /** Solo play is automatic; a campaign follows its "rolls" area, and a missing campaign counts as manual, like the sheet. */
 async function liveBenefits(tx: { get: (ref: DocumentReference) => Promise<{ data(): unknown }> },
-  target: DocumentReference, campaignId: string | null | undefined): Promise<RollBenefits> {
+  target: DocumentReference, campaignId: string | null | undefined): Promise<RollBenefits | "detached"> {
   if (!campaignId) return "auto";
   let campaign: { settings?: { automation?: Partial<Automation> } } | undefined;
   try {
     campaign = (await tx.get(doc(target.firestore, "campaigns", campaignId))).data() as typeof campaign;
   } catch (error) {
-    // Fail closed: an unchecked policy never decides an Advantage.
-    if ((error as { code?: unknown } | null)?.code === "permission-denied") {
-      throw new Error(tr("Die Kampagne dieses Charakters ist nicht verfügbar. Es wurde nichts gespeichert.",
-        "This character’s campaign is unavailable. Nothing was saved."));
-    }
+    // A removed player may still update their own sheet, but cannot use or log campaign benefits.
+    if ((error as { code?: unknown } | null)?.code === "permission-denied") return "detached";
     throw new Error(tr("Die Kampagnenregeln konnten nicht geprüft werden. Es wurde nichts gespeichert.",
       "Couldn’t check the campaign rules. Nothing was saved."));
   }
-  return campaign && enabled(campaign.settings?.automation, "rolls") ? "auto" : "manual";
+  if (!campaign) return "detached";
+  return enabled(campaign.settings?.automation, "rolls") ? "auto" : "manual";
 }
 
 /** Prepare once, outside Firestore retries. Ordinary saves compare totals, not natural faces. */
@@ -101,9 +99,11 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
     } : {});
     // Only an Eldritch Mind save depends on roll benefits; every other HP write never waits on the campaign.
     // checkAdvancement above pins campaignId, so the live sheet's campaign is the one the dialog showed.
-    if (damage && result.check?.kind === "save" && result.check.eldritchMind
-      && await liveBenefits(tx, target, current.campaignId) !== result.benefits) {
-      throw new RollBenefitsError();
+    let localOnly = false;
+    if (damage && result.check?.kind === "save" && result.check.eldritchMind) {
+      const policy = await liveBenefits(tx, target, current.campaignId);
+      localOnly = policy === "detached";
+      if ((localOnly ? "manual" : policy) !== result.benefits) throw new RollBenefitsError();
     }
     const { usesUsed, ...hp } = result.patch;
     if (result.endurance) {
@@ -127,6 +127,6 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       counter["usesUsed." + FLIGHT_ACTIVE] = 0;
     }
     tx.update(target, { ...hp, ...counter, updatedAt: Date.now() });
-    return result;
+    return { ...result, localOnly };
   });
 }

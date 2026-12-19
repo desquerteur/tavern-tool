@@ -812,9 +812,9 @@ function CharacterSheet() {
   const rollToast = (t: Omit<Toast, "key">) => afterRollShown(() => showToast(t));
 
   /** d20 test with a bonus; Exhaustion lowers every d20 test by 2 per level (SRD 5.2). */
-  const announce = (r: RollResult, label: string, kind: RollKind) => emitRoll({
+  const announce = (r: RollResult, label: string, kind: RollKind, localOnly = false) => emitRoll({
     edition: R.id, result: r, label, kind, characterId: isDemo ? undefined : id, characterName: c.name,
-    campaignId: isDemo ? null : c.campaignId ?? null,
+    campaignId: isDemo || localOnly ? null : c.campaignId ?? null,
   });
   const channelId = ownerUid + "/" + id;
   const rollBenefits = activeArea("rolls", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
@@ -3693,7 +3693,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 const outcome = roll.total >= check.dc ? "gehalten" : "verloren";
                 label = ("Konzentration " + outcome + " · SG " + check.dc + " · " + check.spell).slice(0, 120);
               } else return;
-              announce(roll, label, "save");
+              announce(roll, label, "save", "localOnly" in result && result.localOnly === true);
               rollToast({ label, rollTitle: true, total: roll.total, detail: joinCopy(notice("KON", "CON"), roll.expression, roll.rolls.map(d => d.value).join(", ")) });
             }
           }} />

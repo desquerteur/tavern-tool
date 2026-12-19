@@ -1056,6 +1056,9 @@ a death save or for a damage-triggered Concentration save. Neither choice
 arms the other, and neither uses the checkbox for checks and Initiative.
 The setting controls Advantage, not the saving throw DC, bonuses, or the
 effects of the result. It never changes an earlier roll.
+If a Warlock loses campaign access, Eldritch Mind saves require manual
+selection and stay out of the campaign roll log. A network error blocks
+the write instead of assuming the character was removed.
 See `scripts/defy-death-e2e.mjs` and `scripts/eldritch-mind-e2e.mjs`.
 
 ## Tiefling legacies
