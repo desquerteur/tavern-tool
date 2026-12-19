@@ -4,7 +4,7 @@ import { VISIBLE_AREAS, AREAS, automationOf, setArea, setAll, enabled, activeAre
 
 test("new and legacy campaigns default to maximum without mutating saved settings", () => {
   const old = Object.freeze({});
-  assert.equal(AREAS.length, 11);
+  assert.equal(AREAS.length, 12);
   for (const area of AREAS) {
     assert.equal(enabled(undefined, area), true);
     assert.equal(enabled(old, area), true);
@@ -55,7 +55,7 @@ test("the wizard exposes only integrated areas and preserves hidden policy choic
 });
 
 test("spell slot spending is its own area, shown right after rest recovery and on by default", () => {
-  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "healing", "temporaryHp", "movement"]);
+  assert.deepEqual(AREAS.slice(6), ["resources", "slots", "healing", "temporaryHp", "concentration", "movement"]);
   assert.equal(VISIBLE_AREAS[VISIBLE_AREAS.indexOf("resources") + 1], "slots");
   assert.equal(enabled(undefined, "slots"), true);
   assert.equal(enabled(automationOf({}), "slots"), true);
@@ -96,5 +96,18 @@ test("temporary HP grants are independent from healing and follow existing campa
     assert.deepEqual(automationOf(JSON.parse(JSON.stringify(policy))), policy);
     assert.equal(enabled(policy, "temporaryHp"), !baseline);
     for (const key of ["resources", "healing", "rolls"] as const) assert.equal(enabled(policy, key), baseline);
+  }
+});
+
+test("concentration saves are independent from roll benefits and damage automation", () => {
+  assert.equal(VISIBLE_AREAS.at(-1), "concentration");
+  assert.equal(activeArea("concentration", undefined, undefined, setAll(false)), true);
+  assert.equal(activeArea("concentration", "party", undefined, undefined), false);
+  assert.equal(activeArea("concentration", "party", "party", undefined), true);
+  for (const baseline of [true, false]) {
+    const policy = setArea(setAll(baseline), "concentration", !baseline);
+    assert.deepEqual(automationOf(JSON.parse(JSON.stringify(policy))), policy);
+    assert.equal(enabled(policy, "concentration"), !baseline);
+    for (const area of ["rolls", "damage"] as const) assert.equal(enabled(policy, area), baseline);
   }
 });

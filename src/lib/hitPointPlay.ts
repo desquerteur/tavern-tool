@@ -13,24 +13,32 @@ import { RELENTLESS_ENDURANCE_KEY, canEndure } from "../rules/relentlessEnduranc
 import type { RulesEngine } from "../rules/types";
 import { checkAdvancement } from "./advancement";
 
-export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> & { relentless?: boolean; endurance?: boolean };
+export type SaveOptions = NonNullable<Parameters<typeof concentrationCheck>[3]> & {
+  relentless?: boolean;
+  endurance?: boolean;
+  /** Present only for a save the player resolved outside the app. */
+  concentrationResult?: "success" | "failure";
+};
 
-/** The shown roll benefits mode no longer matches the campaign: drop the Eldritch Mind choice and choose again. */
+/** Discard choices made under a different campaign policy. */
 export class RollBenefitsError extends Error {
   readonly stale = true;
-  constructor() {
-    super(tr("Die Wurfvorteile der Kampagne haben sich geändert. Bitte erneut wählen.",
-      "Campaign roll benefits have changed. Please choose again."));
+  constructor(area: "rolls" | "concentration" = "rolls") {
+    super(area === "concentration"
+      ? tr("Die Einstellung für Konzentrationswürfe hat sich geändert. Bitte erneut wählen.",
+        "The concentration save setting has changed. Please choose again.")
+      : tr("Die Wurfvorteile der Kampagne haben sich geändert. Bitte erneut wählen.",
+        "Campaign roll benefits have changed. Please choose again."));
   }
 }
 
 const eldritchUnavailable = (R: RulesEngine) => new Error(tr(`${term("Eldritch Mind", R.id)} ist für diesen Wurf nicht verfügbar.`,
   "Eldritch Mind is unavailable for this save."));
 
-/** Solo play is automatic; a campaign follows its "rolls" area, and a missing campaign counts as manual, like the sheet. */
-async function liveBenefits(tx: { get: (ref: DocumentReference) => Promise<{ data(): unknown }> },
-  target: DocumentReference, campaignId: string | null | undefined): Promise<RollBenefits | "detached"> {
-  if (!campaignId) return "auto";
+/** Solo play is automatic; missing or inaccessible campaigns require manual saves and benefits. */
+async function livePolicy(tx: { get: (ref: DocumentReference) => Promise<{ data(): unknown }> },
+  target: DocumentReference, campaignId: string | null | undefined): Promise<Partial<Automation> | undefined | "detached"> {
+  if (!campaignId) return undefined;
   let campaign: { settings?: { automation?: Partial<Automation> } } | undefined;
   try {
     campaign = (await tx.get(doc(target.firestore, "campaigns", campaignId))).data() as typeof campaign;
@@ -40,12 +48,11 @@ async function liveBenefits(tx: { get: (ref: DocumentReference) => Promise<{ dat
     throw new Error(tr("Die Kampagnenregeln konnten nicht geprüft werden. Es wurde nichts gespeichert.",
       "Couldn’t check the campaign rules. Nothing was saved."));
   }
-  if (!campaign) return "detached";
-  return enabled(campaign.settings?.automation, "rolls") ? "auto" : "manual";
+  return campaign ? campaign.settings?.automation : "detached";
 }
 
-/** Prepare once, outside Firestore retries. Ordinary saves compare totals, not natural faces. */
-export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
+/** Validate the choices and compute the save inputs before rolling any dice. */
+function prepareHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
   if (options?.benefits !== undefined && options.benefits !== "auto" && options.benefits !== "manual") {
     throw new Error(tr("Ungültige Wurfvorteile.", "Invalid roll benefits."));
   }
@@ -56,6 +63,11 @@ export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action:
   if (endurance && !canEndure(expected, R, action)) throw new Error(tr(`${term("Relentless Endurance", R.id)} ist nicht verfügbar.`, "Relentless Endurance is unavailable."));
   if (endurance) hp.currentHp = 1;
   const check = concentrationCheck(expected, R, action, options, endurance);
+  const concentrationResult = options?.concentrationResult;
+  if (concentrationResult !== undefined && (check?.kind !== "save"
+    || (concentrationResult !== "success" && concentrationResult !== "failure"))) {
+    throw new Error(tr("Ungültiges Ergebnis für den Konzentrationswurf.", "Invalid concentration save result."));
+  }
   // The opt-in exists only for a manual-mode Eldritch Mind save; anything else is a stale or forged choice.
   if (options?.eldritchMind && (options.benefits !== "manual" || check?.kind !== "save" || !check.eldritchMind)) {
     throw eldritchUnavailable(R);
@@ -63,7 +75,13 @@ export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action:
   const benefits: RollBenefits = options?.benefits ?? "auto";
   const relentless = options?.relentless ? relentlessRage(expected, R, action, options) : null;
   if (options?.relentless && !relentless) throw new Error(tr("Unerbittlicher Kampfrausch ist nicht verfügbar.", "Relentless Rage is unavailable."));
-  const save = check?.kind === "save" ? check : relentless;
+  return { hp, check, relentless, endurance, benefits, concentrationResult };
+}
+
+function resolvePrepared(expected: SurvivalSheet, prepared: ReturnType<typeof prepareHpChange>) {
+  const { check, relentless, endurance, concentrationResult } = prepared;
+  const hp = { ...prepared.hp };
+  const save = check?.kind === "save" && concentrationResult === undefined ? check : relentless;
   const roll = save ? rollD20(save.bonus, save.mode) : undefined;
   if (relentless && roll && roll.total >= relentless.dc) hp.currentHp = relentless.hp;
   let usesUsed: SurvivalSheet["usesUsed"] = endurance ? { ...expected.usesUsed, [RELENTLESS_ENDURANCE_KEY]: 1 }
@@ -71,13 +89,19 @@ export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action:
   if (hp.currentHp === 0 && isFlightEligible(expected) && expected.usesUsed?.[FLIGHT_ACTIVE] === 1) {
     usesUsed = { ...expected.usesUsed, ...usesUsed, [FLIGHT_ACTIVE]: 0 };
   }
-  const ends = check?.kind === "end" || (check?.kind === "save" && roll && roll.total < check.dc);
+  const ends = check?.kind === "end" || concentrationResult === "failure"
+    || (check?.kind === "save" && roll && roll.total < check.dc);
   const patch = { ...hp, ...(ends ? { concentration: "" } : {}), ...(usesUsed ? { usesUsed } : {}) };
-  return { patch, check, relentless, endurance, roll, benefits };
+  return { patch, check, relentless, endurance, roll, benefits: prepared.benefits, concentrationResult };
+}
+
+export function resolveHpChange(expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
+  return resolvePrepared(expected, prepareHpChange(expected, R, action, options));
 }
 
 export async function claimHpChange(target: DocumentReference, expected: SurvivalSheet, R: RulesEngine, action: HpAction, options?: SaveOptions) {
-  const result = resolveHpChange(expected, R, action, options);
+  const prepared = prepareHpChange(expected, R, action, options);
+  let resolved: ReturnType<typeof resolvePrepared> | undefined;
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SurvivalSheet | undefined;
     if (!current?.ownerId || current.id !== expected.id || (expected.id !== undefined && expected.id !== target.id)
@@ -93,18 +117,22 @@ export async function claimHpChange(target: DocumentReference, expected: Surviva
       throw new Error(tr("Konzentration geändert.", "Concentration has changed."));
     }
     // Compare the save inputs as well as identity, edition and class progression.
-    checkAdvancement(current, expected, damage && (spell || result.relentless) ? {
+    checkAdvancement(current, expected, damage && (spell || prepared.relentless) ? {
       abilities: expected.abilities, items: expected.items, savingThrows: expected.savingThrows, features: expected.features,
-      ...(result.relentless ? { equipment: expected.equipment } : {}),
+      ...(prepared.relentless ? { equipment: expected.equipment } : {}),
     } : {});
-    // Only an Eldritch Mind save depends on roll benefits; every other HP write never waits on the campaign.
-    // checkAdvancement above pins campaignId, so the live sheet's campaign is the one the dialog showed.
+    // checkAdvancement pins campaignId. Read both switches in one snapshot on every retry.
     let localOnly = false;
-    if (damage && result.check?.kind === "save" && result.check.eldritchMind) {
-      const policy = await liveBenefits(tx, target, current.campaignId);
+    if (prepared.check?.kind === "save") {
+      const policy = await livePolicy(tx, target, current.campaignId);
       localOnly = policy === "detached";
-      if ((localOnly ? "manual" : policy) !== result.benefits) throw new RollBenefitsError();
+      const autoBenefits = policy !== "detached" && enabled(policy, "rolls");
+      if (prepared.check.eldritchMind && autoBenefits !== (prepared.benefits === "auto")) throw new RollBenefitsError();
+      const autoSave = policy !== "detached" && enabled(policy, "concentration");
+      if (autoSave !== (prepared.concentrationResult === undefined)) throw new RollBenefitsError("concentration");
     }
+    // Draw only after confirming the mode; never reroll on a transaction retry.
+    const result = resolved ??= resolvePrepared(expected, prepared);
     const { usesUsed, ...hp } = result.patch;
     if (result.endurance) {
       if (current.species !== expected.species || current.usesUsed?.[RELENTLESS_ENDURANCE_KEY] !== expected.usesUsed?.[RELENTLESS_ENDURANCE_KEY]

@@ -118,7 +118,7 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { claimHpChange } = await import("../src/lib/hitPointPlay.ts");
+const { claimHpChange, RollBenefitsError } = await import("../src/lib/hitPointPlay.ts");
 hooks.deregister();
 
 function db(current?: SurvivalSheet, id = sheet.id) {
@@ -216,7 +216,7 @@ const warlock: SurvivalSheet = { ...focused, className: "Warlock", features: [mi
 const situation = { bonus: 0, advantage: false, disadvantage: false };
 const auto = { ...situation, benefits: "auto" as const };
 const manual = { ...situation, benefits: "manual" as const };
-const policy = (defaultOn: boolean) => ({ settings: { automation: { defaultOn, overrides: {} } } });
+const policy = (defaultOn: boolean, overrides = {}) => ({ settings: { automation: { defaultOn, overrides } } });
 function party(current: SurvivalSheet, campaign?: unknown) {
   const store = db({ ...current, campaignId: "party" });
   Object.assign(store.ref.firestore, { campaigns: campaign === undefined ? {} : { "campaigns/party": campaign }, reads: [] });
@@ -236,15 +236,15 @@ test("Eldritch Mind stays automatic in solo play and in campaigns with roll bene
   assert.equal(result.roll?.mode, "adv");
   assert.deepEqual(on.reads, ["campaigns/party"]);
   assert.equal(on.writes.length, 1);
-  const rolled = party(warlock, { settings: { automation: { defaultOn: false, overrides: { rolls: true } } } });
+  const rolled = party(warlock, policy(false, { rolls: true, concentration: true }));
   assert.equal((await claimHpChange(rolled.ref, member, revised, damage(1), auto)).roll?.mode, "adv");
   assert.equal(random.mock.callCount(), 8, "four Advantage saves, two dice each");
 });
 
 test("with roll benefits off, Eldritch Mind needs the opt-in and rolls once on retry", async t => {
   const random = t.mock.method(Math, "random", () => 0.5);
-  // Off by default, off by override, or a deleted campaign (the sheet then shows manual, too).
-  for (const campaign of [policy(false), { settings: { automation: { defaultOn: true, overrides: { rolls: false } } } }, undefined]) {
+  // Concentration automation on, roll benefits off by baseline or override.
+  for (const campaign of [policy(false, { concentration: true }), policy(true, { rolls: false })]) {
     const plain = party(warlock, campaign);
     assert.equal((await claimHpChange(plain.ref, member, revised, damage(1), manual)).roll?.mode, "normal");
     const armed = party(warlock, campaign);
@@ -298,12 +298,12 @@ test("an Eldritch Mind opt-in is rejected when it cannot apply, before any roll"
   }
 });
 
-test("heals, corrections, ending checks and other casters never read or wait on the roll policy", async () => {
+test("actions without a concentration save never read or wait on the policy", async () => {
   const offline = Object.assign(new Error("offline"), { code: "unavailable" });
   for (const [current, action, options] of [
     [warlock, heal(1), undefined], [warlock, correct(5), undefined], [warlock, temp(2), undefined],
     [warlock, damage(10), manual], [{ ...warlock, concentration: "" }, damage(1), manual],
-    [focused, damage(1), manual], [focused, damage(1), auto], [{ ...warlock, ruleset: classic.id }, damage(1), manual],
+    [{ ...focused, className: "Ranger", level: 13, concentration: "Hunter's Mark" }, damage(1), manual],
   ] as [SurvivalSheet, HpAction, object | undefined][]) {
     const store = party(current, policy(true));
     Object.assign(store.ref.firestore, { campaignError: offline });
@@ -320,9 +320,102 @@ test("lost campaign access allows only local, manually resolved Eldritch Mind sa
     Object.assign(store.ref.firestore, { campaignError: Object.assign(new Error("removed"), { code: "permission-denied" }) });
     await assert.rejects(claimHpChange(store.ref, member, revised, damage(1), auto), /roll benefits|Wurfvorteile/);
     assert.deepEqual(store.writes, []);
-    const result = await claimHpChange(store.ref, member, revised, damage(1), { ...manual, eldritchMind: optIn });
+    const result = await claimHpChange(store.ref, member, revised, damage(1), { ...manual, eldritchMind: optIn, concentrationResult: "failure" });
     assert.equal(result.localOnly, true);
-    assert.equal(result.roll?.mode, optIn ? "adv" : "normal");
+    assert.equal(result.roll, undefined);
+    assert.equal(result.check?.kind === "save" && result.check.mode, optIn ? "adv" : "normal");
+    assert.equal(result.patch.concentration, "");
     assert.equal(store.writes.length, 1);
   }
+});
+
+test("manual saves apply exactly the chosen outcome together with damage, without dice", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  for (const R of [classic, revised]) {
+    const caster = { ...focused, campaignId: "party", ruleset: R.id };
+    for (const concentrationResult of ["success", "failure"] as const) {
+      const store = party(caster, policy(false));
+      const result = await claimHpChange(store.ref, caster, R, damage(6), { ...manual, concentrationResult });
+      assert.equal(result.roll, undefined);
+      assert.equal(result.concentrationResult, concentrationResult);
+      assert.equal(result.check?.kind === "save" && result.check.dc, 10);
+      assert.deepEqual(store.writes, [{ currentHp: 4, tempHp: 0, updatedAt: store.writes[0].updatedAt,
+        ...(concentrationResult === "failure" ? { concentration: "" } : {}) }]);
+    }
+  }
+  assert.equal(random.mock.callCount(), 0);
+});
+
+test("manual concentration still shows automatic Eldritch Mind, but rechecks both switches", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const choice = { ...auto, concentrationResult: "success" as const };
+  const store = party(member, policy(true, { concentration: false }));
+  const result = await claimHpChange(store.ref, member, revised, damage(1), choice);
+  assert.equal(result.check?.kind === "save" && result.check.mode, "adv");
+  assert.equal(result.roll, undefined);
+  assert.deepEqual(store.reads, ["campaigns/party"]);
+  const changed = party(member, policy(false));
+  await assert.rejects(claimHpChange(changed.ref, member, revised, damage(1), choice), RollBenefitsError);
+  assert.deepEqual(changed.writes, []);
+  assert.equal(random.mock.callCount(), 0);
+});
+
+test("even without Eldritch Mind, stale concentration in either direction blocks dice and writes", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const caster = { ...focused, campaignId: "party" };
+  const choice = { ...manual, concentrationResult: "failure" as const };
+  for (const on of [true, false]) {
+    const store = party(caster, policy(on));
+    await assert.rejects(claimHpChange(store.ref, caster, revised, damage(1), on ? choice : undefined), RollBenefitsError);
+    assert.deepEqual(store.writes, []);
+  }
+  const solo = db(focused);
+  await assert.rejects(claimHpChange(solo.ref, focused, revised, damage(1), choice), RollBenefitsError);
+  assert.deepEqual(solo.writes, []);
+  const deleted = party(caster);
+  await assert.rejects(claimHpChange(deleted.ref, caster, revised, damage(1)), RollBenefitsError);
+  assert.deepEqual(deleted.writes, []);
+  assert.equal((await claimHpChange(deleted.ref, caster, revised, damage(1), choice)).localOnly, true);
+  assert.equal(random.mock.callCount(), 0);
+});
+
+test("invalid results and manual decisions without a save are rejected before rolling", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  for (const [current, action, concentrationResult] of [
+    [focused, damage(1), "maybe"], [focused, damage(1), null], [focused, damage(1), false],
+    [focused, heal(1), "failure"], [focused, damage(10), "success"], [{ ...sheet, concentration: "" }, damage(1), "failure"],
+    [{ ...focused, className: "Ranger", level: 13, concentration: "Hunter's Mark" }, damage(1), "failure"],
+  ] as [SurvivalSheet, HpAction, unknown][]) {
+    const store = party(current, policy(false));
+    await assert.rejects(claimHpChange(store.ref, { ...current, campaignId: "party" }, revised, action,
+      { ...manual, concentrationResult } as never));
+    assert.deepEqual(store.writes, []);
+  }
+  assert.equal(random.mock.callCount(), 0);
+});
+
+test("a retry rechecks concentration even when roll benefits are irrelevant", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const caster = { ...focused, campaignId: "party" };
+  const store = party(caster);
+  let on = false;
+  Object.assign(store.ref.firestore, { retry: true, campaigns: {
+    get "campaigns/party"() { on = !on; return policy(on, { rolls: false }); },
+  } });
+  await assert.rejects(claimHpChange(store.ref, caster, revised, damage(1), manual), RollBenefitsError);
+  assert.deepEqual(store.reads, ["campaigns/party", "campaigns/party"]);
+  assert.equal(random.mock.callCount(), 1);
+  assert.equal(store.writes.length, 1, "only the first, discarded attempt staged an update");
+});
+
+test("Relentless Endurance and a failed manual save commit together, without a roll", async t => {
+  const random = t.mock.method(Math, "random", () => 0.5);
+  const caster = { ...focused, campaignId: "party", species: "Orc" };
+  const store = party(caster, policy(false));
+  const result = await claimHpChange(store.ref, caster, revised, damage(10),
+    { ...manual, endurance: true, concentrationResult: "failure" });
+  assert.equal(result.roll, undefined);
+  assert.deepEqual(store.writes, [{ currentHp: 1, tempHp: 0, deathSaves: reset, concentration: "",
+    "usesUsed.Relentless Endurance": 1, updatedAt: store.writes[0].updatedAt }]);
+  assert.equal(random.mock.callCount(), 0);
 });
