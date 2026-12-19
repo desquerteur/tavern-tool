@@ -113,6 +113,7 @@ import { canDrawSavage, drawSavage, hasSavageAttacker, savageOptions, type Savag
 import { dropStaleSavage, newSavageTurn, pickSavage, savageArmed, savageChoice, savageDefault, savageOf, setSavageArmed, setSavagePending,
   subscribeSavage, takeSavagePending, type SavagePending } from "../lib/savageAttackerPlay";
 import { traitAdvantage, traitAuto, traitKey, traitScopes, traitSources, type TraitRoll } from "../lib/traitAdvantagePlay";
+import { defyAuto, defyKey, defySource } from "../lib/defyDeathPlay";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, recoveryRestPatch, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
@@ -339,6 +340,8 @@ function CharacterSheet() {
   const [braveFor, setBraveFor] = useState<string>();
   /** Local one-shot trait advantage, armed under the key it was made with (campaign roll benefits off). */
   const [traitFor, setTraitFor] = useState<string>();
+  /** Local one-shot Defy Death Advantage for the next death save, under the key it was armed with. */
+  const [defyFor, setDefyFor] = useState<string>();
   const [saveFor, setSaveFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
@@ -404,6 +407,7 @@ function CharacterSheet() {
     setLuckFor(undefined);
     setBraveFor(undefined);
     setTraitFor(undefined);
+    setDefyFor(undefined);
     setWizard(undefined);
     setFormFor(undefined);
     setBreathFor(undefined);
@@ -842,6 +846,14 @@ function CharacterSheet() {
     if (r.consume) setTraitFor(undefined);
     return r.advantage;
   };
+  // Defy Death's Advantage on death saves follows the same policy; its 18–20 revival always applies.
+  const defyEligible = survival.defy && c.currentHp === 0 && exhaustion < 6 && deathSaves.success < 3 && deathSaves.fail < 3;
+  const defyOn = defyAuto({ campaignId: c.campaignId, demo: isDemo, rollBenefits });
+  const defyNow = defyKey({ channel: channelId, campaignId: c.campaignId, demo: isDemo, rollBenefits, eligible: defyEligible });
+  if (defyFor !== undefined && defyFor !== defyNow) setDefyFor(undefined);
+  const defyArmed = !defyOn && defyEligible && defyFor === defyNow;
+  // Never guess the policy: wait for the campaign's rules; a deleted campaign counts as roll benefits off.
+  const defyLoading = survival.defy && !isDemo && !!c.campaignId && settingsCampaign !== c.campaignId && !campaignGone;
   const d20 = (label: string, bonus: number, kind: RollKind, options?: {
     advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
   }) => {
@@ -909,18 +921,24 @@ function CharacterSheet() {
 
   const applySurvival = async (choice: "heroic" | "rally" | "death") => {
     if (!canEdit || recoveryBusy.current) return;
+    if (choice === "death" && defyLoading) {
+      showToast({ label: notice("Kampagnenregeln werden geladen", "Loading campaign rules"), detail: notice("Bitte versuche es gleich erneut.", "Please try again in a moment.") });
+      return;
+    }
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     try {
-      // Luck is drawn here, before any write: a retried transaction reuses this exact roll.
-      const original = choice === "death" ? rollDeathSave(c, R) : undefined;
+      // Luck and Defy Death's Advantage are decided here, before any write: a retried transaction reuses this exact roll.
+      const defy = choice === "death" ? defySource({ defy: survival.defy, auto: defyOn, armed: defyArmed }) : undefined;
+      const original = choice === "death" ? rollDeathSave(c, R, defy !== undefined) : undefined;
       const luckSource: LuckSource | undefined = original && luck && autoLuck ? (defaultLuck ? "auto" : "manual") : undefined;
       const action = original ? (luckSource ? luckyRoll(original) : original) : choice as "heroic" | "rally";
-      const result = isDemo ? { patch: survivalPatch(c, R, action, luckSource), logCampaign: null }
-        : ownerUid ? await claimSurvival(characterRef(ownerUid, id), c, R, action, luckSource) : undefined;
+      const result = isDemo ? { patch: survivalPatch(c, R, action, luckSource, defy), logCampaign: null }
+        : ownerUid ? await claimSurvival(characterRef(ownerUid, id), c, R, action, luckSource, defy) : undefined;
       if (!result) throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
       if (isDemo) patch(result.patch);
       if (luckSource && manualLuck) setLuckFor(undefined);
+      if (defy === "manual") setDefyFor(undefined);
       if (action === "heroic") {
         showToast({ label: noticeRule("Heroic Warrior"), detail: notice("Heldische Inspiration erhalten", "Gained Heroic Inspiration") });
       } else if (action === "rally") {
@@ -2546,7 +2564,15 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           {exhaustion >= 6 || deathSaves.fail >= 3 ? <strong>{tr("Gestorben", "Dead")}</strong>
             : deathSaves.success >= 3 ? <strong>{tr("Stabilisiert", "Stabilized")}</strong>
             : <>
-              {survival.defy && <small>{tr("Dem Tod trotzen · Vorteil · Bei 18–20 auf dem Würfel: 1 TP zurück", "Defy Death · Advantage · Regain 1 HP on a roll of 18–20")}</small>}
+              {survival.defy && <small data-testid="defy-death-note">{defyOn || defyArmed
+                ? tr("Dem Tod trotzen · Vorteil · Bei 18–20 auf dem Würfel: 1 TP zurück", "Defy Death · Advantage · Regain 1 HP on a roll of 18–20")
+                : tr("Dem Tod trotzen · Bei 18–20 auf dem Würfel: 1 TP zurück", "Defy Death · Regain 1 HP on a roll of 18–20")}</small>}
+              {survival.defy && !defyOn && canEdit && <div className="sh-focus-check sh-defy-check">
+                <label><input type="checkbox" data-testid="manual-defy-advantage" checked={defyArmed}
+                  onChange={e => setDefyFor(e.target.checked ? defyNow : undefined)} /> {tr("Vorteil beim nächsten Todesrettungswurf", "Advantage on the next death save")}</label>
+                <small>{tr("Wurfvorteile der Kampagne sind aus. Gilt nur für den nächsten Todesrettungswurf und schaltet sich danach ab.",
+                  "Campaign roll benefits are off. Applies to the next death save only, then turns off.")}</small>
+              </div>}
               {R.exhaustionD20("deathsave", exhaustion).notes.map(note => <small key={note}>{note}</small>)}
               {canEdit && <button className="primary" disabled={claimingRecovery}
                 onClick={() => void applySurvival("death")}>{tr("Todesrettungswurf würfeln", "Roll death save")}</button>}

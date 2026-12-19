@@ -56,16 +56,18 @@ test("stale inspiration, rally and death save inputs never write", async () => {
   for (const edit of [{ ownerId: "other" }, { campaignId: "elsewhere" }, { currentHp: 1 }, { level: 17 },
     { deathSaves: { success: 1, fail: 0 } }, { items: [{ name: "Ring" }] }, { exhaustion: 1 }]) {
     const { ref, writes } = db({ ...fallen, ...edit } as SurvivalSheet);
-    await assert.rejects(claimSurvival(ref, fallen, R, revive));
+    // A manual Defy Death arm is valid without a campaign doc, so only the stale input refuses it.
+    await assert.rejects(claimSurvival(ref, fallen, R, revive, undefined, "manual"));
     assert.deepEqual(writes, []);
   }
 });
 
 test("Defy Death writes HP and counters together; shared log requires a resolved public campaign", async () => {
-  for (const [campaign, expected] of [[undefined, null], [{ settings: { deathSavesPrivate: true } }, null],
-    [{ settings: { deathSavesPrivate: false } }, "group"]] as const) {
+  // A missing campaign lends no roll benefits, so its Advantage must come from the manual arm.
+  for (const [campaign, expected, source] of [[undefined, null, "manual"], [{ settings: { deathSavesPrivate: true } }, null, "auto"],
+    [{ settings: { deathSavesPrivate: false } }, "group", "auto"]] as const) {
     const { ref, writes } = db(fallen, campaign);
-    const result = await claimSurvival(ref, fallen, R, revive);
+    const result = await claimSurvival(ref, fallen, R, revive, undefined, source);
     assert.equal(result.logCampaign, expected);
     assert.deepEqual(writes, [{ currentHp: 1, deathSaves: { success: 0, fail: 0 }, updatedAt: writes[0].updatedAt }]);
   }

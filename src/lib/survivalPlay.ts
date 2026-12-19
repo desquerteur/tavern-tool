@@ -4,6 +4,7 @@ import { championSurvival, deathSavePatch, type SurvivalSheet } from "../rules/c
 import { getRuleset, type RulesEngine } from "../rules/index";
 import { checkAdvancement } from "./advancement";
 import { enabled } from "./automation";
+import { defyAdvantage, type DefySource } from "./defyDeathPlay";
 import type { RollResult } from "./dice";
 
 export type SurvivalAction = "heroic" | "rally" | RollResult;
@@ -13,9 +14,10 @@ type Patch = Partial<Pick<SurvivalSheet, "inspiration" | "currentHp" | "deathSav
 
 const luckUsed = (roll: RollResult) => roll.rolls.length > (roll.mode === "normal" ? 1 : 2);
 
-export function survivalPatch(c: SurvivalSheet, R: RulesEngine, action: SurvivalAction, luck?: LuckSource): Patch {
+/** `defy` is the declared source of Defy Death's Advantage (undefined: ordinary die); the policy check is the caller's. */
+export function survivalPatch(c: SurvivalSheet, R: RulesEngine, action: SurvivalAction, luck?: LuckSource, defy?: DefySource): Patch {
   if (R.id !== getRuleset(c)) throw new Error(tr("Regelversion geändert.", "The ruleset has changed."));
-  if (typeof action !== "string") return deathSavePatch(c, R, action, luck === "auto" || luck === "manual");
+  if (typeof action !== "string") return deathSavePatch(c, R, action, luck === "auto" || luck === "manual", defy !== undefined);
   const benefits = championSurvival(c, R);
   if (action === "heroic" && benefits.heroic && !c.inspiration
     && (c.exhaustion ?? 0) < 6 && (c.deathSaves?.fail ?? 0) < 3) return { inspiration: true };
@@ -24,8 +26,9 @@ export function survivalPatch(c: SurvivalSheet, R: RulesEngine, action: Survival
 }
 
 // Roll (and apply Luck) before entering the transaction; retrying a contested write must never reroll.
+// Defy Death's Advantage is decided before the roll too; the live campaign policy is rechecked on every attempt.
 export function claimSurvival(target: DocumentReference, expected: SurvivalSheet, R: RulesEngine, action: SurvivalAction,
-  luck?: LuckSource) {
+  luck?: LuckSource, defy?: DefySource) {
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as SurvivalSheet | undefined;
     if (!current?.ownerId || current.id !== expected.id || current.currentHp !== expected.currentHp
@@ -36,19 +39,24 @@ export function claimSurvival(target: DocumentReference, expected: SurvivalSheet
       throw new Error(tr("Charakter geändert. Bitte erneut versuchen.", "The character has changed. Please try again."));
     }
     checkAdvancement(current, expected, { abilities: expected.abilities, items: expected.items });
-    const patch = survivalPatch(current, R, action, luck);
-    const autoLuck = typeof action !== "string" && luck === "auto" && luckUsed(action);
+    const save = typeof action !== "string";
+    const autoLuck = save && luck === "auto" && luckUsed(action);
     let logCampaign: string | null = null;
+    // Solo play keeps roll benefits; a missing campaign never lends them (an unreadable one fails the read).
+    let rollBenefits = !current.campaignId;
     if (autoLuck && !current.campaignId) throw new Error(tr("Ungültiger Todesrettungswurf.", "Invalid death saving throw."));
-    if (typeof action !== "string" && current.campaignId) {
+    if (save && current.campaignId) {
       // Only a DM may write hidden rolls. Do not send private saves to the shared feed.
       const campaign = (await tx.get(doc(target.firestore, "campaigns", current.campaignId))).data();
+      rollBenefits = !!campaign && enabled(campaign.settings?.automation, "rolls");
       // An automatic reroll needs the live "rolls" area; a stale switch must not apply it. Manual opt-in stays valid.
-      if (autoLuck && (!campaign || !enabled(campaign.settings?.automation, "rolls"))) {
+      if (autoLuck && !rollBenefits) {
         throw new Error(tr("Kampagnenregeln geändert. Bitte erneut versuchen.", "The campaign rules have changed. Please try again."));
       }
       if (campaign && (campaign.settings?.deathSavesPrivate ?? false) === false) logCampaign = current.campaignId;
     }
+    if (save && !defyAdvantage(championSurvival(current, R).defy, defy, rollBenefits)) defy = undefined;
+    const patch = survivalPatch(current, R, action, luck, defy);
     tx.update(target, { ...patch, updatedAt: Date.now() });
     return { patch, logCampaign };
   });

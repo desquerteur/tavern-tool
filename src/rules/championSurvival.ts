@@ -45,7 +45,8 @@ export function championSurvival(c: SurvivalSheet, R: RulesEngine) {
   return { heroic: revised && level >= 10, survivor, defy: revised && survivor, movement: revised && level >= 3, healing };
 }
 
-function deathSaveContext(c: SurvivalSheet, R: RulesEngine) {
+/** `advantage` false drops Defy Death's Advantage (campaign roll benefits off, not armed); its 18–20 revival stays. */
+function deathSaveContext(c: SurvivalSheet, R: RulesEngine, advantage: boolean) {
   const saves = c.deathSaves === undefined ? { success: 0, fail: 0 } : c.deathSaves;
   const ongoing = (n: number) => Number.isInteger(n) && n >= 0 && n < 3;
   if (c.currentHp !== 0 || !viable(c.maxHp, c.exhaustion) || !saves || !ongoing(saves.success) || !ongoing(saves.fail)) {
@@ -55,11 +56,11 @@ function deathSaveContext(c: SurvivalSheet, R: RulesEngine) {
   const effect = R.exhaustionD20("deathsave", c.exhaustion ?? 0);
   const bonus = effect.bonus + sum(rollBonuses(R.id, c.items ?? []).save());
   if (!Number.isSafeInteger(bonus)) throw new Error(tr("Ungültiger Bonus für den Todesrettungswurf.", "Invalid death saving throw bonus."));
-  return { ...saves, defy, bonus, mode: d20Mode(defy, effect.disadvantage) };
+  return { ...saves, defy, bonus, mode: d20Mode(defy && advantage, effect.disadvantage) };
 }
 
-export function rollDeathSave(c: SurvivalSheet, R: RulesEngine): RollResult {
-  const { bonus, mode } = deathSaveContext(c, R);
+export function rollDeathSave(c: SurvivalSheet, R: RulesEngine, advantage = true): RollResult {
+  const { bonus, mode } = deathSaveContext(c, R, advantage);
   return rollD20(bonus, mode);
 }
 
@@ -67,8 +68,8 @@ type DeathSavePatch = { currentHp?: number; deathSaves: { success: number; fail:
 
 /** Recheck the original roll on transaction retries; never reroll or promote 18/19 to a natural 20.
  * With `luck`, also accept one Halfling Luck/Lucky replacement exactly as luckyRoll() builds it. */
-export function deathSavePatch(c: SurvivalSheet, R: RulesEngine, roll: RollResult, luck = false): DeathSavePatch {
-  const { success, fail, defy, mode, bonus } = deathSaveContext(c, R);
+export function deathSavePatch(c: SurvivalSheet, R: RulesEngine, roll: RollResult, luck = false, advantage = true): DeathSavePatch {
+  const { success, fail, defy, mode, bonus } = deathSaveContext(c, R, advantage);
   const dice = roll?.rolls;
   const base = mode === "normal" ? 1 : 2;
   const invalid = () => new Error(tr("Ungültiger Todesrettungswurf.", "Invalid death saving throw."));
