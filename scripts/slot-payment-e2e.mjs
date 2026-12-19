@@ -142,7 +142,9 @@ try {
   assert.equal(await level(fog, 1).getAttribute("aria-pressed"), "true");
   const text = await panel.innerText();
   for (const part of ["Fog Cloud", "Level 1 slot", "Concentration"]) assert(text.includes(part), part);
-  assert.equal(await confirm.innerText(), "Spend slot");
+  // The primary button is visually uppercased by CSS. Verify the actual localized label.
+  assert(await confirm.isVisible());
+  assert.equal(await confirm.textContent(), "Spend slot");
   await shot(page, "slot-confirm", fog);
   await unchanged(ids.wiz, s);
   await fog.getByTestId("slot-pay-cancel").click();
@@ -195,6 +197,8 @@ try {
   assert.equal((await request(path(other), player)).settings.mapValue.fields.automation, undefined);
 
   // 6. Manual Boon of Spell Recall: the player enters their own d4; no app roll.
+  // Vite can serve more than the default 250 resources before the sheet is ready.
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
   await open(ids.recall);
   // Observe the app's own roll bus before any manual cast. The dynamic import must hit the exact
   // module URL the app loaded, otherwise Vite would hand out a second instance and the check is vacuous.
@@ -294,10 +298,10 @@ try {
   assert.equal(await banner.getAttribute("role"), "status");
   assert((await banner.innerText()).startsWith("Campaign unavailable. Check your connection and reload the sheet."));
   const detach = banner.getByTestId("campaign-detach");
-  assert.equal(await detach.innerText(), "Detach from campaign");
+  assert.equal(await detach.textContent(), "Detach from campaign");
   await page.locator("select.locale-switch").selectOption("de");
   await banner.filter({ hasText: "Kampagne nicht verfügbar." }).waitFor();
-  assert.equal(await detach.innerText(), "Von Kampagne lösen");
+  assert.equal(await detach.textContent(), "Von Kampagne lösen");
   await page.locator("select.locale-switch").selectOption("en");
   await banner.filter({ hasText: "Campaign unavailable." }).waitFor();
   await shot(page, "slot-campaign-unavailable", banner);

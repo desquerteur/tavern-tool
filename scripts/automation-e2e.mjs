@@ -325,7 +325,7 @@ try {
     await field("slot").selectOption(slot);
     await field("dc").fill("15");
     await field("pick-p").check();
-    assert.match(await area.locator("legend").first().innerText(), new RegExp(save));
+    assert.match(await area.locator("legend").first().textContent(), new RegExp(save));
     if (spell === "Burning Hands") await field("bonus-p").fill("4");
     if (spell === "Thunderwave") assert.equal(await field("bonus-p").inputValue(), "");
     await field("roll").click();
@@ -454,7 +454,7 @@ try {
     await reconfirm.waitFor();
     assert.equal(await confirmed.count(), 0, "an AC change must drop the confirmed outcome");
     assert(await boltApply.isDisabled(), "no damage without a fresh decision");
-    assert.match(await boltApply.innerText(), /Choose an outcome/);
+    assert.match(await boltApply.textContent(), /Choose an outcome/);
     assert.match(await boltApply.getAttribute("data-blocked"), /^(review|outcome)$/);
     assert.equal(await boltAc.getAttribute("data-rolled-ac"), "15");
     assert.equal(await boltAc.getAttribute("data-current-ac"), String(currentAc));
