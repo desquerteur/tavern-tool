@@ -77,6 +77,7 @@ import { claimHpChange, resolveHpChange } from "../lib/hitPointPlay";
 import { HandsDialog } from "./HandsDialog";
 import { layOnHands, handsCost, type HandsChoice } from "../rules/layOnHands";
 import { claimHands, handsPatch } from "../lib/layOnHandsPlay";
+import { handsSelfEffect, healingButtonLabel, healingManualNote, windManualDetail, wholenessManualDetail } from "./healingControls";
 import { clericChannel, type ChannelAction } from "../rules/clericChannel";
 import { channelPatch, claimChannel } from "../lib/clericChannelPlay";
 import { channelResult, sparkFormula } from "../rules/channelResult";
@@ -354,7 +355,8 @@ function CharacterSheet() {
   const [rageFor, setRageFor] = useState<{ id: string; sheet: Sheet; choice: RageChoice; initiative?: number }>();
   const [monkFor, setMonkFor] = useState<{ id: string; sheet: Sheet; initiative?: number }>();
   const [bardFor, setBardFor] = useState<{ id: string; sheet: Sheet; slots: SlotRow[] }>();
-  const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet }>();
+  // round remounts the dialog after a stale healing mode; stale carries the reason.
+  const [handsFor, setHandsFor] = useState<{ id: string; sheet: Sheet; round?: number; stale?: string }>();
   const [channelFor, setChannelFor] = useState<string>();
   const [resurgenceFor, setResurgenceFor] = useState<string>();
   const [companionFor, setCompanionFor] = useState<string>();
@@ -716,6 +718,13 @@ function CharacterSheet() {
   // Until the policy is known, no slot is selectable or paid, and its arrival is not a "rules changed".
   const slotsLoaded = isDemo || !c.campaignId || settingsCampaign === c.campaignId || campaignGone;
   const slotsBlocked = !slotsLoaded || campaignGone;
+  // Campaign "healing" area: off means Second Wind, Wholeness of Body and self Lay on Hands only spend
+  // the use or points; the player records HP in the Hit Points dialog. A missing campaign counts as off.
+  // Every claim passes the mode of the render it was clicked in, so what the control showed is what
+  // gets written; while the policy loads, no self healing is claimed at all.
+  const healingAuto = activeArea("healing", isDemo ? undefined : c.campaignId, settingsCampaign, settings?.automation);
+  const healingLoaded = slotsLoaded;
+  const healingMode = healingAuto ? "auto" : "manual";
   // Owner only: never offered in the DM view or for a sheet whose ownerId is someone else.
   const mayDetach = campaignGone && ownSheet && !isDm && c.ownerId === user?.uid;
   const payDialog = castFor ? "cast:" + castSource + ":" + castFor : companionFor === id ? "companion" : "";
@@ -1754,16 +1763,18 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     const pool = heal ? wind : mind;
     const source = heal ? c : mindFor?.sheet;
     if (!pool || !source || !canEdit || recoveryBusy.current || pool.used >= pool.max
-      || (!heal && (!pool.mind || invalidMind))) return;
-    const result = rollDice(heal ? "1d10+" + pool.level : "1d10");
-    const rolled = result.rolls[0].value;
-    const choice: WindChoice = heal ? { kind: "heal", rolled } : { kind: "mind", rolled, needed: mindNeeded };
+      || (!heal && (!pool.mind || invalidMind)) || (heal && !healingLoaded)) return;
+    // Tactical Mind is not healing and always rolls; manual Second Wind only spends the use.
+    const autoHeal = !heal || healingAuto;
+    const result = autoHeal ? rollDice(heal ? "1d10+" + pool.level : "1d10") : undefined;
+    const rolled = result ? result.rolls[0].value : 0;
+    const choice: WindChoice = !heal ? { kind: "mind", rolled, needed: mindNeeded } : result ? { kind: "heal", rolled } : { kind: "manual" };
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     setCastError("");
     try {
-      if (isDemo) patch(windPatch(c, choice));
-      else if (ownerUid) await claimWind(characterRef(ownerUid, id), source, choice);
+      if (isDemo) patch(windPatch(c, choice, autoHeal));
+      else if (ownerUid) await claimWind(characterRef(ownerUid, id), source, choice, autoHeal);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
     } catch (e) {
       const message = (e as Error).message || tr("Durchschnaufen nicht verfügbar.", "Second Wind unavailable.");
@@ -1775,6 +1786,11 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
       setClaimingRecovery(false);
     }
     setMindFor(undefined);
+    if (!result) {
+      // No dice, no roll event, no total: the toast only reports the spent use.
+      showToast({ label: noticeRule(WIND_KEY), detail: joinCopy(windManualDetail(pool.level), shift ?? "") });
+      return;
+    }
     const label = heal ? WIND_KEY : "Tactical Mind";
     const detail = heal ? joinCopy(result.expression, notice("Wurf: " + rolled, "Roll: " + rolled), shift ?? "")
       : mindNeeded === undefined ? notice("Bei Misserfolg Nutzung am Zähler zurückgeben", "If the check fails, manually refund the use")
@@ -1968,19 +1984,27 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const body = wholeness(c);
   const bodyHeal = !body ? "" : body.old ? 3 * body.level + tr(" TP", " HP") : "1d" + body.die + fmtMod(body.wis);
   const healBody = async () => {
-    if (!canEdit || !body?.available || recoveryBusy.current) return;
-    const roll = body.old ? undefined : rollDice(bodyHeal);
+    if (!canEdit || !body?.available || recoveryBusy.current || !healingLoaded) return;
+    const autoHeal = healingAuto;
+    // Manual healing passes no die face: only the use is spent.
+    const roll = body.old || !autoHeal ? undefined : rollDice(bodyHeal);
     const face = roll?.rolls[0].value;
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     try {
-      const changes = wholenessPatch(c, face);
+      const changes = wholenessPatch(c, face, autoHeal);
       if (isDemo) patch(changes);
-      else if (ownerUid) await claimWholeness(characterRef(ownerUid, id), c, face);
+      else if (ownerUid) await claimWholeness(characterRef(ownerUid, id), c, face, autoHeal);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
+      if (!autoHeal) {
+        showToast({ label: noticeRule(WHOLENESS_KEY), detail: wholenessManualDetail({ old: body.old, formula: bodyHeal,
+          level: body.level, remaining: body.max - body.used - 1, max: body.max }) });
+        return;
+      }
       const total = roll ? Math.max(1, roll.total) : 3 * body.level;
+      const gained = (changes.currentHp ?? c.currentHp) - c.currentHp;
       const toast = { label: noticeRule(WHOLENESS_KEY), kind: "heal" as const, total,
-        detail: joinCopy(roll?.expression ?? "", notice("+" + (changes.currentHp - c.currentHp) + " TP", "+" + (changes.currentHp - c.currentHp) + " HP"),
+        detail: joinCopy(roll?.expression ?? "", notice("+" + gained + " TP", "+" + gained + " HP"),
           notice((body.max - body.used - 1) + "/" + body.max + " übrig", (body.max - body.used - 1) + "/" + body.max + " remaining")) };
       if (roll) {
         announce({ ...roll, total }, WHOLENESS_KEY, "hp");
@@ -2117,16 +2141,22 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
   const applyHands = async (choice: HandsChoice) => {
     if (!hands || !handsFor || !canEdit || recoveryBusy.current) return;
     const cost = handsCost(hands, choice);
-    if (!cost) return;
+    if (!cost || (choice.self && choice.heal > 0 && !healingLoaded)) return;
+    // Only self healing follows the campaign switch; other targets and cures are unchanged.
+    const autoHeal = healingAuto;
     recoveryBusy.current = true;
     setClaimingRecovery(true);
     setCastError("");
     try {
-      if (isDemo) patch(handsPatch(c, choice));
-      else if (ownerUid) await claimHands(characterRef(ownerUid, id), handsFor.sheet, choice);
+      if (isDemo) patch(handsPatch(c, choice, autoHeal));
+      else if (ownerUid) await claimHands(characterRef(ownerUid, id), handsFor.sheet, choice, autoHeal);
       else throw new Error(tr("Charakter noch nicht geladen.", "Character not loaded yet."));
     } catch (e) {
-      setCastError((e as Error).message || tr("Handauflegen nicht verfügbar.", "Lay on Hands unavailable."));
+      // HealingPolicyError: the campaign healing mode changed under the dialog and nothing was saved.
+      // Drop the choice and reopen on the current sheet in the current mode, with the reason shown.
+      if ((e as { stale?: unknown }).stale === true) {
+        setHandsFor({ id: channelId, sheet: c, round: (handsFor.round ?? 0) + 1, stale: (e as Error).message });
+      } else setCastError((e as Error).message || tr("Handauflegen nicht verfügbar.", "Lay on Hands unavailable."));
       return;
     } finally {
       recoveryBusy.current = false;
@@ -2134,7 +2164,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     }
     setHandsFor(undefined);
     const effects: Copy[] = [];
-    if (choice.heal) effects.push(choice.self ? notice("+" + choice.heal + " TP", "+" + choice.heal + " HP")
+    if (choice.heal) effects.push(choice.self ? handsSelfEffect(choice.heal, autoHeal)
       : notice(choice.heal + " TP am Ziel eintragen", choice.heal + " HP to record on the target"));
     if (choice.diseases) effects.push(notice("Krankheiten: " + choice.diseases, "Diseases: " + choice.diseases));
     if (choice.poisons) effects.push(notice("Gifte: " + choice.poisons, "Poisons: " + choice.poisons));
@@ -2867,7 +2897,9 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   {isTireless && endurance && <small>{tr("Magie-Aktion · 1d8", "Magic action · 1d8")}{fmtMod(endurance.wis)} {tr("· mindestens 1 temp. TP", "· minimum 1 temporary HP")}</small>}
                   {isBody && body && <small>{bodyHeal}{!body.old && tr(" TP · mindestens 1 TP", " HP · minimum 1 HP")}
                     {c.currentHp === 0 ? tr(" · Bei 0 TP nicht verfügbar", " · Unavailable at 0 HP") : c.currentHp >= effectiveMaxHp ? tr(" · TP voll", " · Full HP") : ""}</small>}
+                  {isBody && body && healingLoaded && !healingAuto && <small data-testid="healing-manual-note">{readCopy(healingManualNote(bodyHeal))}</small>}
                   {u.key === WIND_KEY && shift && <small>{shift()}</small>}
+                  {u.key === WIND_KEY && wind && healingLoaded && !healingAuto && <small data-testid="healing-manual-note">{readCopy(healingManualNote("1d10+" + wind.level))}</small>}
                   {recovery && <small>{tr("1 Minute ·", "1 minute ·")} {recovery.used ? tr("Verbraucht", "Expended") : recovery.amount
                     ? tr(`Paktplätze: ${recovery.spent} verbraucht · +${recovery.amount} zurück`, `Pact Slots: ${recovery.spent} expended · +${recovery.amount} restored`) : tr("Keine Paktplätze verbraucht", "No Pact Slots expended")}</small>}
                 </div>
@@ -2922,14 +2954,15 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                 {canEdit && isTireless && <button className="sh-mini" aria-label={tr("Unermüdlichkeit einsetzen", "Use Tireless")}
                   disabled={claimingRecovery || !endurance?.available || !!tempOffer} onClick={() => void rollTireless()}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && isBody && <button className="sh-mini" aria-label={tr("Mit Unversehrtheit des Körpers heilen", "Heal with Wholeness of Body")}
-                  disabled={claimingRecovery || !body?.available} onClick={() => void healBody()}>{tr("Heilen", "Heal")}</button>}
+                  data-healing={healingMode} disabled={claimingRecovery || !body?.available || !healingLoaded}
+                  onClick={() => void healBody()}>{healingButtonLabel("body", healingAuto, body?.level ?? 0)}</button>}
                 {canEdit && u.key === METABOLISM_KEY && <button className="sh-mini" aria-label={tr("Mönch-Initiative", "Monk initiative")}
                   disabled={claimingRecovery || !monk} onClick={() => openMonk()}>{tr("Initiative", "Initiative")}</button>}
                 {canEdit && u.key === BARDIC_KEY && <button className="sh-mini" aria-label={rule(BARDIC_KEY)}
                   disabled={claimingRecovery || !bardicInspiration(c)}
                   onClick={() => { setCastError(""); setPeerlessGap(""); setBardFor({ id: channelId, sheet: c, slots }); }}>{tr("Öffnen", "Open")}</button>}
                 {canEdit && isHands && <button className="sh-mini" aria-label={tr("Handauflegen einsetzen", "Use Lay on Hands")}
-                  disabled={used >= u.max || claimingRecovery || !layOnHands(c)}
+                  data-healing={healingMode} disabled={used >= u.max || claimingRecovery || !layOnHands(c)}
                   onClick={() => { setCastError(""); setHandsFor({ id: channelId, sheet: c }); }}>{tr("Einsetzen", "Use")}</button>}
                 {canEdit && isChannel && <button className="sh-mini" aria-label={tr("Göttliche Macht fokussieren (Kleriker) einsetzen", "Use Channel Divinity (Cleric)")}
                   disabled={used >= u.max || claimingRecovery}
@@ -2940,8 +2973,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
                   disabled={!fighterAction(c, "Indomitable") || used >= u.max || claimingRecovery}
                   onClick={() => { setCastError(""); setSaveFor({ id: channelId, sheet: c }); }}>{tr("Öffnen", "Open")}</button>}
                 {canEdit && u.key === WIND_KEY && <button className="sh-mini" aria-label={tr("Mit Durchschnaufen heilen", "Heal with Second Wind")}
-                  disabled={!wind || used >= u.max || claimingRecovery} onClick={() => void applyWind(true)}>
-                  {tr("1d10+", "1d10+")}{wind?.level ?? fighter?.level}
+                  data-healing={healingMode} disabled={!wind || used >= u.max || claimingRecovery || !healingLoaded} onClick={() => void applyWind(true)}>
+                  {healingButtonLabel("wind", healingAuto, wind?.level ?? fighter?.level ?? 0)}
                 </button>}
                 {canEdit && !isForm && !isFlight && !isStone && !(isBreath && breath) && !isGiant && !isRush && !isEndurance && !isRage && !isTireless && !isBody && !isSurge && !isSave && u.key !== METABOLISM_KEY && u.key !== WIND_KEY && u.key !== BARDIC_KEY && !isHands && !isChannel && !grant && !isRite && u.key !== CONTACT_PATRON &&
                   <button className="sh-mini" disabled={used >= u.max} onClick={() => spendUse(u)}>{tr("Nutzen", "Use")}</button>}
@@ -4221,7 +4254,8 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           </div>
         </div>
       )}
-      {hands && canEdit && <HandsDialog pool={hands} error={castError} busy={claimingRecovery}
+      {hands && canEdit && <HandsDialog key={handsFor?.round ?? 0} pool={hands} error={castError} busy={claimingRecovery}
+        autoHeal={healingAuto} loaded={healingLoaded} notice={handsFor?.stale ?? ""}
         close={() => { setHandsFor(undefined); setCastError(""); }} confirm={choice => void applyHands(choice)} />}
       {channel && channelFor === channelId && canEdit && (
         <div className="sh-sheet-backdrop" onClick={() => { if (!recoveryBusy.current) setChannelFor(undefined); }}>
