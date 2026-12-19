@@ -637,6 +637,16 @@ The result notice shows the replaced die and replacement, not a second roll.
 Death saves use the same checkbox and include that detail in the existing
 outcome notice, without opening a second dialog.
 
+## Trait advantage one-shot
+
+With campaign roll benefits off, characters with Remarkable Athlete, Feral
+Instinct or active Large Form see one unchecked checkbox below saving throws
+(after any Halfling panel) in the same `sh-focus-check` helper panel: deep
+background, 10px corners, 10px/12px padding, 6px gap, wrapping label and
+13px muted lines naming each feature with its eligible rolls, then the
+one-roll note. Test id `manual-trait-advantage`. No new colors or assets;
+solo, demo and enabled campaigns show nothing because advantage is automatic.
+
 ## Campaign automation
 The rest and progression step groups the available automation switches in a single
 wizard fieldset (8px gap). Two wrapping, equal-width preset buttons use the

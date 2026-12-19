@@ -112,6 +112,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type
 import { canDrawSavage, drawSavage, hasSavageAttacker, savageOptions, type SavageDraw, type SavagePart } from "../rules/savageAttacker";
 import { dropStaleSavage, newSavageTurn, pickSavage, savageArmed, savageChoice, savageDefault, savageOf, setSavageArmed, setSavagePending,
   subscribeSavage, takeSavagePending, type SavagePending } from "../lib/savageAttackerPlay";
+import { traitAdvantage, traitAuto, traitKey, traitScopes, traitSources, type TraitRoll } from "../lib/traitAdvantagePlay";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { doc, FieldPath, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { claimNaturalRecovery, commitLandTerrain, finishLandRecoveryRest, recoveryRestPatch, landChoiceSnapshot, landTerrainPatch } from "../lib/landPlay";
@@ -336,6 +337,8 @@ function CharacterSheet() {
   const [castFor, setCastFor] = useState<string>();     // spell waiting for a slot choice
   const [luckFor, setLuckFor] = useState<string>();
   const [braveFor, setBraveFor] = useState<string>();
+  /** Local one-shot trait advantage, armed under the key it was made with (campaign roll benefits off). */
+  const [traitFor, setTraitFor] = useState<string>();
   const [saveFor, setSaveFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindFor, setMindFor] = useState<{ id: string; sheet: Sheet }>();
   const [mindGap, setMindGap] = useState("");
@@ -400,6 +403,7 @@ function CharacterSheet() {
   useEffect(() => {
     setLuckFor(undefined);
     setBraveFor(undefined);
+    setTraitFor(undefined);
     setWizard(undefined);
     setFormFor(undefined);
     setBreathFor(undefined);
@@ -824,6 +828,20 @@ function CharacterSheet() {
   const savageAuto = savageDefault({ campaignId: c.campaignId, demo: isDemo, rollBenefits });
   const savageOn = savage && savageArmed(savageNow, savagePolicy, savageAuto);
   const savagePending = savageNow.pending?.scope === savageScope ? savageNow.pending as SavagePending<SavageDraw> : undefined;
+  // Class and species advantage (Remarkable Athlete, Feral Instinct, Large Form) is a campaign roll benefit:
+  // solo, demo and enabled campaigns apply it; with roll benefits off the player arms one eligible roll.
+  const traits = { champion: champion.initiativeAdvantage, feral: (barbarianRage(c)?.level ?? 0) >= 7, largeForm: !!form?.active };
+  const traitScope = traitScopes(traits);
+  const traitOn = traitAuto({ campaignId: c.campaignId, demo: isDemo, rollBenefits });
+  const traitNow = traitKey({ channel: channelId, campaignId: c.campaignId, demo: isDemo, rollBenefits, traits });
+  // Any change of character, campaign, policy or eligibility drops the arm, so it never returns on its own.
+  if (traitFor !== undefined && traitFor !== traitNow) setTraitFor(undefined);
+  const traitArmed = !traitOn && traitFor === traitNow;
+  const traitRoll = (roll: TraitRoll) => {
+    const r = traitAdvantage(traitSources(traits, roll), traitOn, traitArmed);
+    if (r.consume) setTraitFor(undefined);
+    return r.advantage;
+  };
   const d20 = (label: string, bonus: number, kind: RollKind, options?: {
     advantage?: boolean; attackSource?: AttackSource; criticalDamage?: CriticalDamage[];
   }) => {
@@ -1996,7 +2014,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
     setMonkFor({ id: channelId, sheet: c, initiative: total });
   };
   const rollInitiative = () => {
-    const total = d20(rollLabel.initiative(), initiative, "initiative", { advantage: champion.initiativeAdvantage || (rage?.level ?? 0) >= 7 });
+    const total = d20(rollLabel.initiative(), initiative, "initiative", { advantage: traitRoll({ kind: "initiative" }) });
     if (monk?.metabolism || monk?.perfect || rage?.recover) afterRollShown(() => {
       if (monk?.metabolism || monk?.perfect) openMonk(total);
       if (rage?.recover) openRage("recover", total);
@@ -2382,7 +2400,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           title={[abilSources[a] ? tr(`Basis ${c.abilities[a]} · ${abilSources[a]!.map(sourceName).join(" · ")}`, `Base ${c.abilities[a]} · ${abilSources[a]!.map(sourceName).join(" · ")}`) : "",
             champion.checkBonus(a, prof) ? tr(`Attributswurf ${fmtMod(abilityMod(a))} · Bemerkenswerter Athlet`, `Ability check ${fmtMod(abilityMod(a))} · Remarkable Athlete`) : "",
             checkItem ? tr(`Gegenstände ${fmtMod(checkItem)} auf Attributswürfe`, `Items ${fmtMod(checkItem)} to ability checks`) : ""].filter(Boolean).join("\n") || undefined}
-          onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability", { advantage: a === "str" && form?.active })}>
+          onClick={() => d20(rollLabel.check(a), abilityMod(a), "ability", { advantage: traitRoll({ kind: "ability", ability: a }) })}>
           <span className="sh-ability-name">{desk ? rule(ABILITY_NAMES[a]) : rule(ABBR[a])}</span>
           <strong className="sh-ability-mod">{fmtMod(mod(abil[a]))}</strong>
           <span className={`sh-ability-score ${abilSources[a] ? "item" : ""}`}>{abil[a]}</span>
@@ -2436,6 +2454,16 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
         <small>{tr("Für Angriffe, Attributs-, Fertigkeits-, Rettungs- und Todesrettungswürfe sowie Initiative auf diesem Bogen. Automatische Würfe ausgenommen.", "Applies to sheet attacks, ability checks, skills, saves, death saves and initiative. Excludes automatic rolls.")}</small>
         <label><input type="checkbox" checked={brave} onChange={e => setBraveFor(e.target.checked ? channelId : undefined)} /> {rule("Brave")} · {tr("Nächster Rettungswurf gegen Furcht mit Vorteil", "Advantage on the next save against fear")}</label>
       </div>}
+      {!traitOn && traitScope.length > 0 && <div className="sh-focus-check sh-trait-check">
+        <label><input type="checkbox" data-testid="manual-trait-advantage" checked={traitArmed}
+          onChange={e => setTraitFor(e.target.checked ? traitNow : undefined)} /> {tr("Vorteil beim nächsten passenden Wurf", "Advantage on the next eligible roll")}</label>
+        <small>{traitScope.map(({ source, scope }) => rule(source) + ": " + (scope === "initiative-athletics"
+          ? tr("Initiative oder ", "Initiative or ") + rule("Athletics")
+          : scope === "initiative" ? tr("Initiative", "Initiative")
+          : tr("Stärkeproben und Stärke-Fertigkeiten", "Strength checks and Strength skills"))).join(" · ")}</small>
+        <small>{tr("Wurfvorteile der Kampagne sind aus. Gilt für einen passenden Wurf auf diesem Bogen und schaltet sich danach ab.",
+          "Campaign roll benefits are off. Applies to one eligible roll on this sheet, then turns off.")}</small>
+      </div>}
       {cunning(false)}
       <h3 className="sh-block-title">{tr("Sinne", "Senses")}</h3>
       <div className="sh-senses">
@@ -2456,7 +2484,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
           const exp = expertise.includes(s);
           const on = exp || skillProfs.includes(s);
           return (
-            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill", { advantage: (SKILLS[s] === "str" && form?.active) || (s === "Athletics" && champion.athleticsAdvantage) })}>
+            <button key={s} className="sh-row" onClick={() => d20(rollLabel.skill(s), skillMod(s), "skill", { advantage: traitRoll({ kind: "skill", skill: s, ability: SKILLS[s] }) })}>
               <span className={`sh-dot ${exp ? "exp" : on ? "on" : ""}`} aria-label={exp ? tr("Expertise", "Expertise") : on ? tr("geübt", "proficient") : tr("nicht geübt", "not proficient")} />
               <span className="sh-row-abbr">{rule(ABBR[SKILLS[s]])}</span>
               <span className="sh-row-name">{rule(s)}</span>

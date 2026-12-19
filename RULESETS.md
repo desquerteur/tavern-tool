@@ -94,7 +94,7 @@ Implemented edition-specific data and calculations:
   Legacy Remarkable Athlete adds half the proficiency bonus, rounded up, to
   otherwise-unproficient Strength, Dexterity and Constitution checks (including
   initiative) from Fighter 7; revised Champion grants advantage on Initiative
-  and Athletics from Fighter 3. Use character-sheet initiative for these effects;
+  and Athletics from Fighter 3 (a campaign roll benefit, see Trait advantage). Use character-sheet initiative for these effects;
   the manual initiative tracker takes raw combatant values, not character sheets.
   Revised critical hits show the optional half-Speed movement without Opportunity
   Attacks. Long jumps, movement, conditional style effects and turn timing are manual.
@@ -192,7 +192,7 @@ Barbarian Rage (SRD 5.1 and 5.2.1): starting Rage spends a use and ends
 concentration together. Legacy level 20 has an unlimited action instead.
 Heavy armor suppresses legacy benefits and prevents revised activation.
 Feral Instinct grants initiative advantage from Barbarian 7, without
-stacking with other advantage. At revised Barbarian 15+, Persistent Rage
+stacking with other advantage (a campaign roll benefit, see Trait advantage). At revised Barbarian 15+, Persistent Rage
 offers to restore all spent uses once per Long Rest after initiative
 (after any Monk prompt), or via the resource row for an external roll.
 The player confirms timing. Duration, conditions, resistance, damage,
@@ -949,7 +949,8 @@ Tests: `hit-point-change`, `scripts/hit-point-change-e2e.mjs`.
 Revised Goliaths unlock Large Form at total character level 5, even without
 a saved ancestry choice (SRD 5.2.1, p. 86). Confirm enough space for Large
 before spending the Bonus Action. While active, the sheet adds 10 ft before
-Exhaustion and grants Advantage on Strength checks, including Athletics.
+Exhaustion and grants Advantage on Strength checks, including Athletics
+(a campaign roll benefit, see Trait advantage).
 This does not stack with another source of Advantage, affect saves or attacks,
 or rewrite base Speed. Map footprint and elapsed game time are manual.
 
@@ -1027,6 +1028,22 @@ Other automatic saves, the dice tray, movement through other creatures
 and the conditions for hiding remain manual for these traits.
 
 Tests: `halfling.test.ts`, `halfling-death-save.test.ts`, `scripts/halfling-e2e.mjs`.
+
+## Trait advantage as a campaign roll benefit
+
+Revised Champion Remarkable Athlete (Initiative and Athletics, Fighter 3),
+Feral Instinct (Initiative, Barbarian 7, both editions) and active Large
+Form (Strength checks and Strength skills) follow the campaign "rolls"
+area. Solo, demo and campaigns with roll benefits on apply the Advantage
+automatically on sheet initiative, ability checks and skills. With roll
+benefits off the advantage is not applied; eligible characters get one
+unchecked local checkbox below saving throws that grants Advantage on the
+next eligible roll only. An ineligible roll leaves it armed; it clears
+after use and on any change of character, campaign, policy or eligibility
+(for example Large Form ending). Nothing is written to Firestore.
+Modifiers, legacy Remarkable Athlete half proficiency, Exhaustion,
+Disadvantage cancelling and the Monk and Persistent Rage prompts after
+initiative stay unchanged. Tests: `trait-advantage-play.test.ts`.
 
 ## Tiefling legacies
 
