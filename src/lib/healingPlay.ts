@@ -2,7 +2,7 @@ import { tr } from "../i18n/locale";
 import type { DocumentReference, Transaction } from "firebase/firestore";
 import { liveArea } from "./areaPolicy";
 
-// The campaign switch for Second Wind, Wholeness of Body and self Lay on Hands healing.
+// The campaign switch for Second Wind, Wholeness of Body, self Lay on Hands and Uncanny Metabolism.
 const HEALING = "healing";
 
 /** The shown healing mode no longer matches the campaign: nothing was saved; choose again. */

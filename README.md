@@ -29,7 +29,8 @@ All off includes future areas unless the DM opts back in. Movement and visibilit
 are planned, not selectable yet.
 
 With **Class self-healing** off, Second Wind, Wholeness of Body and Lay on
-Hands on yourself spend only the use or points. Roll any healing dice at the
+Hands on yourself spend only the use or points. Uncanny Metabolism still
+restores spent Focus Points and marks its use. Roll any healing dice at the
 table and record the result through Hit Points. Potions and rests have their
 own switches.
 

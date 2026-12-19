@@ -1238,7 +1238,10 @@ most one recovery per initiative roll; separate encounters are not tracked.
   spent Focus Points once per Long Rest. The sheet requires a spent point
   for this recovery. Healing is Monk level plus the Martial Arts die
   (d6, d8 at 5, d10 at 11, d12 at 17), limited by maximum HP. A Short Rest
-  restores points but not this use.
+  restores points but not this use. With **Class self-healing** off, the
+  same choice restores Focus Points and spends the use without rolling,
+  changing HP or touching death saves. Roll the Martial Arts die and add
+  the Monk level, then enter the healing in Change Hit Points.
 - At Monk 15 in 2024, Perfect Focus instead restores just enough to reach
   four Focus Points if below four. It does not heal or spend Uncanny
   Metabolism and is available even after that feature has been spent.
@@ -1248,7 +1251,7 @@ selected resource changes and any healing together before announcing the
 roll. A stale selection must be reopened. Manual counters remain available
 for table corrections.
 
-Tests: `monk-initiative`, `scripts/monk-initiative-e2e.mjs`.
+Tests: `monk-initiative`, `scripts/monk-initiative-e2e.mjs`, `scripts/metabolism-healing-e2e.mjs`.
 
 ## Wholeness of Body
 
@@ -1314,7 +1317,7 @@ single upcoming Halfling reroll. Solo Luck remains opt-in. Only connected catego
 | Monster actions | DM searches SRD stat blocks and rolls initiative and attack lines against optional target AC. With damage enabled, confirm a hit and apply its rolled damage to one tracker target. | Manual dice and add form when off. Roll a d6 for a printed Recharge range on request. The DM tracks spent actions and handles saves, Multiattack and riders. See MONSTER-ACTIONS.md. |
 | Item effects | Drinking a supported healing potion or Potion of Heroism updates the stack and HP or temporary HP together. | Manual consumption never changes HP. Bless, delivery to others, charges and other items are manual. |
 | Rest recovery | Short and Long Rests use the campaign timing and recovery settings. Party rests update eligible sheets individually. | The DM gets a local checklist, not a bulk write. Players with permission select recovery effects on their own sheets. Required effects are linked and shown together. |
-| Class self-healing | Second Wind, Wholeness of Body and self-targeted Lay on Hands apply healing when spending the resource. | Spend only the use or points. Roll any required dice separately and enter healing through Hit Points. HP and death saves stay unchanged until you record the healing. |
+| Class self-healing | Second Wind, Wholeness of Body, self-targeted Lay on Hands and Uncanny Metabolism apply healing when spending the resource. | Spend the use or points and restore Focus for Metabolism. Roll any required dice separately and enter healing through Hit Points. HP and death saves stay unchanged until you record the healing. |
 | Temporary HP grants | Tireless rolls and Adrenaline Rush offers the proficiency bonus. Keep or replace existing temporary HP; the amounts do not stack. | Spend a use without rolling or changing temporary HP. Record the chosen amount manually. Dash is unaffected. Potion of Heroism follows Item effects. |
 | Spell slot spending | A sheet spell with a single payment option can spend a slot directly. The app rolls eligible Spell Recall dice. | Select and confirm a slot, including for Wild Companion. Enter your own Spell Recall d4 where eligible. Cancel to leave the spell and resources untouched. |
 

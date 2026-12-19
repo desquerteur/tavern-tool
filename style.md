@@ -824,3 +824,11 @@ Use the standard campaign switch immediately after Class self-healing. Keep
 the label and control together on narrow screens. In manual mode use explicit
 spend labels, not a dice icon or an automatic healing result. Keep the existing
 sheet typography, spacing and accessible button sizing.
+
+## Uncanny Metabolism
+
+Keep the healing mode inside the Monk initiative dialog, next to the Focus
+recovery choice. In manual mode, show the Martial Arts die and Monk level
+as instructions, not a rolled result. Keep the alternative Perfect Focus
+or Perfect Self action independent of the healing setting. Use the existing
+sheet dialog typography and spacing; do not add another campaign switch.
