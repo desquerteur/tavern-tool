@@ -212,11 +212,13 @@ async function recordTemp(page, amount) {
 async function staleChoice(page, party, d, choice, close) {
   await policy(party, POLICY.manual);
   // No wait for the snapshot: the click should usually reach the transaction under the old client state.
-  await b(d, choice).click({ timeout: 3000 }).catch(() => {});
+  await b(d, choice).click({ timeout: 1500 }).catch(error => {
+    if (error.name !== "TimeoutError") throw error;
+  });
   const refused = page.locator(".sh-toast").filter({ hasText: "Temporary HP not replaced" });
   for (let i = 0; ; i++) {
     if (await d.count() === 0 || await d.getByRole("status").count() || await d.getByRole("alert").count()
-      || await note(d).count() || await b(d, choice).isDisabled().catch(() => false)) break;
+      || await d.getByTestId("temporary-hp-dialog-note").count() || await b(d, choice).isDisabled().catch(() => false)) break;
     assert(i < 60, "stale " + choice + " neither rejected nor switched");
     await delay(100);
   }
@@ -251,7 +253,7 @@ async function adrenalineRush(page, owner, party) {
   await button.click();
   let d = dialog(page, RUSH);
   await d.waitFor();
-  assert.equal(await note(d).count(), 0, "no manual hint when automatic");
+  assert.equal(await d.getByTestId("temporary-hp-dialog-note").count(), 0, "no manual hint when automatic");
   await b(d, "Keep").click();
   await d.waitFor({ state: "hidden" });
   assert.match((await toast(page, RUSH)).text, /7 temp\. HP/);
@@ -318,9 +320,10 @@ async function tireless(page, owner, party) {
   await settled(sheet, { temp: 11 });
 
   // A replacement offered under the old policy is rejected after the switch; the paid roll is not refunded.
-  await arm(page, [[8, 8]]);
+  // Offer a different amount: keeping 11 must not look like accepting a stale roll.
+  await arm(page, [[7, 8]]);
   await button.click();
-  assert.equal(await rolled(page, TIRELESS + " stale", [[8, 8]]), 11);
+  assert.equal(await rolled(page, TIRELESS + " stale", [[7, 8]]), 10);
   await offer.waitFor();
   await settled(sheet, { uses: { [TIRELESS]: 3 }, temp: 11 });
   await staleChoice(page, party, offer, "Replace", "Keep");
