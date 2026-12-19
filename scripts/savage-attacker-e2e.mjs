@@ -66,12 +66,12 @@ async function forced(button, faces) {
 }
 
 /** Exactly one roll event, and no duplicate arriving shortly after. */
-async function single(page, id) {
+async function single(page, id, kind = "damage") {
   await page.waitForFunction(() => window.savageEvents.length > 0);
   await delay(300);
   const events = await drain(page);
-  assert.equal(events.length, 1, id + ": one damage roll, one roll event");
-  assert.equal(events[0].kind, "damage", id);
+  assert.equal(events.length, 1, id + ": one " + kind + " roll, one roll event");
+  assert.equal(events[0].kind, kind, id);
   return events[0];
 }
 
@@ -212,7 +212,7 @@ async function campaignOn(page, owner, width) {
     // Critical hit: the toast's critical damage doubles the weapon dice; both doubled sets are offered.
     // Critical clamp is 0. Set 1 = 1 + 2 + 3 = 6, set 2 = 8 + 7 + 3 = 18.
     await forced(attack(page, "Longsword"), [[20, 20]]);
-    const attackEvent = await single(page, "critical attack");
+    const attackEvent = await single(page, "critical attack", "attack");
     assert.equal(attackEvent.kind, "attack");
     assert.equal(attackEvent.result.criticalHit, true);
     const crit = page.locator(".sh-toast button.sh-crit-damage").filter({ hasNotText: /two-handed/ }).first();
@@ -330,5 +330,5 @@ try {
   await run(390);
   await run(1440);
   assert.deepEqual(errors, []);
-  console.log("Savage Attacker passed: campaign default with better set preselected, opt-in when off and solo, either set, rider and bonus once, critical, Escape/close commit set 1, once per turn and New turn, 2014 negative, single roll events, no writes.");
+  console.log("Savage Attacker passed: campaign default with better set preselected, opt-in when off and solo, either set, rider and bonus once, critical, Escape keeps selection, close without selection commits set 1, once per turn and New turn, 2014 negative, single roll events, no writes.");
 } finally { await browser.close(); }
