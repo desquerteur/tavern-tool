@@ -134,6 +134,9 @@ test("weapon-first: without a flag the first part is the weapon", () => {
   const chosen = savageResult(flagged, flagged.better);
   assert.deepEqual(chosen.typed, [{ total: 2, type: "Fire" }, { total: 11, type: "Piercing" }]);
   assert.equal(chosen.result.modifier, 2);
+  // Rolls follow the draw order (set 1, set 2, others), not the part order.
+  assert.deepEqual(chosen.result.rolls, [
+    { sides: 10, value: 9, kept: true }, { sides: 10, value: 1, kept: false }, { sides: 4, value: 2, kept: true }]);
 });
 
 test("critical hit: the doubled base dice are rerolled as one set; crit riders and extras stay single", () => {
@@ -143,12 +146,13 @@ test("critical hit: the doubled base dice are rerolled as one set; crit riders a
   const calls: string[] = [];
   const d = drawSavage(parts, faces(1, 2, 8, 6), (e) => { calls.push(e); return e === "2d6" ? other(7, [3, 4])(e) : other(5, [5], 8)(e); })!;
   assert.deepEqual(calls, ["2d6", "1d8"]);
+  // Draw order: set 1 (1, 2), then set 2 (8, 6); only afterwards the other parts.
   assert.deepEqual(d.sets.map(s => s.length), [2, 2]);
   const best = savageResult(d, d.better);
   assert.equal(d.better, 1);
   assert.equal(best.total, 14 + 3 + 7 + 5);
   assert.deepEqual(best.typed.map(t => t.total), [17, 7, 5]);
-  assert.equal(best.result.rolls.length, 2 + 2 + 2 + 1);
+  assert.deepEqual(best.result.rolls.map(r => r.value), [1, 2, 8, 6, 3, 4, 5]);
   assert.equal(best.result.rolls.filter(r => !r.kept).length, 2);
 });
 

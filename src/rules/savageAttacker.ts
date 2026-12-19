@@ -113,10 +113,9 @@ export function savageResult(d: SavageDraw, chosen: 0 | 1, min = 1): SavageOutco
   const typed = d.parts.map((p, i) => ({
     type: p.type, total: i === d.weapon ? setTotal(d, chosen) + d.weaponModifier : d.others[other++].total,
   }));
-  const weaponRolls = d.sets.flatMap((s, i) => s.map(r => ({ ...r, kept: i === chosen })));
-  const rolls: DieRoll[] = [];
-  other = 0;
-  d.parts.forEach((_, i) => rolls.push(...(i === d.weapon ? weaponRolls : d.others[other++].rolls.map(r => ({ ...r })))));
+  // Same order as the draw: weapon set 1, weapon set 2, then the other parts' dice in part order.
+  const rolls: DieRoll[] = [...d.sets.flatMap((s, i) => s.map(r => ({ ...r, kept: i === chosen }))),
+    ...d.others.flatMap(o => o.rolls.map(r => ({ ...r })))];
   const total = Math.max(min, typed.reduce((n, t) => n + t.total, 0));
   const result: RollResult = {
     expression: d.parts.map(p => p.expr).join("+"), mode: "normal", total, rolls,
