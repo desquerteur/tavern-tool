@@ -4,17 +4,27 @@ import type { SheetCharacter } from "../pages/sheetData";
 import { getRulesIfLoaded } from "../rules/index";
 import { secondWind, WIND_KEY, type WindChoice } from "../rules/secondWind";
 import { sameCastingSource } from "./advancement";
+import { checkAutoHeal, checkHealingPolicy } from "./healingPlay";
 
 type WindSheet = SheetCharacter & { exhaustion?: number; deathSaves?: { success: number; fail: number } };
 type WindPatch = Partial<Pick<WindSheet, "usesUsed" | "currentHp" | "deathSaves">>;
 
-export function windPatch(c: WindSheet, choice: WindChoice): WindPatch {
+const invalidHealing = () => new Error(tr("Ungültige Heilung für Durchschnaufen.", "Invalid healing amount for Second Wind."));
+
+/** `autoHeal` false: the campaign resolves healing by hand, so only `{ kind: "manual" }` spends a use. */
+export function windPatch(c: WindSheet, choice: WindChoice, autoHeal = true): WindPatch {
+  checkAutoHeal(autoHeal);
   const pool = secondWind(c);
   if (!pool || pool.used >= pool.max) throw new Error(tr("Durchschnaufen ist nicht verfügbar.", "Second Wind is unavailable."));
+  const usesUsed = { ...c.usesUsed, [WIND_KEY]: pool.used + 1 };
+  if (choice?.kind === "manual") {
+    // Manual healing never takes a die face; the player applies HP in the HP dialog.
+    if (autoHeal || Object.keys(choice).length !== 1) throw invalidHealing();
+    return { usesUsed };
+  }
   if (!choice || !Number.isInteger(choice.rolled) || choice.rolled < 1 || choice.rolled > 10) {
     throw new Error(tr("Ungültiger W10-Wurf.", "Invalid d10 roll."));
   }
-  const usesUsed = { ...c.usesUsed, [WIND_KEY]: pool.used + 1 };
   if (choice.kind === "mind") {
     const { needed, rolled } = choice;
     if (!pool.mind || (needed !== undefined && (!Number.isSafeInteger(needed) || needed < 1))) {
@@ -24,9 +34,9 @@ export function windPatch(c: WindSheet, choice: WindChoice): WindPatch {
     return needed !== undefined && rolled < needed ? {} : { usesUsed };
   }
   const exhaustion = c.exhaustion === undefined ? 0 : c.exhaustion;
-  if (choice.kind !== "heal" || !Number.isSafeInteger(c.currentHp) || c.currentHp < 0
+  if (choice.kind !== "heal" || !autoHeal || !Number.isSafeInteger(c.currentHp) || c.currentHp < 0
     || !Number.isSafeInteger(c.maxHp) || c.maxHp < 1 || !Number.isInteger(exhaustion)) {
-    throw new Error(tr("Ungültige Heilung für Durchschnaufen.", "Invalid healing amount for Second Wind."));
+    throw invalidHealing();
   }
   // The classic engine loads lazily; its exhaustion cap still applies before loading.
   const cap = getRulesIfLoaded(c.ruleset)?.exhaustionMaxHp(c.maxHp, exhaustion)
@@ -38,7 +48,9 @@ export function windPatch(c: WindSheet, choice: WindChoice): WindPatch {
   };
 }
 
-export function claimWind(target: DocumentReference, expected: WindSheet, choice: WindChoice): Promise<void> {
+/** Healing choices recheck the live campaign healing mode; Tactical Mind never reads the campaign. */
+export function claimWind(target: DocumentReference, expected: WindSheet, choice: WindChoice, autoHeal = true): Promise<void> {
+  checkAutoHeal(autoHeal);
   return runTransaction(target.firestore, async tx => {
     const current = (await tx.get(target)).data() as WindSheet | undefined;
     if (!current?.ownerId || current.ownerId !== expected.ownerId || !sameCastingSource(expected, current)) {
@@ -52,7 +64,9 @@ export function claimWind(target: DocumentReference, expected: WindSheet, choice
         || current.deathSaves?.fail !== expected.deathSaves?.fail))) {
       throw new Error(tr("Durchschnaufen oder TP geändert. Bitte erneut versuchen.", "Second Wind or HP has changed. Please try again."));
     }
-    const patch = windPatch(current, choice);
+    const patch = windPatch(current, choice, autoHeal);
+    // sameCastingSource pins campaignId, so this is the campaign the dialog showed.
+    if (choice.kind !== "mind") await checkHealingPolicy(tx, target, current.campaignId, autoHeal);
     if (!patch.usesUsed) return;
     tx.update(target, new FieldPath("usesUsed", WIND_KEY), patch.usesUsed[WIND_KEY],
       ...(patch.currentHp !== undefined ? ["currentHp", patch.currentHp] : []),

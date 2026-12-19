@@ -4,7 +4,9 @@ import { getRuleset } from "./index";
 import { projectClass } from "./multiclass";
 
 export const WIND_KEY = "Second Wind";
-export type WindChoice = { kind: "heal"; rolled: number } | { kind: "mind"; rolled: number; needed?: number };
+/** "manual" spends a use while the campaign resolves healing by hand: no die face, no HP change. */
+export type WindChoice = { kind: "heal"; rolled: number } | { kind: "manual" }
+  | { kind: "mind"; rolled: number; needed?: number };
 
 export function secondWind(c: SheetCharacter) {
   if (c.className !== "Fighter" && !c.progression?.secondary?.Fighter) return;
