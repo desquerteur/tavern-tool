@@ -846,3 +846,11 @@ Use the existing campaign switch row. In the Hit Points dialog, keep the DC
 and modifiers visible above the manual outcome. Group two unselected radio
 buttons under an accessible label and reuse the critical-hit label spacing.
 Show both the outcome and its effect on the spell in text, not color alone.
+
+## Solo spell cards
+
+Use the compact Set up or Edit button in the normal spell row. Keep the
+spell name in its accessible label. In the existing sheet dialog, show a
+level selector with an empty prompt, a Concentration checkbox, and one Save
+action. Keep the choice explicit and show failures inline. Use the existing
+sheet palette and focus styles, without another icon or color code.

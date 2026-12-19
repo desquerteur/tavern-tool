@@ -1376,3 +1376,15 @@ Tests: automation.test.ts, initiative-sync.test.ts, item-use.test.ts,
 area-damage.test.ts, group-damage.test.ts, monster-apply.test.ts, monster-recharge.test.ts,
 manual-rest.test.ts, party-rest-manual.test.ts, rest-policy.test.ts,
 rules.test.mjs and scripts/automation-e2e.mjs.
+
+## Unlisted spells on standalone sheets
+
+Only the owner can set a level and Concentration flag for an existing,
+unresolved class spell on a solo sheet. No spell is learned by setting up
+a card. Official spell data and permitted content packs take precedence.
+Unconfigured names require manual resolution, not a default level-1 payment.
+Cantrips do not cost a slot. Paid casts use the existing slot selection and
+transaction checks. This is not a way to override campaign content settings,
+gain a spell during advancement, or import sourcebook text.
+
+Checks: `tests/private-spells.test.ts` and `scripts/private-spells-e2e.mjs`.

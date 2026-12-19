@@ -281,3 +281,15 @@ This registration is deliberately separate from deployment and is not run by the
 Verification: `npm run build`, `npm run test:rules`, `node --test tests/feedback-poll.test.mjs`.
 UI smoke with Vite on port4181: `node scripts/feedback-smoke.mjs`. It stubs a synthetic user,
 blocks external requests, never submits live data, and checks 390/1440 layouts and redaction.
+
+### Solo spell cards
+
+If a spell on a standalone sheet is missing from the catalog, use **Set up**
+beside the name. Choose Cantrip or a level from 1 to 9, then indicate whether
+it requires Concentration. Until then, handle the spell manually. Its name
+alone is not enough to decide which slot to charge. The card does not provide
+a spell description or automate damage.
+
+The level and Concentration flag are part of the character, not a private
+vault. If you share that sheet later, readers can see its data. Campaigns
+ignore these cards and follow their permitted content instead.
