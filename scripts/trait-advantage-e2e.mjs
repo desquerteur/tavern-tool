@@ -10,11 +10,11 @@ import { account, b, base, browser, errors, request, shot } from "./spell-test-s
 const admin = { idToken: "owner" };
 const face = (d, sides = 20) => (d - 0.5) / sides;
 
-async function campaign(owner, id, on) {
+async function campaign(owner, id, on, ruleset = "5e-2024") {
   // Only seed as admin; the sheet reads it as the signed-in member.
   await request("campaigns/" + id, admin, {
     ownerId: owner.localId, members: [owner.localId], memberNames: {}, name: id, level: 7,
-    createdAt: Date.now(), settings: { ruleset: "5e-2024", automation: { defaultOn: on, overrides: {} } },
+    createdAt: Date.now(), settings: { ruleset, automation: { defaultOn: on, overrides: {} } },
   });
   return id;
 }
@@ -200,6 +200,20 @@ async function fighterAndBarbarian(page, owner) {
   await plain(page, s.initiative, "initiative");
 }
 
+async function legacyInitiative(page, owner) {
+  const party = await campaign(owner, "legacy-traits-" + owner.localId, false, "5e-2014");
+  const id = await character(owner, "Feral-" + owner.localId.slice(0, 6), party, { ...barbarian, ruleset: "5e-2014" });
+  await open(page, id);
+  const s = sheet(page);
+  await offered(page, false);
+  await plain(page, s.initiative, "initiative");
+  await optIn(page);
+  await adv(page, s.initiative, "initiative");
+  await offered(page, false);
+  await automatic(page, party);
+  await adv(page, s.initiative, "initiative");
+}
+
 async function largeForm(page, owner) {
   const party = await campaign(owner, "trait-giants-" + owner.localId, false);
   const large = await character(owner, "Large-" + owner.localId.slice(0, 6), party, goliath(true));
@@ -259,6 +273,7 @@ try {
   const [mobile, player] = await account("trait-mobile", 390);
   await mobile.locator("select.locale-switch").selectOption("en");
   await fighterAndBarbarian(mobile, player);
+  await legacyInitiative(mobile, player);
   const [desktop, owner] = await account("trait-desktop", 1440);
   await desktop.locator("select.locale-switch").selectOption("en");
   await largeForm(desktop, owner);
