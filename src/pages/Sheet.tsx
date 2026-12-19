@@ -3446,7 +3446,7 @@ ${gain()} zurückgewinnen und die Nutzung bis zur nächsten langen Rast verbrauc
 
       {mayDetach && (
         <div className="sh-banner" role="status" data-testid="campaign-unavailable">
-          <span>{tr("Kampagne nicht verfügbar. Dieser Charakter ist noch mit einer Kampagne verknüpft, die du nicht mehr lesen kannst (entfernt oder gelöscht). Zauberplätze werden erst wieder verbraucht, wenn du ihn löst.", "Campaign unavailable. This character is still linked to a campaign you can no longer read (removed or deleted). Spell slots can be spent again once you detach it.")}</span>
+          <span>{tr("Kampagne nicht verfügbar. Prüfe deine Verbindung und lade den Bogen neu. Du kannst erst wieder Zauberplätze für Zauber ausgeben, wenn die Kampagne erreichbar ist oder du den Charakter von ihr löst.", "Campaign unavailable. Check your connection and reload the sheet. Casting with spell slots is paused until the campaign is available again or you detach the character.")}</span>
           <button data-testid="campaign-detach" disabled={detachBusy} onClick={() => void detachCampaign()}>{tr("Von Kampagne lösen", "Detach from campaign")}</button>
           {detachError && <p className="sh-error" role="alert" data-testid="campaign-detach-error">{detachError}</p>}
         </div>

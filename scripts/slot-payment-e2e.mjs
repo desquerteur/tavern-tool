@@ -292,7 +292,7 @@ try {
   const banner = page.getByTestId("campaign-unavailable");
   await banner.waitFor();
   assert.equal(await banner.getAttribute("role"), "status");
-  assert((await banner.innerText()).startsWith("Campaign unavailable."));
+  assert((await banner.innerText()).startsWith("Campaign unavailable. Check your connection and reload the sheet."));
   const detach = banner.getByTestId("campaign-detach");
   assert.equal(await detach.innerText(), "Detach from campaign");
   await page.locator("select.locale-switch").selectOption("de");
